@@ -11,6 +11,8 @@ export type AlarmState = 'Active' | 'Cleared' | 'Acked';
 
 export type RouterPortDirection = 'Input' | 'Output';
 
+export type TallyState = 'Off' | 'Red' | 'Green' | 'Amber';
+
 export type SignalRStatus =
   | 'disconnected'
   | 'connecting'
@@ -79,6 +81,24 @@ export interface Crosspoint {
   updatedAt?: string | null;
 }
 
+export interface UmdUpdate {
+  index: number;
+  text: string;
+  leftTally: TallyState;
+  rightTally: TallyState;
+  textTally: TallyState;
+  screen: number;
+}
+
+export interface SendUmdRequest {
+  index: number;
+  text: string;
+  leftTally: TallyState;
+  rightTally: TallyState;
+  textTally: TallyState;
+  screen: number;
+}
+
 export interface CommandResult {
   commandId: string;
   succeeded: boolean;
@@ -110,6 +130,19 @@ export interface CrosspointChangedEvent {
   crosspoint: Crosspoint;
   occurredAt: string;
   previousCrosspoint?: Crosspoint | null;
+}
+
+export interface RouterInventoryChangedEvent {
+  deviceId: string;
+  ports: RouterPort[];
+  occurredAt: string;
+}
+
+export interface TallyChangedEvent {
+  deviceId: string;
+  update: UmdUpdate;
+  occurredAt: string;
+  previousUpdate?: UmdUpdate | null;
 }
 
 export interface ConnectionStateChangedEvent {

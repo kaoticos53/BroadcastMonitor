@@ -12,7 +12,9 @@ import type {
   ConnectionStateChangedEvent,
   CrosspointChangedEvent,
   ParameterChangedEvent,
+  RouterInventoryChangedEvent,
   SignalRStatus,
+  TallyChangedEvent,
 } from '../types/broadcast';
 
 export interface MonitoringHubHandlers {
@@ -21,6 +23,8 @@ export interface MonitoringHubHandlers {
   onAlarmCleared?: (event: AlarmClearedEvent) => void;
   onAlarmAcknowledged?: (alarm: Alarm) => void;
   onCrosspointChanged?: (event: CrosspointChangedEvent) => void;
+  onRouterInventoryChanged?: (event: RouterInventoryChangedEvent) => void;
+  onTallyChanged?: (event: TallyChangedEvent) => void;
   onConnectionStateChanged?: (event: ConnectionStateChangedEvent) => void;
   onReconnected?: () => void;
 }
@@ -76,6 +80,16 @@ export function useMonitoringHub(handlers: MonitoringHubHandlers): MonitoringHub
     connection.on('CrosspointChanged', (event: CrosspointChangedEvent) => {
       markEvent(event.occurredAt);
       handlersRef.current.onCrosspointChanged?.(event);
+    });
+
+    connection.on('RouterInventoryChanged', (event: RouterInventoryChangedEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onRouterInventoryChanged?.(event);
+    });
+
+    connection.on('TallyChanged', (event: TallyChangedEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onTallyChanged?.(event);
     });
 
     connection.on('ConnectionStateChanged', (event: ConnectionStateChangedEvent) => {

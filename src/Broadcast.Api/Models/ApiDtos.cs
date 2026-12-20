@@ -27,6 +27,14 @@ public sealed record RouteCrosspointRequest(
     int SourceIndex,
     string Level = "Video");
 
+public sealed record SendUmdRequest(
+    int Index,
+    string Text,
+    TallyState LeftTally = TallyState.Off,
+    TallyState RightTally = TallyState.Off,
+    TallyState TextTally = TallyState.Off,
+    int Screen = 0);
+
 public sealed record ExecuteCommandRequest(
     string Action,
     IReadOnlyDictionary<string, object?>? Arguments = null);

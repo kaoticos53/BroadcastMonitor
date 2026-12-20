@@ -10,10 +10,30 @@ interface DeviceConfigModalProps {
 
 const DEFAULT_PORTS: Record<string, number> = {
   Videohub: 9990,
+  Swp08: 8910,
+  TslUmd: 40001,
+  Nmos: 80,
   SnmpGeneric: 161,
   SimulatedRouter: 0,
   SimulatedTelemetry: 0,
 };
+
+const SETTINGS_PLACEHOLDERS: Record<string, string> = {
+  SnmpGeneric: '{"community":"public"}',
+  Swp08: '{"matrix":0,"level":0,"inputCount":16,"outputCount":16}',
+  TslUmd: '{"version":"5.0","transport":"udp","dleStx":"false"}',
+  Nmos: '{"scheme":"http","apiVersion":"v1.3","connectionApiVersion":"v1.1","pollIntervalSeconds":5}',
+};
+
+const FALLBACK_DRIVERS = [
+  'Videohub',
+  'Swp08',
+  'TslUmd',
+  'Nmos',
+  'SnmpGeneric',
+  'SimulatedRouter',
+  'SimulatedTelemetry',
+];
 
 function createEmptyForm(defaultDriver: string): DeviceConfiguration {
   return {
@@ -237,7 +257,7 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                 value={form.driverType}
                 onChange={(e) => handleDriverChange(e.target.value)}
               >
-                {(drivers.length > 0 ? drivers : ['Videohub', 'SnmpGeneric', 'SimulatedRouter', 'SimulatedTelemetry']).map((driver) => (
+                {(drivers.length > 0 ? drivers : FALLBACK_DRIVERS).map((driver) => (
                   <option key={driver} value={driver}>
                     {driver}
                   </option>
@@ -291,7 +311,7 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
               <input
                 value={form.settingsJson ?? ''}
                 onChange={(e) => setForm({ ...form, settingsJson: e.target.value })}
-                placeholder='{"community":"public"}'
+                placeholder={SETTINGS_PLACEHOLDERS[form.driverType] ?? '{"key":"value"}'}
               />
             </label>
 

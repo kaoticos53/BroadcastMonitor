@@ -3,25 +3,25 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-20
-- **Rama / HEAD base**: `master` (`8ef61c0` + soporte AMWA NMOS IS-04 v1.3 / IS-05 v1.1 sin commit todavía)
-- **Estado general**: Soporte **AMWA NMOS (IS-04 v1.3 Query API + IS-05 v1.1 Connection API)** implementado y verificado siguiendo SDD + TDD, con **0 cambios** en `Broadcast.Api` y `web/`. **114/114 tests en verde**.
+- **Rama / HEAD base**: `master` (`ffbc7db` + Fase 1 integración `ITallyDisplay`, `RouterInventoryChanged` y defaults UI sin commit todavía)
+- **Estado general**: **Fase 1** del plan (huecos de integración) completada y verificada con **0 advertencias**, **116/116 tests en verde** y `npm run build` en verde.
 
 ## Última Verificación Conocida
 - `dotnet build BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test BroadcastMonitor.sln --no-build`: **114/114 superadas** (0 fallidas, 0 omitidas, 5 s).
-- Auditoría `AGENTS.md`: 0 referencias a `NmosRouterDriver`/`HttpRestTransport`/`ITransport` en `Broadcast.Api`; 0 referencias a `Broadcast.Transports` en `Drivers`/`Protocols`; no existen `_ref/is-04` ni `_ref/is-05`.
-- Nota: `web/` no se modificó en esta sesión (último `npm run build` OK en `8ef61c0`).
+- `dotnet test BroadcastMonitor.sln --no-build`: **116/116 superadas** (0 fallidas, 0 omitidas, 4 s).
+- `npm run build --prefix web`: **exit 0** (`tsc -b && vite build`, solo 2 avisos benignos `/*#__PURE__*/` de Rollup en `@microsoft/signalr`).
+- Auditoría `AGENTS.md`: 0 referencias a `TslUmdDriver`/`NmosRouterDriver`/`ITransport`/`TcpClient`/`UdpClient`/`Socket` en `Broadcast.Api`.
 
 ## Capacidades Implementadas
-- Dominio (`Broadcast.Core`), contratos ISP (`Broadcast.Contracts`, incluye `IHttpRestTransport` y `RouterInventoryChangedEvent`).
-- Transportes (`Broadcast.Transports`: `Tcp`, `Udp`, `Serial`, `Snmp`, `HttpRest`).
-- Codecs puros (`Broadcast.Protocols`: `Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosJsonCodec`).
-- Drivers (`Broadcast.Drivers`: `Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosRouterDriver`, simuladores).
-- Infraestructura SQLite + `DriverFactory` dinámico (`"Nmos"` registrado), API + SignalR (`Broadcast.Api`), Frontend React (`web/`).
-- Simuladores configurables (`tools/Broadcast.Simulators`, `simulators/*.json`) y Docker Compose (`--profile simulators`).
+- Dominio (`Broadcast.Core`), contratos ISP (`Broadcast.Contracts`, incluye `IHttpRestTransport`, `ITallyDisplay` y `RouterInventoryChangedEvent`).
+- Transportes (`Tcp`, `Udp`, `Serial`, `Snmp`, `HttpRest`) y codecs puros (`Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosJsonCodec`).
+- Drivers (`Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosRouterDriver`, simuladores) registrados dinámicamente en `DriverFactory`.
+- API + SignalR (`Broadcast.Api`): endpoints `/take`, `/ack`, `/tallies`, `/history`, `/topology`, `/config`, y difusión SignalR de `TallyChanged` y `RouterInventoryChanged`.
+- Frontend (`web/`): Matriz XY (`RouterMatrixPanel`), `TallyDisplayPanel`, `DeviceDetailPanel` (`recharts`), `TopologyView` (`@xyflow/react`) y `DeviceConfigModal` con puertos y hints de `SettingsJson` para todos los drivers.
+- Simuladores (`tools/Broadcast.Simulators`, `simulators/*.json`) y Docker Compose (`--profile simulators`).
 - Backlog de drivers en `docs/DRIVERS_BACKLOG.md` (`nmos-is04-is05`: `done`).
 
 ## Próximos Pasos Candidatos
-1. Hacer commit del soporte AMWA NMOS si el usuario lo confirma.
-2. Probar `NmosRouterDriver` contra un registry real o el contenedor `rhastie/nmos-cpp`.
-3. Añadir vista/panel de tallies UMD (`ITallyDisplay`) en `web/` o soporte de suscripciones WebSocket IS-04.
+1. Hacer commit de la **Fase 1** si el usuario lo confirma.
+2. Continuar con la **Fase 2** (`NmosHttpSimulator` + perfil Docker Compose).
+3. Continuar con Fases 3–6 (Lock/Unlock + Salvos MCR, NMOS WebSocket/disconnect, Auth/RBAC + AuditLog, CI/CD + perfiles SNMP).

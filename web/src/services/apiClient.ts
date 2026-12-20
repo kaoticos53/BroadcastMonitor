@@ -9,9 +9,11 @@ import type {
   Parameter,
   RouterPort,
   SaveTopologyRequest,
+  SendUmdRequest,
   SnmpProfileSummary,
   TelemetrySample,
   TopologyLayout,
+  UmdUpdate,
   UpsertDeviceRequest,
 } from '../types/broadcast';
 
@@ -127,6 +129,17 @@ export const apiClient = {
     return request(`/api/devices/${encodeURIComponent(deviceId)}/take`, {
       method: 'POST',
       body: JSON.stringify({ destinationIndex, sourceIndex, level }),
+    });
+  },
+
+  getTallies(deviceId: string): Promise<UmdUpdate[]> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/tallies`);
+  },
+
+  sendTally(deviceId: string, payload: SendUmdRequest): Promise<UmdUpdate> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/tallies`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

@@ -28,6 +28,8 @@ public static class MonitoringEndpoints
         api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync);
         api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync);
         api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync);
+        api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync);
+        api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync);
         api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync);
 
         api.MapGet("/alarms", GetAlarmsAsync);
@@ -262,6 +264,84 @@ public static class MonitoringEndpoints
             return Results.Ok(crosspoint);
         }
         catch (ArgumentOutOfRangeException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> GetTalliesAsync(
+        string deviceId,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active TallyDisplay driver." });
+        }
+
+        if (driver is not ITallyDisplay tallyDisplay)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support TallyDisplay." });
+        }
+
+        var displays = await tallyDisplay.GetDisplaysAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(displays);
+    }
+
+    private static async Task<IResult> SendTallyAsync(
+        string deviceId,
+        SendUmdRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active TallyDisplay driver." });
+        }
+
+        if (driver is not ITallyDisplay tallyDisplay)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support TallyDisplay." });
+        }
+
+        if (request.Index < 0)
+        {
+            return Results.BadRequest(new { error = "Index must be greater than or equal to zero." });
+        }
+
+        if (request.Screen < 0)
+        {
+            return Results.BadRequest(new { error = "Screen must be greater than or equal to zero." });
+        }
+
+        var update = new UmdUpdate(
+            Index: request.Index,
+            Text: request.Text ?? string.Empty,
+            LeftTally: request.LeftTally,
+            RightTally: request.RightTally,
+            TextTally: request.TextTally,
+            Screen: request.Screen);
+
+        try
+        {
+            await tallyDisplay.SendUmdAsync(update, cancellationToken).ConfigureAwait(false);
+            return Results.Ok(update);
+        }
+        catch (ArgumentException ex)
         {
             return Results.BadRequest(new { error = ex.Message });
         }

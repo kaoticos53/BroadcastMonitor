@@ -6,6 +6,7 @@ import { DeviceList } from './components/DeviceList';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { StatusBar } from './components/StatusBar';
+import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TopologyView } from './components/TopologyView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
 import { apiClient } from './services/apiClient';
@@ -16,6 +17,8 @@ import type {
   Parameter,
   ParameterChangedEvent,
   RouterPort,
+  SendUmdRequest,
+  UmdUpdate,
   UpsertDeviceRequest,
 } from './types/broadcast';
 
@@ -26,12 +29,22 @@ function upsertAlarmList(current: Alarm[], incoming: Alarm): Alarm[] {
   return next;
 }
 
+function upsertUmdList(current: UmdUpdate[], incoming: UmdUpdate): UmdUpdate[] {
+  const next = current.filter(
+    (entry) => !(entry.screen === incoming.screen && entry.index === incoming.index),
+  );
+  next.push(incoming);
+  next.sort((a, b) => (a.screen !== b.screen ? a.screen - b.screen : a.index - b.index));
+  return next;
+}
+
 export function App() {
   const [devices, setDevices] = useState<DeviceSummary[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [parametersByDevice, setParametersByDevice] = useState<Record<string, Parameter[]>>({});
   const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
   const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
+  const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [loading, setLoading] = useState(false);
   const [polling, setPolling] = useState(false);
@@ -83,6 +96,11 @@ export function App() {
         ]);
         setPortsByDevice((prev) => ({ ...prev, [device.id]: ports }));
         setCrosspointsByDevice((prev) => ({ ...prev, [device.id]: crosspoints }));
+      }
+
+      if (device.capabilities.includes('TallyDisplay')) {
+        const displays = await apiClient.getTallies(device.id);
+        setTalliesByDevice((prev) => ({ ...prev, [device.id]: displays }));
       }
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -139,6 +157,15 @@ export function App() {
         });
         return { ...prev, [event.deviceId]: next };
       });
+    },
+    onRouterInventoryChanged: (event) => {
+      setPortsByDevice((prev) => ({ ...prev, [event.deviceId]: event.ports }));
+    },
+    onTallyChanged: (event) => {
+      setTalliesByDevice((prev) => ({
+        ...prev,
+        [event.deviceId]: upsertUmdList(prev[event.deviceId] ?? [], event.update),
+      }));
     },
     onConnectionStateChanged: (event) => {
       setDevices((prev) =>
@@ -214,6 +241,15 @@ export function App() {
       next.sort((a, b) => a.destinationIndex - b.destinationIndex);
       return { ...prev, [selectedDevice.id]: next };
     });
+  };
+
+  const handleSendTally = async (payload: SendUmdRequest) => {
+    if (!selectedDevice) return;
+    const sent = await apiClient.sendTally(selectedDevice.id, payload);
+    setTalliesByDevice((prev) => ({
+      ...prev,
+      [selectedDevice.id]: upsertUmdList(prev[selectedDevice.id] ?? [], sent),
+    }));
   };
 
   const handleAcknowledge = async (alarmId: string) => {
@@ -302,6 +338,15 @@ export function App() {
                 crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
                 error={panelError}
                 onRoute={handleRoute}
+              />
+            )}
+
+            {selectedDevice?.capabilities.includes('TallyDisplay') && (
+              <TallyDisplayPanel
+                device={selectedDevice}
+                displays={talliesByDevice[selectedDevice.id] ?? []}
+                error={panelError}
+                onSend={handleSendTally}
               />
             )}
 

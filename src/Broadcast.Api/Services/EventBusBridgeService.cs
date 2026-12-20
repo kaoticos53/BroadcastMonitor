@@ -90,6 +90,7 @@ public sealed class EventBusBridgeService(
             AlarmRaisedEvent => MonitoringHubEvents.AlarmRaised,
             AlarmClearedEvent => MonitoringHubEvents.AlarmCleared,
             CrosspointChangedEvent => MonitoringHubEvents.CrosspointChanged,
+            RouterInventoryChangedEvent => MonitoringHubEvents.RouterInventoryChanged,
             ConnectionStateChangedEvent => MonitoringHubEvents.ConnectionStateChanged,
             TallyChangedEvent => MonitoringHubEvents.TallyChanged,
             _ => null
