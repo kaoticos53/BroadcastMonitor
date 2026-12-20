@@ -1,0 +1,35 @@
+using Broadcast.Core;
+
+namespace Broadcast.Api.Models;
+
+public sealed record DeviceSummaryDto(
+    string Id,
+    string Name,
+    string DeviceType,
+    string Protocol,
+    string Endpoint,
+    ConnectionState ConnectionState,
+    string? ProfileName,
+    IReadOnlyDictionary<string, string>? Metadata,
+    IReadOnlyList<string> Capabilities);
+
+public sealed record UpsertDeviceRequest(
+    string Id,
+    string Name,
+    string DeviceType,
+    string Protocol,
+    string Endpoint,
+    string? ProfileName = null,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+public sealed record RouteCrosspointRequest(
+    int DestinationIndex,
+    int SourceIndex,
+    string Level = "Video");
+
+public sealed record ExecuteCommandRequest(
+    string Action,
+    IReadOnlyDictionary<string, object?>? Arguments = null);
+
+public sealed record AcknowledgeAlarmRequest(
+    string? AcknowledgedBy = null);

@@ -1,0 +1,306 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Broadcast.Api.Hubs;
+using Broadcast.Api.Models;
+using Broadcast.Contracts;
+using Broadcast.Contracts.Events;
+using Broadcast.Core;
+using Broadcast.Drivers.Snmp;
+using Broadcast.Drivers.Videohub;
+using Broadcast.Infrastructure.Persistence;
+using Broadcast.Infrastructure.Profiles;
+using Broadcast.Tests.Fakes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace Broadcast.Tests;
+
+public sealed class BroadcastApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    private readonly string _connectionString = $"Data Source=broadcast_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
+    private SqliteConnection? _keepAliveConnection;
+
+    public Task InitializeAsync()
+    {
+        _keepAliveConnection = new SqliteConnection(_connectionString);
+        return _keepAliveConnection.OpenAsync();
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<DbContextOptions<BroadcastDbContext>>();
+            services.RemoveAll<BroadcastDbContext>();
+            services.AddDbContext<BroadcastDbContext>(options =>
+                options.UseSqlite(_connectionString));
+        });
+    }
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await DisposeAsync();
+        if (_keepAliveConnection is not null)
+        {
+            await _keepAliveConnection.DisposeAsync();
+        }
+    }
+}
+
+public sealed class ApiIntegrationTests
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    [Fact]
+    public async Task HealthAndDevicesEndpoints_SupportCrudAndCapabilities()
+    {
+        await using var factory = new BroadcastApiFactory();
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        var healthResponse = await client.GetAsync("/api/health");
+        Assert.Equal(HttpStatusCode.OK, healthResponse.StatusCode);
+
+        var createRequest = new UpsertDeviceRequest(
+            Id: "vh-api-1",
+            Name: "API Videohub",
+            DeviceType: "VideoRouter",
+            Protocol: "Videohub",
+            Endpoint: "10.0.0.20:9990",
+            Metadata: new Dictionary<string, string> { ["room"] = "MCR" });
+
+        var createResponse = await client.PostAsJsonAsync("/api/devices", createRequest, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+
+        // Register an active VideohubDriver to expose RouterControl capability.
+        var registry = factory.Services.GetRequiredService<IDeviceRegistry>();
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+        await using var transport = new FakeTransport();
+        var device = new Device("vh-api-1", "API Videohub", "VideoRouter", "Videohub", "10.0.0.20:9990");
+        await using var driver = new VideohubDriver(device, transport, eventBus);
+        registry.Register(driver);
+
+        var fetched = await client.GetFromJsonAsync<DeviceSummaryDto>("/api/devices/vh-api-1", JsonOptions);
+        Assert.NotNull(fetched);
+        Assert.Equal("API Videohub", fetched!.Name);
+        Assert.Equal(["RouterControl"], fetched.Capabilities);
+
+        var all = await client.GetFromJsonAsync<List<DeviceSummaryDto>>("/api/devices", JsonOptions);
+        Assert.NotNull(all);
+        Assert.Single(all!);
+
+        var deleteResponse = await client.DeleteAsync("/api/devices/vh-api-1");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+
+        var notFoundResponse = await client.GetAsync("/api/devices/vh-api-1");
+        Assert.Equal(HttpStatusCode.NotFound, notFoundResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task RouterEndpoints_RouteCrosspoint_HandlesLockConflictAndRejectsNonRouter()
+    {
+        await using var factory = new BroadcastApiFactory();
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        var registry = factory.Services.GetRequiredService<IDeviceRegistry>();
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+
+        await using var vhTransport = new FakeTransport();
+        vhTransport.OnSendAsync = (bytes, _) =>
+        {
+            var text = Encoding.UTF8.GetString(bytes);
+            if (text.StartsWith("VIDEO OUTPUT ROUTING:\n0 1\n\n", StringComparison.Ordinal))
+            {
+                vhTransport.EnqueueIncoming(Encoding.UTF8.GetBytes("ACK\n\nVIDEO OUTPUT ROUTING:\n0 1\n\n"));
+            }
+            return Task.CompletedTask;
+        };
+
+        var vhDevice = new Device("vh-rt-1", "Studio Router", "VideoRouter", "Videohub", "127.0.0.1:9990");
+        await using var vhDriver = new VideohubDriver(vhDevice, vhTransport, eventBus);
+        await vhDriver.StartAsync();
+        registry.Register(vhDriver);
+
+        vhTransport.EnqueueIncoming(Encoding.UTF8.GetBytes(
+            "VIDEOHUB DEVICE:\nVideo inputs: 2\nVideo outputs: 2\n\n" +
+            "VIDEO OUTPUT ROUTING:\n0 0\n1 1\n\n" +
+            "VIDEO OUTPUT LOCKS:\n0 U\n1 O\n\n"));
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline && (await vhDriver.GetCrosspointsAsync()).Count < 2)
+        {
+            await Task.Delay(15);
+        }
+
+        // Register SNMP driver (non-router).
+        var profilePath = Path.Combine(AppContext.BaseDirectory, "profiles", "generic-mib2.json");
+        var profile = new SnmpProfileLoader().LoadFromFile(profilePath);
+        await using var snmpTransport = new FakeSnmpTransport();
+        var snmpDevice = new Device("snmp-rt-1", "SNMP Switch", "GenericSnmp", "SNMP", "127.0.0.1:161", ProfileName: "generic-mib2");
+        await using var snmpDriver = new SnmpDeviceDriver(snmpDevice, snmpTransport, profile, eventBus);
+        registry.Register(snmpDriver);
+
+        var ports = await client.GetFromJsonAsync<List<RouterPort>>("/api/devices/vh-rt-1/ports", JsonOptions);
+        Assert.NotNull(ports);
+        Assert.Equal(4, ports!.Count);
+
+        var routeOk = await client.PostAsJsonAsync(
+            "/api/devices/vh-rt-1/crosspoints/route",
+            new RouteCrosspointRequest(DestinationIndex: 0, SourceIndex: 1, Level: "Video"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, routeOk.StatusCode);
+
+        var routed = await routeOk.Content.ReadFromJsonAsync<Crosspoint>(JsonOptions);
+        Assert.NotNull(routed);
+        Assert.Equal(1, routed!.SourceIndex);
+
+        var routeLocked = await client.PostAsJsonAsync(
+            "/api/devices/vh-rt-1/crosspoints/route",
+            new RouteCrosspointRequest(DestinationIndex: 1, SourceIndex: 0, Level: "Video"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, routeLocked.StatusCode);
+
+        var routeNonRouter = await client.PostAsJsonAsync(
+            "/api/devices/snmp-rt-1/crosspoints/route",
+            new RouteCrosspointRequest(DestinationIndex: 0, SourceIndex: 1, Level: "Video"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.BadRequest, routeNonRouter.StatusCode);
+    }
+
+    [Fact]
+    public async Task AlarmsEndpoints_PersistEventBusAlarmsAndSupportAcknowledgeLifecycle()
+    {
+        await using var factory = new BroadcastApiFactory();
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+        var now = DateTimeOffset.UtcNow;
+        var alarm = Alarm.Raise("alm-api-1", "srv-1", "TEMP_HIGH", AlarmSeverity.Critical, "CPU temp high", now);
+
+        await eventBus.PublishAsync(new AlarmRaisedEvent("srv-1", alarm, now));
+
+        var activeAlarms = await WaitForAlarmsAsync(client, "/api/alarms?state=Active", expectedCount: 1);
+        Assert.Equal("alm-api-1", activeAlarms[0].Id);
+        Assert.Equal(AlarmState.Active, activeAlarms[0].State);
+
+        var ackResponse = await client.PostAsJsonAsync(
+            "/api/alarms/alm-api-1/acknowledge",
+            new AcknowledgeAlarmRequest("operator-1"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, ackResponse.StatusCode);
+
+        var acked = await ackResponse.Content.ReadFromJsonAsync<Alarm>(JsonOptions);
+        Assert.NotNull(acked);
+        Assert.Equal(AlarmState.Acked, acked!.State);
+        Assert.Equal("operator-1", acked.AckedBy);
+
+        var duplicateAck = await client.PostAsJsonAsync(
+            "/api/alarms/alm-api-1/acknowledge",
+            new AcknowledgeAlarmRequest("operator-2"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateAck.StatusCode);
+
+        var cleared = acked.Clear(now.AddMinutes(1));
+        await eventBus.PublishAsync(new AlarmClearedEvent("srv-1", cleared, cleared.ClearedAt!.Value));
+
+        var clearedAlarms = await WaitForAlarmsAsync(client, "/api/alarms?state=Cleared", expectedCount: 1);
+        Assert.Equal(AlarmState.Cleared, clearedAlarms[0].State);
+        Assert.Equal("operator-1", clearedAlarms[0].AckedBy);
+    }
+
+    [Fact]
+    public async Task MonitoringHub_BroadcastsAllDomainEventsFromEventBusInRealTime()
+    {
+        await using var factory = new BroadcastApiFactory();
+        await factory.InitializeAsync();
+        using var _ = factory.CreateClient(); // Ensure server & EventBusBridgeService are started.
+
+        var hubUrl = new Uri(factory.Server.BaseAddress, "/hubs/monitoring");
+        await using var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
+            {
+                options.Transports = HttpTransportType.LongPolling;
+                options.HttpMessageHandlerFactory = _ => factory.Server.CreateHandler();
+            })
+            .AddJsonProtocol(options =>
+            {
+                options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            })
+            .Build();
+
+        var paramTcs = new TaskCompletionSource<ParameterChangedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var alarmRaisedTcs = new TaskCompletionSource<AlarmRaisedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var alarmClearedTcs = new TaskCompletionSource<AlarmClearedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var xptTcs = new TaskCompletionSource<CrosspointChangedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stateTcs = new TaskCompletionSource<ConnectionStateChangedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        connection.On<ParameterChangedEvent>(MonitoringHubEvents.ParameterChanged, e => paramTcs.TrySetResult(e));
+        connection.On<AlarmRaisedEvent>(MonitoringHubEvents.AlarmRaised, e => alarmRaisedTcs.TrySetResult(e));
+        connection.On<AlarmClearedEvent>(MonitoringHubEvents.AlarmCleared, e => alarmClearedTcs.TrySetResult(e));
+        connection.On<CrosspointChangedEvent>(MonitoringHubEvents.CrosspointChanged, e => xptTcs.TrySetResult(e));
+        connection.On<ConnectionStateChangedEvent>(MonitoringHubEvents.ConnectionStateChanged, e => stateTcs.TrySetResult(e));
+
+        await connection.StartAsync();
+
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+        var now = DateTimeOffset.UtcNow;
+
+        var param = new Parameter("dev-1", "cpu", "CPU Load", 45.2, now, "%");
+        var alarm = Alarm.Raise("alm-hub-1", "dev-1", "LINK_DOWN", AlarmSeverity.Warning, "Port down", now);
+        var clearedAlarm = alarm.Acknowledge("op").Clear(now.AddSeconds(10));
+        var xpt = new Crosspoint("vh-1", 0, 2, "Video", false, now);
+
+        await eventBus.PublishAsync(new ParameterChangedEvent("dev-1", param, now));
+        await eventBus.PublishAsync(new AlarmRaisedEvent("dev-1", alarm, now));
+        await eventBus.PublishAsync(new AlarmClearedEvent("dev-1", clearedAlarm, now.AddSeconds(10)));
+        await eventBus.PublishAsync(new CrosspointChangedEvent("vh-1", xpt, now));
+        await eventBus.PublishAsync(new ConnectionStateChangedEvent("dev-1", ConnectionState.Disconnected, ConnectionState.Connected, now));
+
+        var allTasks = Task.WhenAll(
+            paramTcs.Task,
+            alarmRaisedTcs.Task,
+            alarmClearedTcs.Task,
+            xptTcs.Task,
+            stateTcs.Task);
+
+        await allTasks.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("cpu", (await paramTcs.Task).Parameter.Id);
+        Assert.Equal("alm-hub-1", (await alarmRaisedTcs.Task).Alarm.Id);
+        Assert.Equal(AlarmState.Cleared, (await alarmClearedTcs.Task).Alarm.State);
+        Assert.Equal(2, (await xptTcs.Task).Crosspoint.SourceIndex);
+        Assert.Equal(ConnectionState.Connected, (await stateTcs.Task).CurrentState);
+    }
+
+    private static async Task<List<Alarm>> WaitForAlarmsAsync(HttpClient client, string url, int expectedCount)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var alarms = await client.GetFromJsonAsync<List<Alarm>>(url, JsonOptions);
+            if (alarms is not null && alarms.Count >= expectedCount)
+            {
+                return alarms;
+            }
+
+            await Task.Delay(20);
+        }
+
+        throw new TimeoutException($"Timed out waiting for {expectedCount} alarm(s) from {url}.");
+    }
+}
