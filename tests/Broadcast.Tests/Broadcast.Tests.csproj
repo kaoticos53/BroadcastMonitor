@@ -21,7 +21,13 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Broadcast.Core\Broadcast.Core.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Contracts\Broadcast.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Broadcast.Transports\Broadcast.Transports.csproj" />
+    <ProjectReference Include="..\..\src\Broadcast.Protocols\Broadcast.Protocols.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Infrastructure\Broadcast.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\profiles\**\*.json" Link="profiles\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

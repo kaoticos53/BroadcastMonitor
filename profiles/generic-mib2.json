@@ -1,0 +1,64 @@
+{
+  "profileId": "generic-mib2",
+  "name": "Generic MIB-II Device",
+  "vendor": "IETF",
+  "deviceType": "GenericSnmp",
+  "snmpVersion": "v2c",
+  "defaultPort": 161,
+  "pollIntervalMs": 5000,
+  "parameters": [
+    {
+      "id": "sysDescr",
+      "name": "System Description",
+      "oid": "1.3.6.1.2.1.1.1.0",
+      "dataType": "string"
+    },
+    {
+      "id": "sysUpTime",
+      "name": "System Uptime",
+      "oid": "1.3.6.1.2.1.1.3.0",
+      "dataType": "timeTicks",
+      "scale": 0.01,
+      "offset": 0,
+      "unit": "s"
+    },
+    {
+      "id": "sysName",
+      "name": "System Name",
+      "oid": "1.3.6.1.2.1.1.5.0",
+      "dataType": "string"
+    },
+    {
+      "id": "ifNumber",
+      "name": "Interface Count",
+      "oid": "1.3.6.1.2.1.2.1.0",
+      "dataType": "integer"
+    },
+    {
+      "id": "ifOperStatus1",
+      "name": "Interface 1 Operational Status",
+      "oid": "1.3.6.1.2.1.2.2.1.8.1",
+      "dataType": "enum",
+      "valueMap": {
+        "1": "up",
+        "2": "down",
+        "3": "testing",
+        "4": "unknown",
+        "5": "dormant",
+        "6": "notPresent",
+        "7": "lowerLayerDown"
+      }
+    }
+  ],
+  "alarms": [
+    {
+      "id": "no-interfaces",
+      "code": "NO_INTERFACES",
+      "oid": "1.3.6.1.2.1.2.1.0",
+      "condition": "equals",
+      "threshold": "0",
+      "severity": "warning",
+      "message": "Device reports zero network interfaces."
+    }
+  ]
+}
