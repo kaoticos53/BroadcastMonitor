@@ -1,0 +1,129 @@
+import type {
+  Alarm,
+  AlarmState,
+  CommandResult,
+  Crosspoint,
+  DeviceSummary,
+  Parameter,
+  RouterPort,
+  UpsertDeviceRequest,
+} from '../types/broadcast';
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...init?.headers,
+    },
+  });
+
+  if (!response.ok) {
+    let message = `HTTP ${response.status} ${response.statusText}`;
+    try {
+      const body = (await response.json()) as { error?: string };
+      if (body.error) {
+        message = body.error;
+      }
+    } catch {
+      // Response body was not JSON.
+    }
+    throw new ApiError(response.status, message);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export const apiClient = {
+  getHealth(): Promise<{ status: string; timestamp: string }> {
+    return request('/api/health');
+  },
+
+  getDevices(): Promise<DeviceSummary[]> {
+    return request('/api/devices');
+  },
+
+  upsertDevice(payload: UpsertDeviceRequest): Promise<DeviceSummary> {
+    return request('/api/devices', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteDevice(deviceId: string): Promise<void> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getParameters(deviceId: string, refresh = false): Promise<Parameter[]> {
+    const query = refresh ? '?refresh=true' : '';
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/parameters${query}`);
+  },
+
+  getPorts(deviceId: string): Promise<RouterPort[]> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/ports`);
+  },
+
+  getCrosspoints(deviceId: string): Promise<Crosspoint[]> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/crosspoints`);
+  },
+
+  routeCrosspoint(
+    deviceId: string,
+    destinationIndex: number,
+    sourceIndex: number,
+    level = 'Video',
+  ): Promise<Crosspoint> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/crosspoints/route`, {
+      method: 'POST',
+      body: JSON.stringify({ destinationIndex, sourceIndex, level }),
+    });
+  },
+
+  executeCommand(
+    deviceId: string,
+    action: string,
+    args?: Record<string, unknown>,
+  ): Promise<CommandResult> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({ action, arguments: args }),
+    });
+  },
+
+  getAlarms(deviceId?: string, state?: AlarmState): Promise<Alarm[]> {
+    const params = new URLSearchParams();
+    if (deviceId) {
+      params.set('deviceId', deviceId);
+    }
+    if (state) {
+      params.set('state', state);
+    }
+    const query = params.toString();
+    return request(`/api/alarms${query ? `?${query}` : ''}`);
+  },
+
+  acknowledgeAlarm(alarmId: string, acknowledgedBy?: string): Promise<Alarm> {
+    return request(`/api/alarms/${encodeURIComponent(alarmId)}/acknowledge`, {
+      method: 'POST',
+      body: JSON.stringify({ acknowledgedBy: acknowledgedBy ?? 'operator' }),
+    });
+  },
+};

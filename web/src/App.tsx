@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlarmConsole } from './components/AlarmConsole';
+import { DeviceList } from './components/DeviceList';
+import { ParametersPanel } from './components/ParametersPanel';
+import { RouterMatrixPanel } from './components/RouterMatrixPanel';
+import { StatusBar } from './components/StatusBar';
+import { useMonitoringHub } from './hooks/useMonitoringHub';
+import { apiClient } from './services/apiClient';
+import type {
+  Alarm,
+  Crosspoint,
+  DeviceSummary,
+  Parameter,
+  RouterPort,
+  UpsertDeviceRequest,
+} from './types/broadcast';
+
+function upsertAlarmList(current: Alarm[], incoming: Alarm): Alarm[] {
+  const next = current.filter((a) => a.id !== incoming.id);
+  next.unshift(incoming);
+  next.sort((a, b) => new Date(b.raisedAt).getTime() - new Date(a.raisedAt).getTime());
+  return next;
+}
+
+export function App() {
+  const [devices, setDevices] = useState<DeviceSummary[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [parametersByDevice, setParametersByDevice] = useState<Record<string, Parameter[]>>({});
+  const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
+  const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
+  const [alarms, setAlarms] = useState<Alarm[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [polling, setPolling] = useState(false);
+  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
+
+  const loadSnapshot = useCallback(async () => {
+    setLoading(true);
+    setGlobalError(null);
+    try {
+      const [fetchedDevices, fetchedAlarms] = await Promise.all([
+        apiClient.getDevices(),
+        apiClient.getAlarms(),
+      ]);
+      setDevices(fetchedDevices);
+      setAlarms(fetchedAlarms);
+      setSelectedDeviceId((prev) => {
+        if (prev && fetchedDevices.some((d) => d.id === prev)) {
+          return prev;
+        }
+        return fetchedDevices[0]?.id ?? null;
+      });
+    } catch (err) {
+      setGlobalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const selectedDevice = useMemo(
+    () => devices.find((d) => d.id === selectedDeviceId) ?? null,
+    [devices, selectedDeviceId],
+  );
+
+  const loadDeviceDetails = useCallback(async (device: DeviceSummary) => {
+    setPanelError(null);
+    try {
+      const params = await apiClient.getParameters(device.id);
+      setParametersByDevice((prev) => ({ ...prev, [device.id]: params }));
+
+      if (device.capabilities.includes('RouterControl')) {
+        const [ports, crosspoints] = await Promise.all([
+          apiClient.getPorts(device.id),
+          apiClient.getCrosspoints(device.id),
+        ]);
+        setPortsByDevice((prev) => ({ ...prev, [device.id]: ports }));
+        setCrosspointsByDevice((prev) => ({ ...prev, [device.id]: crosspoints }));
+      }
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    if (selectedDevice) {
+      void loadDeviceDetails(selectedDevice);
+    }
+  }, [selectedDevice, loadDeviceDetails]);
+
+  const hub = useMonitoringHub({
+    onParameterChanged: (event) => {
+      setParametersByDevice((prev) => {
+        const current = prev[event.deviceId] ?? [];
+        const next = current.filter((p) => p.id !== event.parameter.id);
+        next.push(event.parameter);
+        next.sort((a, b) => a.id.localeCompare(b.id));
+        return { ...prev, [event.deviceId]: next };
+      });
+    },
+    onAlarmRaised: (event) => {
+      setAlarms((prev) => upsertAlarmList(prev, event.alarm));
+    },
+    onAlarmCleared: (event) => {
+      setAlarms((prev) => upsertAlarmList(prev, event.alarm));
+    },
+    onAlarmAcknowledged: (alarm) => {
+      setAlarms((prev) => upsertAlarmList(prev, alarm));
+    },
+    onCrosspointChanged: (event) => {
+      setCrosspointsByDevice((prev) => {
+        const current = prev[event.deviceId] ?? [];
+        const next = current.filter(
+          (c) =>
+            !(
+              c.level.toLowerCase() === event.crosspoint.level.toLowerCase() &&
+              c.destinationIndex === event.crosspoint.destinationIndex
+            ),
+        );
+        next.push(event.crosspoint);
+        next.sort((a, b) => {
+          const levelCmp = a.level.localeCompare(b.level);
+          return levelCmp !== 0 ? levelCmp : a.destinationIndex - b.destinationIndex;
+        });
+        return { ...prev, [event.deviceId]: next };
+      });
+    },
+    onConnectionStateChanged: (event) => {
+      setDevices((prev) =>
+        prev.map((d) =>
+          d.id === event.deviceId ? { ...d, connectionState: event.currentState } : d,
+        ),
+      );
+    },
+    onReconnected: () => {
+      void loadSnapshot();
+      if (selectedDevice) {
+        void loadDeviceDetails(selectedDevice);
+      }
+    },
+  });
+
+  const handleCreateDevice = async (request: UpsertDeviceRequest) => {
+    const created = await apiClient.upsertDevice(request);
+    setDevices((prev) => {
+      const next = prev.filter((d) => d.id !== created.id);
+      next.push(created);
+      next.sort((a, b) => a.name.localeCompare(b.name));
+      return next;
+    });
+    setSelectedDeviceId(created.id);
+  };
+
+  const handleDeleteDevice = async (deviceId: string) => {
+    await apiClient.deleteDevice(deviceId);
+    setDevices((prev) => {
+      const remaining = prev.filter((d) => d.id !== deviceId);
+      setSelectedDeviceId((curr) => (curr === deviceId ? remaining[0]?.id ?? null : curr));
+      return remaining;
+    });
+  };
+
+  const handlePollNow = async () => {
+    if (!selectedDevice) return;
+    setPolling(true);
+    setPanelError(null);
+    try {
+      const polled = await apiClient.getParameters(selectedDevice.id, true);
+      setParametersByDevice((prev) => ({ ...prev, [selectedDevice.id]: polled }));
+    } catch (err) {
+      setPanelError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPolling(false);
+    }
+  };
+
+  const handleRoute = async (
+    destinationIndex: number,
+    sourceIndex: number,
+    level: string,
+  ) => {
+    if (!selectedDevice) return;
+    const updated = await apiClient.routeCrosspoint(
+      selectedDevice.id,
+      destinationIndex,
+      sourceIndex,
+      level,
+    );
+    setCrosspointsByDevice((prev) => {
+      const current = prev[selectedDevice.id] ?? [];
+      const next = current.filter(
+        (c) =>
+          !(
+            c.level.toLowerCase() === updated.level.toLowerCase() &&
+            c.destinationIndex === updated.destinationIndex
+          ),
+      );
+      next.push(updated);
+      next.sort((a, b) => a.destinationIndex - b.destinationIndex);
+      return { ...prev, [selectedDevice.id]: next };
+    });
+  };
+
+  const handleAcknowledge = async (alarmId: string) => {
+    const acked = await apiClient.acknowledgeAlarm(alarmId, 'operator');
+    setAlarms((prev) => upsertAlarmList(prev, acked));
+  };
+
+  const activeAlarmsCount = alarms.filter((a) => a.state === 'Active').length;
+  const criticalAlarmsCount = alarms.filter(
+    (a) => a.state === 'Active' && a.severity === 'Critical',
+  ).length;
+
+  return (
+    <div className="app-shell">
+      <StatusBar
+        hubStatus={hub.status}
+        lastEventAt={hub.lastEventAt}
+        lastError={hub.lastError}
+        activeAlarmsCount={activeAlarmsCount}
+        criticalAlarmsCount={criticalAlarmsCount}
+        loading={loading}
+        onRefresh={() => void loadSnapshot()}
+      />
+
+      {globalError && <div className="banner-error">{globalError}</div>}
+
+      <main className="main-grid">
+        <DeviceList
+          devices={devices}
+          selectedDeviceId={selectedDeviceId}
+          onSelect={setSelectedDeviceId}
+          onCreate={handleCreateDevice}
+          onDelete={handleDeleteDevice}
+        />
+
+        <div className="workspace-column">
+          <ParametersPanel
+            device={selectedDevice}
+            parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+            polling={polling}
+            error={panelError}
+            onPollNow={() => void handlePollNow()}
+          />
+
+          {selectedDevice?.capabilities.includes('RouterControl') && (
+            <RouterMatrixPanel
+              device={selectedDevice}
+              ports={portsByDevice[selectedDevice.id] ?? []}
+              crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
+              error={panelError}
+              onRoute={handleRoute}
+            />
+          )}
+
+          <AlarmConsole
+            alarms={alarms}
+            selectedDeviceId={selectedDeviceId}
+            onAcknowledge={handleAcknowledge}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}

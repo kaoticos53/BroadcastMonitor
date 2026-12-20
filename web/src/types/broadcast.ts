@@ -1,0 +1,121 @@
+export type ConnectionState =
+  | 'Disconnected'
+  | 'Connecting'
+  | 'Connected'
+  | 'Reconnecting'
+  | 'Faulted';
+
+export type AlarmSeverity = 'Ok' | 'Warning' | 'Critical' | 'Unknown';
+
+export type AlarmState = 'Active' | 'Cleared' | 'Acked';
+
+export type RouterPortDirection = 'Input' | 'Output';
+
+export type SignalRStatus =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting';
+
+export interface DeviceSummary {
+  id: string;
+  name: string;
+  deviceType: string;
+  protocol: string;
+  endpoint: string;
+  connectionState: ConnectionState;
+  profileName?: string | null;
+  metadata?: Record<string, string> | null;
+  capabilities: string[];
+}
+
+export interface UpsertDeviceRequest {
+  id: string;
+  name: string;
+  deviceType: string;
+  protocol: string;
+  endpoint: string;
+  profileName?: string | null;
+  metadata?: Record<string, string> | null;
+}
+
+export interface Parameter {
+  deviceId: string;
+  id: string;
+  name: string;
+  value: unknown;
+  timestamp: string;
+  unit?: string | null;
+  isValid: boolean;
+}
+
+export interface Alarm {
+  id: string;
+  deviceId: string;
+  code: string;
+  severity: AlarmSeverity;
+  message: string;
+  state: AlarmState;
+  raisedAt: string;
+  ackedAt?: string | null;
+  ackedBy?: string | null;
+  clearedAt?: string | null;
+}
+
+export interface RouterPort {
+  index: number;
+  label: string;
+  direction: RouterPortDirection;
+  level?: string | null;
+  isLocked: boolean;
+}
+
+export interface Crosspoint {
+  deviceId: string;
+  destinationIndex: number;
+  sourceIndex: number;
+  level: string;
+  isLocked: boolean;
+  updatedAt?: string | null;
+}
+
+export interface CommandResult {
+  commandId: string;
+  succeeded: boolean;
+  message?: string | null;
+  completedAt?: string | null;
+}
+
+export interface ParameterChangedEvent {
+  deviceId: string;
+  parameter: Parameter;
+  occurredAt: string;
+  previousParameter?: Parameter | null;
+}
+
+export interface AlarmRaisedEvent {
+  deviceId: string;
+  alarm: Alarm;
+  occurredAt: string;
+}
+
+export interface AlarmClearedEvent {
+  deviceId: string;
+  alarm: Alarm;
+  occurredAt: string;
+}
+
+export interface CrosspointChangedEvent {
+  deviceId: string;
+  crosspoint: Crosspoint;
+  occurredAt: string;
+  previousCrosspoint?: Crosspoint | null;
+}
+
+export interface ConnectionStateChangedEvent {
+  deviceId: string;
+  previousState: ConnectionState;
+  currentState: ConnectionState;
+  occurredAt: string;
+  reason?: string | null;
+}
