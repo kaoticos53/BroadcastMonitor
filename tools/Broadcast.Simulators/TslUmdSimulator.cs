@@ -52,7 +52,8 @@ public sealed class TslUmdSimulator : IAsyncDisposable
     public TslUmdSimulator(
         TslUmdProfileOptions options,
         int port = TslUmdConstants.DefaultPort,
-        IPAddress? bindAddress = null)
+        IPAddress? bindAddress = null,
+        FaultInjectionOptions? faults = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
@@ -61,6 +62,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
         }
 
         _boundPort = port;
+        Faults = new FaultInjector(faults);
         _useTcp = options.UseTcp;
         _version = options.ParsedVersion;
         _useDleStx = _version == TslUmdVersion.V50 && options.DleStx;
@@ -84,6 +86,8 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             }
         }
     }
+
+    public FaultInjector Faults { get; }
 
     public int Port => Volatile.Read(ref _boundPort);
 
@@ -165,6 +169,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
 
         RecordUpdate(update);
+        await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
 
         var encoded = _codec.Encode(new TslUmdMessage(
             Version: _version,
@@ -334,7 +339,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
                 break;
             }
 
-            var session = new TcpSession(client);
+            var session = new TcpSession(client, Faults);
             _tcpClients[session.Id] = session;
             _ = HandleTcpClientAsync(session, cancellationToken);
         }
@@ -447,11 +452,13 @@ public sealed class TslUmdSimulator : IAsyncDisposable
     private sealed class TcpSession : IAsyncDisposable
     {
         private readonly TcpClient _client;
+        private readonly FaultInjector _faults;
         private readonly SemaphoreSlim _sendLock = new(1, 1);
 
-        public TcpSession(TcpClient client)
+        public TcpSession(TcpClient client, FaultInjector faults)
         {
             _client = client;
+            _faults = faults;
             Stream = client.GetStream();
         }
 
@@ -463,8 +470,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await Stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
-                await Stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await _faults.WritePayloadAsync(Stream, payload, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

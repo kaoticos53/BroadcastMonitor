@@ -71,7 +71,7 @@ if (!string.IsNullOrWhiteSpace(scenarioPath))
     {
         Console.WriteLine($"  [{inst.Id}] {inst.Protocol} listening on 127.0.0.1:{inst.Port}");
     }
-    Console.WriteLine("Controls: [D] Drop all | [R] Resume all | [S] Status | [Q] Quit");
+    Console.WriteLine("Controls: [D] Drop all | [R] Resume all | [F] Toggle SDI loss | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
         onDrop: ct => manager.DropAllAsync(ct),
@@ -81,6 +81,22 @@ if (!string.IsNullOrWhiteSpace(scenarioPath))
             foreach (var inst in manager.Instances)
             {
                 Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] [{inst.Id}] Listening={inst.IsListening} Port={inst.Port} {inst.GetStatusSummary()}");
+            }
+        },
+        onExtraKey: async key =>
+        {
+            if (key == ConsoleKey.L)
+            {
+                var delay = manager.ToggleHighLatencyAll();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
+            else if (key == ConsoleKey.F)
+            {
+                var results = await manager.ToggleVideohubSignalLossAsync(0);
+                foreach (var (id, status) in results)
+                {
+                    Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] [{id}] Input 1 status -> {status}.");
+                }
             }
         });
     return;
@@ -98,21 +114,21 @@ if (!string.IsNullOrWhiteSpace(profilePath) || !string.IsNullOrWhiteSpace(preset
         case SimulatorProtocol.Videohub:
         {
             var opts = profile.Videohub ?? new VideohubProfileOptions();
-            await using var sim = new VideohubTcpSimulator(opts, effectivePort > 0 ? effectivePort : VideohubConstants.DefaultPort);
+            await using var sim = new VideohubTcpSimulator(opts, effectivePort > 0 ? effectivePort : VideohubConstants.DefaultPort, faults: profile.Faults);
             await RunVideohubInstanceAsync(sim, opts.VideoInputs, opts.VideoOutputs, profile.Name);
             break;
         }
         case SimulatorProtocol.Swp08:
         {
             var opts = profile.Swp08 ?? new Swp08ProfileOptions();
-            await using var sim = new Swp08TcpSimulator(opts, effectivePort > 0 ? effectivePort : Swp08Constants.DefaultPort);
+            await using var sim = new Swp08TcpSimulator(opts, effectivePort > 0 ? effectivePort : Swp08Constants.DefaultPort, faults: profile.Faults);
             await RunSwp08InstanceAsync(sim, opts.InputCount, opts.OutputCount, profile.Name);
             break;
         }
         case SimulatorProtocol.TslUmd:
         {
             var opts = profile.TslUmd ?? new TslUmdProfileOptions();
-            await using var sim = new TslUmdSimulator(opts, effectivePort > 0 ? effectivePort : TslUmdConstants.DefaultPort);
+            await using var sim = new TslUmdSimulator(opts, effectivePort > 0 ? effectivePort : TslUmdConstants.DefaultPort, faults: profile.Faults);
             await RunTslUmdInstanceAsync(sim, opts.ParsedVersion, opts.UseTcp, profile.Name);
             break;
         }
@@ -152,7 +168,7 @@ static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int i
 
     var title = string.IsNullOrWhiteSpace(label) ? $"Blackmagic Videohub TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
     Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
-    Console.WriteLine("Controls: [D] Drop connections & stop listening | [R] Resume listening | [S] Status | [Q] Quit");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [F] Toggle SDI loss | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
         onDrop: _ => simulator.StopListeningAndDropClientsAsync(),
@@ -160,7 +176,20 @@ static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int i
         onStatus: () =>
         {
             var routes = string.Join(", ", simulator.GetRoutingSnapshot().OrderBy(r => r.Key).Select(r => $"OUT{r.Key + 1}<-IN{r.Value + 1}"));
-            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} Routes=[{routes}]");
+            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} ExtraDelay={simulator.Faults.ExtraLatencyMs}ms Routes=[{routes}]");
+        },
+        onExtraKey: async key =>
+        {
+            if (key == ConsoleKey.F)
+            {
+                var status = await simulator.ToggleInputSignalLossAsync(0);
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Input 1 SDI status -> {status}.");
+            }
+            else if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
         });
 }
 
@@ -176,7 +205,7 @@ static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs,
 
     var title = string.IsNullOrWhiteSpace(label) ? $"Pro-Bel SW-P-08 TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
     Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
-    Console.WriteLine("Controls: [D] Drop connections & stop listening | [R] Resume listening | [S] Status | [Q] Quit");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
         onDrop: _ => simulator.StopListeningAndDropClientsAsync(),
@@ -186,7 +215,17 @@ static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs,
             var routes = string.Join(", ", simulator.GetRoutingSnapshot()
                 .OrderBy(r => r.Key.Destination)
                 .Select(r => $"OUT{r.Key.Destination + 1}<-IN{r.Value + 1}"));
-            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} Routes=[{routes}]");
+            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} ExtraDelay={simulator.Faults.ExtraLatencyMs}ms Routes=[{routes}]");
+        },
+        onExtraKey: key =>
+        {
+            if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
+
+            return Task.CompletedTask;
         });
 }
 
@@ -204,7 +243,7 @@ static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersio
     var transportName = useTcp ? "TCP" : "UDP";
     var title = string.IsNullOrWhiteSpace(label) ? $"TSL UMD {version} {transportName} Simulator" : $"{label} ({version} {transportName})";
     Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
-    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [T] Send test UMD | [S] Status | [Q] Quit");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [T] Send test UMD | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     var testCounter = 0;
     await RunInteractiveLoopAsync(
@@ -214,7 +253,7 @@ static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersio
         {
             var displays = string.Join(", ", simulator.GetDisplaysSnapshot()
                 .Select(d => $"S{d.Screen}:#{d.Index}='{d.Text}'({d.LeftTally}/{d.RightTally})"));
-            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} Displays=[{displays}]");
+            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount} ExtraDelay={simulator.Faults.ExtraLatencyMs}ms Displays=[{displays}]");
         },
         onExtraKey: async key =>
         {
@@ -223,6 +262,11 @@ static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersio
                 var idx = (++testCounter) % 8;
                 await simulator.SendUpdateAsync(new UmdUpdate(idx, $"SIM CAM {idx + 1}", TallyState.Green, TallyState.Red, TallyState.Off));
                 Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Sent test UMD index {idx}.");
+            }
+            else if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
             }
         });
 }

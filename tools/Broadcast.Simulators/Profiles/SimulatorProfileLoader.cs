@@ -48,7 +48,46 @@ public static class SimulatorProfileLoader
         }
 
         ValidateProtocolOptions(profile);
+        ValidateFaultOptions(profile.Faults);
         return profile;
+    }
+
+    private static void ValidateFaultOptions(FaultInjectionOptions? faults)
+    {
+        if (faults is null)
+        {
+            return;
+        }
+
+        if (faults.ResponseDelayMs < 0)
+        {
+            throw new FormatException("Fault option 'responseDelayMs' cannot be negative.");
+        }
+
+        if (faults.JitterMs < 0)
+        {
+            throw new FormatException("Fault option 'jitterMs' cannot be negative.");
+        }
+
+        if (faults.FragmentWriteSize < 0)
+        {
+            throw new FormatException("Fault option 'fragmentWriteSize' cannot be negative.");
+        }
+
+        if (faults.FragmentDelayMs < 0)
+        {
+            throw new FormatException("Fault option 'fragmentDelayMs' cannot be negative.");
+        }
+
+        if (faults.NakEveryNCommands < 0)
+        {
+            throw new FormatException("Fault option 'nakEveryNCommands' cannot be negative.");
+        }
+
+        if (!double.IsFinite(faults.NakProbability) || faults.NakProbability is < 0.0 or > 1.0)
+        {
+            throw new FormatException("Fault option 'nakProbability' must be between 0.0 and 1.0.");
+        }
     }
 
     private static void ValidateProtocolOptions(SimulatorProfile profile)

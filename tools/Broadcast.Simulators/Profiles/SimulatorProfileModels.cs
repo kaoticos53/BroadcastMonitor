@@ -18,7 +18,8 @@ public sealed record SimulatorProfile(
     int Port = 0,
     VideohubProfileOptions? Videohub = null,
     Swp08ProfileOptions? Swp08 = null,
-    TslUmdProfileOptions? TslUmd = null);
+    TslUmdProfileOptions? TslUmd = null,
+    FaultInjectionOptions? Faults = null);
 
 public sealed record VideohubProfileOptions
 {

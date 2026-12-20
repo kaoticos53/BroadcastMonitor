@@ -51,7 +51,8 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
     public VideohubTcpSimulator(
         VideohubProfileOptions options,
         int port = VideohubConstants.DefaultPort,
-        IPAddress? bindAddress = null)
+        IPAddress? bindAddress = null,
+        FaultInjectionOptions? faults = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
@@ -63,6 +64,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.VideoOutputs);
 
         _boundPort = port;
+        Faults = new FaultInjector(faults);
         _modelName = string.IsNullOrWhiteSpace(options.ModelName)
             ? $"Simulated Videohub {options.VideoInputs}x{options.VideoOutputs}"
             : options.ModelName;
@@ -98,7 +100,51 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         }
     }
 
+    public FaultInjector Faults { get; }
+
     public int Port => Volatile.Read(ref _boundPort);
+
+    public async Task<string> ToggleInputSignalLossAsync(int inputIndex = 0, CancellationToken cancellationToken = default)
+    {
+        if (inputIndex < 0 || inputIndex >= _inputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(inputIndex), $"Input index must be between 0 and {_inputCount - 1}.");
+        }
+
+        string nextStatus;
+        lock (_stateLock)
+        {
+            var current = _inputStatuses.GetValueOrDefault(inputIndex, "BNC");
+            nextStatus = string.Equals(current, "None", StringComparison.OrdinalIgnoreCase) ? "BNC" : "None";
+            _inputStatuses[inputIndex] = nextStatus;
+        }
+
+        await BroadcastMessageAsync(
+                new VideohubStatusMessage(VideohubStatusSection.VideoInput, new Dictionary<int, string> { [inputIndex] = nextStatus }),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return nextStatus;
+    }
+
+    public async Task SetInputStatusAsync(int inputIndex, string status, CancellationToken cancellationToken = default)
+    {
+        if (inputIndex < 0 || inputIndex >= _inputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(inputIndex), $"Input index must be between 0 and {_inputCount - 1}.");
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(status);
+        lock (_stateLock)
+        {
+            _inputStatuses[inputIndex] = status;
+        }
+
+        await BroadcastMessageAsync(
+                new VideohubStatusMessage(VideohubStatusSection.VideoInput, new Dictionary<int, string> { [inputIndex] = status }),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     public bool IsListening => _listener is not null;
 
@@ -240,7 +286,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
             }
 
             client.NoDelay = true;
-            var session = new ClientSession(Guid.NewGuid(), client);
+            var session = new ClientSession(Guid.NewGuid(), client, Faults);
             _clients[session.Id] = session;
 
             _ = HandleClientAsync(session, cancellationToken);
@@ -360,11 +406,19 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         switch (message)
         {
             case VideohubPingMessage:
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
                 break;
 
             case VideohubRoutingMessage routing when routing.Section == VideohubRoutingSection.VideoOutput:
             {
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 var applied = new Dictionary<int, int>();
                 var valid = true;
 
@@ -428,6 +482,13 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubLocksMessage locks when locks.Section == VideohubLockSection.VideoOutput:
             {
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 var applied = new Dictionary<int, VideohubLockState>();
                 lock (_stateLock)
                 {
@@ -455,6 +516,13 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubLabelsMessage labels when labels.Section is VideohubLabelSection.Input or VideohubLabelSection.Output:
             {
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
                 var applied = new Dictionary<int, string>();
                 lock (_stateLock)
                 {
@@ -512,7 +580,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         }
     }
 
-    private sealed class ClientSession(Guid id, TcpClient client) : IAsyncDisposable
+    private sealed class ClientSession(Guid id, TcpClient client, FaultInjector faults) : IAsyncDisposable
     {
         private readonly SemaphoreSlim _writeLock = new(1, 1);
         private int _disposed;
@@ -526,7 +594,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
             await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await Stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+                await faults.WritePayloadAsync(Stream, payload, cancellationToken).ConfigureAwait(false);
             }
             finally
             {

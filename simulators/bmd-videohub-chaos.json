@@ -1,0 +1,24 @@
+{
+  "id": "bmd-videohub-chaos",
+  "name": "Blackmagic Videohub 16x16 (Chaos/QA)",
+  "protocol": "Videohub",
+  "port": 9990,
+  "videohub": {
+    "modelName": "Blackmagic Videohub 16x16 Chaos",
+    "videoInputs": 16,
+    "videoOutputs": 16,
+    "inputStatuses": {
+      "0": "BNC",
+      "1": "BNC",
+      "2": "Optical"
+    }
+  },
+  "faults": {
+    "responseDelayMs": 80,
+    "jitterMs": 20,
+    "fragmentWriteSize": 4,
+    "fragmentDelayMs": 2,
+    "nakEveryNCommands": 5,
+    "nakProbability": 0.0
+  }
+}

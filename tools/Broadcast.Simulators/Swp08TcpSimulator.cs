@@ -40,7 +40,8 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
     public Swp08TcpSimulator(
         Swp08ProfileOptions options,
         int port = Swp08Constants.DefaultPort,
-        IPAddress? bindAddress = null)
+        IPAddress? bindAddress = null,
+        FaultInjectionOptions? faults = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
@@ -52,6 +53,7 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.OutputCount);
 
         _boundPort = port;
+        Faults = new FaultInjector(faults);
         _inputCount = options.InputCount;
         _outputCount = options.OutputCount;
         _protectedDestinations = options.ProtectedDestinations is not null
@@ -73,6 +75,8 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
             }
         }
     }
+
+    public FaultInjector Faults { get; }
 
     public int Port => Volatile.Read(ref _boundPort);
 
@@ -208,7 +212,7 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
                 break;
             }
 
-            var session = new ClientSession(client);
+            var session = new ClientSession(client, Faults);
             _clients[session.Id] = session;
             _ = HandleClientAsync(session, cancellationToken);
         }
@@ -289,11 +293,14 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
     {
         if (message is not Swp08CrosspointConnectMessage connect)
         {
+            await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
             await session.SendAsync(_codec.Encode(new Swp08AckMessage()), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        if (connect.Destination < 0 || connect.Destination >= _outputCount ||
+        await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+        if (Faults.ShouldInjectNak() ||
+            connect.Destination < 0 || connect.Destination >= _outputCount ||
             connect.Source < 0 || connect.Source >= _inputCount ||
             _protectedDestinations.Contains(connect.Destination))
         {
@@ -334,11 +341,13 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
     private sealed class ClientSession : IAsyncDisposable
     {
         private readonly TcpClient _client;
+        private readonly FaultInjector _faults;
         private readonly SemaphoreSlim _sendLock = new(1, 1);
 
-        public ClientSession(TcpClient client)
+        public ClientSession(TcpClient client, FaultInjector faults)
         {
             _client = client;
+            _faults = faults;
             Stream = client.GetStream();
         }
 
@@ -350,8 +359,7 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
             await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await Stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
-                await Stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                await _faults.WritePayloadAsync(Stream, payload, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
