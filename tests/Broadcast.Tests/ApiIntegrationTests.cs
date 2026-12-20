@@ -125,7 +125,7 @@ public sealed class ApiIntegrationTests
             var text = Encoding.UTF8.GetString(bytes);
             if (text.StartsWith("VIDEO OUTPUT ROUTING:\n0 1\n\n", StringComparison.Ordinal))
             {
-                vhTransport.EnqueueIncoming(Encoding.UTF8.GetBytes("ACK\n\nVIDEO OUTPUT ROUTING:\n0 1\n\n"));
+                vhTransport.EnqueueIncoming(Encoding.UTF8.GetBytes("VIDEO OUTPUT ROUTING:\n0 1\n\nACK\n\n"));
             }
             return Task.CompletedTask;
         };

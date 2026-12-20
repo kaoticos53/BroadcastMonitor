@@ -201,4 +201,79 @@ public sealed class VideohubCodecTests
         Assert.Equal(VideohubLockState.Owned, locks.Locks[1]);
         Assert.Equal(VideohubLockState.ForceUnlock, locks.Locks[2]);
     }
+
+    [Fact]
+    public void TryDecode_ParsesVideoMonitoringLocksAndOutputSerialStatuses()
+    {
+        const string payload =
+            "VIDEO MONITORING OUTPUT LOCKS:\n" +
+            "0 L\n" +
+            "1 U\n\n" +
+            "VIDEO OUTPUT STATUS:\n" +
+            "0 BNC\n" +
+            "1 None\n\n" +
+            "SERIAL PORT STATUS:\n" +
+            "0 RS422\n" +
+            "1 None\n\n";
+
+        ReadOnlyMemory<byte> buffer = Encoding.UTF8.GetBytes(payload);
+        var messages = new List<VideohubMessage>();
+
+        while (_codec.TryDecode(ref buffer, out var msg))
+        {
+            messages.Add(msg!);
+        }
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(3, messages.Count);
+
+        var monLocks = Assert.IsType<VideohubLocksMessage>(messages[0]);
+        Assert.Equal(VideohubLockSection.MonitoringOutput, monLocks.Section);
+        Assert.Equal(VideohubLockState.Locked, monLocks.Locks[0]);
+        Assert.Equal(VideohubLockState.Unlocked, monLocks.Locks[1]);
+
+        var outputStatus = Assert.IsType<VideohubStatusMessage>(messages[1]);
+        Assert.Equal(VideohubStatusSection.VideoOutput, outputStatus.Section);
+        Assert.Equal("BNC", outputStatus.Statuses[0]);
+        Assert.Equal("None", outputStatus.Statuses[1]);
+
+        var serialStatus = Assert.IsType<VideohubStatusMessage>(messages[2]);
+        Assert.Equal(VideohubStatusSection.SerialPort, serialStatus.Section);
+        Assert.Equal("RS422", serialStatus.Statuses[0]);
+        Assert.Equal("None", serialStatus.Statuses[1]);
+    }
+
+    [Fact]
+    public void TryDecode_HandlesByteByByteFragmentation_AcrossMultipleBlocks()
+    {
+        var raw = Encoding.UTF8.GetBytes(
+            "VIDEOHUB DEVICE:\n" +
+            "Model name: Smart Videohub 12x12\n\n" +
+            "VIDEO OUTPUT ROUTING:\n" +
+            "2 5\n\n" +
+            "ACK\n\n");
+
+        var accumulator = new List<byte>();
+        var decoded = new List<VideohubMessage>();
+
+        foreach (var b in raw)
+        {
+            accumulator.Add(b);
+            ReadOnlyMemory<byte> slice = accumulator.ToArray();
+
+            while (_codec.TryDecode(ref slice, out var msg))
+            {
+                decoded.Add(msg!);
+            }
+
+            accumulator.Clear();
+            accumulator.AddRange(slice.ToArray());
+        }
+
+        Assert.Empty(accumulator);
+        Assert.Equal(3, decoded.Count);
+        Assert.Equal("Smart Videohub 12x12", Assert.IsType<VideohubDeviceInfoMessage>(decoded[0]).ModelName);
+        Assert.Equal(5, Assert.IsType<VideohubRoutingMessage>(decoded[1]).Routes[2]);
+        Assert.IsType<VideohubAckMessage>(decoded[2]);
+    }
 }

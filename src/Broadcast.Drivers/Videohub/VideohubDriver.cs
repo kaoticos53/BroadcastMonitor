@@ -8,6 +8,9 @@ namespace Broadcast.Drivers.Videohub;
 
 public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 {
+    public const int DefaultMaxInFlightCommands = 4;
+    public static readonly TimeSpan DefaultAckTimeout = TimeSpan.FromSeconds(2);
+
     private const string VideoLevel = "Video";
     private const string MonitoringLevel = "Monitoring";
     private const string SerialLevel = "Serial";
@@ -17,12 +20,15 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
     private readonly IProtocolCodec<VideohubMessage> _codec;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _ackTimeout;
+    private readonly int _maxInFlightCommands;
 
     private readonly object _stateLock = new();
     private readonly Dictionary<PortKey, RouterPort> _ports = new();
     private readonly Dictionary<CrosspointKey, Crosspoint> _crosspoints = new();
-    private readonly Queue<TaskCompletionSource> _pendingAcks = new();
+    private readonly Dictionary<string, Parameter> _parameters = new(StringComparer.Ordinal);
+    private readonly Queue<PendingAck> _pendingAcks = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
+    private readonly SemaphoreSlim _inFlightSemaphore;
 
     private Device _device;
     private ConnectionState _lastConnectionState;
@@ -36,18 +42,22 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         IEventBus eventBus,
         IProtocolCodec<VideohubMessage>? codec = null,
         TimeProvider? timeProvider = null,
-        TimeSpan? ackTimeout = null)
+        TimeSpan? ackTimeout = null,
+        int maxInFlightCommands = DefaultMaxInFlightCommands)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(eventBus);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxInFlightCommands);
 
         _device = device;
         _transport = transport;
         _eventBus = eventBus;
         _codec = codec ?? new VideohubCodec();
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _ackTimeout = ackTimeout ?? TimeSpan.FromSeconds(2);
+        _ackTimeout = ackTimeout ?? DefaultAckTimeout;
+        _maxInFlightCommands = maxInFlightCommands;
+        _inFlightSemaphore = new SemaphoreSlim(_maxInFlightCommands, _maxInFlightCommands);
         _lastConnectionState = transport.State;
 
         if (_ackTimeout <= TimeSpan.Zero)
@@ -159,44 +169,81 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         string level = VideoLevel,
         CancellationToken cancellationToken = default)
     {
+        var results = await RouteMultipleAsync(
+                new Dictionary<int, int> { [destinationIndex] = sourceIndex },
+                level,
+                ignoreLock: false,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return results[0];
+    }
+
+    public async Task<IReadOnlyList<Crosspoint>> RouteMultipleAsync(
+        IReadOnlyDictionary<int, int> routes,
+        string level = VideoLevel,
+        bool ignoreLock = false,
+        CancellationToken cancellationToken = default)
+    {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
-        ArgumentOutOfRangeException.ThrowIfNegative(destinationIndex);
-        ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+        ArgumentNullException.ThrowIfNull(routes);
+
+        if (routes.Count == 0)
+        {
+            return Array.Empty<Crosspoint>();
+        }
 
         var normalizedLevel = NormalizeLevel(level);
         var section = MapRoutingSection(normalizedLevel);
-        var key = new CrosspointKey(normalizedLevel, destinationIndex);
 
-        lock (_stateLock)
+        foreach (var (destinationIndex, sourceIndex) in routes)
         {
-            if (_crosspoints.TryGetValue(key, out var current) && current.IsLocked)
+            ArgumentOutOfRangeException.ThrowIfNegative(destinationIndex);
+            ArgumentOutOfRangeException.ThrowIfNegative(sourceIndex);
+
+            if (!ignoreLock)
             {
-                throw new InvalidOperationException(
-                    $"Destination {destinationIndex} on level '{normalizedLevel}' is locked.");
+                var key = new CrosspointKey(normalizedLevel, destinationIndex);
+                lock (_stateLock)
+                {
+                    if (_crosspoints.TryGetValue(key, out var current) && current.IsLocked)
+                    {
+                        throw new InvalidOperationException(
+                            $"Destination {destinationIndex} on level '{normalizedLevel}' is locked.");
+                    }
+                }
             }
         }
 
-        var message = new VideohubRoutingMessage(
-            section,
-            new Dictionary<int, int> { [destinationIndex] = sourceIndex });
-
+        var message = new VideohubRoutingMessage(section, new Dictionary<int, int>(routes));
         await SendCommandAndWaitAckAsync(message, cancellationToken).ConfigureAwait(false);
 
+        var now = _timeProvider.GetUtcNow();
+        var results = new List<Crosspoint>(routes.Count);
+
         lock (_stateLock)
         {
-            if (_crosspoints.TryGetValue(key, out var confirmed))
+            foreach (var (destinationIndex, sourceIndex) in routes.OrderBy(r => r.Key))
             {
-                return confirmed;
+                var key = new CrosspointKey(normalizedLevel, destinationIndex);
+                if (_crosspoints.TryGetValue(key, out var confirmed))
+                {
+                    results.Add(confirmed);
+                }
+                else
+                {
+                    results.Add(new Crosspoint(
+                        DeviceId: _device.Id,
+                        DestinationIndex: destinationIndex,
+                        SourceIndex: sourceIndex,
+                        Level: normalizedLevel,
+                        IsLocked: false,
+                        UpdatedAt: now));
+                }
             }
-
-            return new Crosspoint(
-                DeviceId: _device.Id,
-                DestinationIndex: destinationIndex,
-                SourceIndex: sourceIndex,
-                Level: normalizedLevel,
-                IsLocked: false,
-                UpdatedAt: _timeProvider.GetUtcNow());
         }
+
+        return results;
     }
 
     public async Task<CommandResult> ExecuteCommandAsync(
@@ -220,7 +267,14 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                     var destination = GetRequiredIntArg(command, "destination");
                     var source = GetRequiredIntArg(command, "source");
                     var level = GetOptionalStringArg(command, "level") ?? VideoLevel;
-                    var crosspoint = await RouteAsync(destination, source, level, cancellationToken).ConfigureAwait(false);
+                    var ignoreLock = GetOptionalBoolArg(command, "ignoreLock");
+                    var crosspoints = await RouteMultipleAsync(
+                            new Dictionary<int, int> { [destination] = source },
+                            level,
+                            ignoreLock,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    var crosspoint = crosspoints[0];
                     return new CommandResult(
                         command.Id,
                         true,
@@ -251,13 +305,16 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 
                 case "set_input_label":
                 case "set_output_label":
+                case "set_serial_label":
                 {
                     var index = GetRequiredIntArg(command, "index");
                     var label = GetRequiredStringArg(command, "label");
-                    var level = NormalizeLevel(GetOptionalStringArg(command, "level") ?? VideoLevel);
-                    var section = action == "set_input_label"
-                        ? VideohubLabelSection.Input
-                        : MapOutputLabelSection(level);
+                    var section = action switch
+                    {
+                        "set_input_label" => VideohubLabelSection.Input,
+                        "set_serial_label" => VideohubLabelSection.SerialPort,
+                        _ => MapOutputLabelSection(NormalizeLevel(GetOptionalStringArg(command, "level") ?? VideoLevel))
+                    };
 
                     var labelMessage = new VideohubLabelsMessage(
                         section,
@@ -295,19 +352,22 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         _transport.StateChanged -= OnTransportStateChanged;
         await StopAsync(CancellationToken.None).ConfigureAwait(false);
         _sendLock.Dispose();
+        _inFlightSemaphore.Dispose();
     }
 
     private async Task SendCommandAndWaitAckAsync(VideohubMessage message, CancellationToken cancellationToken)
     {
         var payload = _codec.Encode(message);
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await _inFlightSemaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var pendingAck = new PendingAck(ReleaseInFlightSlot);
 
         await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             lock (_stateLock)
             {
-                _pendingAcks.Enqueue(tcs);
+                _pendingAcks.Enqueue(pendingAck);
             }
 
             try
@@ -316,9 +376,15 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
             }
             catch
             {
-                RemovePendingAck(tcs);
+                RemovePendingAck(pendingAck);
+                pendingAck.ReleaseSlotOnce();
                 throw;
             }
+        }
+        catch
+        {
+            pendingAck.ReleaseSlotOnce();
+            throw;
         }
         finally
         {
@@ -330,17 +396,31 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 
         try
         {
-            await tcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            await pendingAck.Tcs.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
-            RemovePendingAck(tcs);
-            throw new TimeoutException($"Timed out waiting for Videohub ACK after {_ackTimeout}.", ex);
+            var timeoutEx = new TimeoutException($"Timed out waiting for Videohub ACK after {_ackTimeout}.", ex);
+            FailAllPendingAcks(timeoutEx);
+            throw timeoutEx;
         }
         catch
         {
-            RemovePendingAck(tcs);
+            RemovePendingAck(pendingAck);
+            pendingAck.ReleaseSlotOnce();
             throw;
+        }
+    }
+
+    private void ReleaseInFlightSlot()
+    {
+        try
+        {
+            _inFlightSemaphore.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Driver disposed while a command was settling.
         }
     }
 
@@ -406,7 +486,11 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                 break;
 
             case VideohubDeviceInfoMessage info:
-                ApplyDeviceInfo(info);
+                var infoEvents = ApplyDeviceInfo(info);
+                foreach (var evt in infoEvents)
+                {
+                    await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+                }
                 break;
 
             case VideohubLabelsMessage labels:
@@ -422,19 +506,109 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                 break;
 
             case VideohubLocksMessage locks:
-                ApplyLocks(locks);
+                var lockEvents = ApplyLocks(locks);
+                foreach (var evt in lockEvents)
+                {
+                    await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+                }
+                break;
+
+            case VideohubStatusMessage status:
+                var statusEvents = ApplyStatuses(status);
+                foreach (var evt in statusEvents)
+                {
+                    await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+                }
                 break;
         }
     }
 
-    private void ApplyDeviceInfo(VideohubDeviceInfoMessage info)
+    private List<ParameterChangedEvent> ApplyDeviceInfo(VideohubDeviceInfoMessage info)
     {
+        var now = _timeProvider.GetUtcNow();
+        var events = new List<ParameterChangedEvent>();
+
         lock (_stateLock)
         {
             EnsurePorts(RouterPortDirection.Input, VideoLevel, info.VideoInputs);
             EnsurePorts(RouterPortDirection.Output, VideoLevel, info.VideoOutputs);
             EnsurePorts(RouterPortDirection.Output, MonitoringLevel, info.VideoMonitoringOutputs);
             EnsurePorts(RouterPortDirection.Output, SerialLevel, info.SerialPorts);
+
+            if (info.ModelName is not null)
+            {
+                AddParameterIfChanged(events, "model_name", "Model Name", info.ModelName, null, now);
+            }
+            if (info.VideoInputs is not null)
+            {
+                AddParameterIfChanged(events, "video_inputs", "Video Inputs", info.VideoInputs.Value, null, now);
+            }
+            if (info.VideoOutputs is not null)
+            {
+                AddParameterIfChanged(events, "video_outputs", "Video Outputs", info.VideoOutputs.Value, null, now);
+            }
+            if (info.VideoMonitoringOutputs is not null)
+            {
+                AddParameterIfChanged(events, "video_monitoring_outputs", "Monitoring Outputs", info.VideoMonitoringOutputs.Value, null, now);
+            }
+            if (info.SerialPorts is not null)
+            {
+                AddParameterIfChanged(events, "serial_ports", "Serial Ports", info.SerialPorts.Value, null, now);
+            }
+        }
+
+        return events;
+    }
+
+    private List<ParameterChangedEvent> ApplyStatuses(VideohubStatusMessage status)
+    {
+        var prefix = status.Section switch
+        {
+            VideohubStatusSection.VideoInput => "input",
+            VideohubStatusSection.VideoOutput => "output",
+            VideohubStatusSection.SerialPort => "serial",
+            _ => throw new ArgumentOutOfRangeException(nameof(status.Section), status.Section, null)
+        };
+
+        var labelPrefix = status.Section switch
+        {
+            VideohubStatusSection.VideoInput => "Input",
+            VideohubStatusSection.VideoOutput => "Output",
+            VideohubStatusSection.SerialPort => "Serial",
+            _ => throw new ArgumentOutOfRangeException(nameof(status.Section), status.Section, null)
+        };
+
+        var now = _timeProvider.GetUtcNow();
+        var events = new List<ParameterChangedEvent>();
+
+        lock (_stateLock)
+        {
+            foreach (var (index, value) in status.Statuses)
+            {
+                var paramId = $"{prefix}_{index}_status";
+                var paramName = $"{labelPrefix} {index + 1} Status";
+                AddParameterIfChanged(events, paramId, paramName, value, null, now);
+            }
+        }
+
+        return events;
+    }
+
+    private void AddParameterIfChanged(
+        List<ParameterChangedEvent> events,
+        string parameterId,
+        string name,
+        object? value,
+        string? unit,
+        DateTimeOffset timestamp)
+    {
+        _parameters.TryGetValue(parameterId, out var previous);
+        var updated = new Parameter(_device.Id, parameterId, name, value, timestamp, unit, IsValid: true);
+        _parameters[parameterId] = updated;
+
+        if (previous is null || !Equals(previous.Value, updated.Value))
+        {
+            events.Add(new ParameterChangedEvent(_device.Id, updated, timestamp, previous));
         }
     }
 
@@ -533,7 +707,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         return events;
     }
 
-    private void ApplyLocks(VideohubLocksMessage locks)
+    private List<CrosspointChangedEvent> ApplyLocks(VideohubLocksMessage locks)
     {
         var level = locks.Section switch
         {
@@ -542,6 +716,9 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
             VideohubLockSection.SerialPort => SerialLevel,
             _ => throw new ArgumentOutOfRangeException(nameof(locks.Section), locks.Section, null)
         };
+
+        var now = _timeProvider.GetUtcNow();
+        var events = new List<CrosspointChangedEvent>();
 
         lock (_stateLock)
         {
@@ -556,41 +733,47 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                 }
 
                 var xptKey = new CrosspointKey(level, index);
-                if (_crosspoints.TryGetValue(xptKey, out var existingXpt))
+                if (_crosspoints.TryGetValue(xptKey, out var existingXpt) && existingXpt.IsLocked != isLocked)
                 {
-                    _crosspoints[xptKey] = existingXpt with { IsLocked = isLocked };
+                    var updated = existingXpt with { IsLocked = isLocked, UpdatedAt = now };
+                    _crosspoints[xptKey] = updated;
+                    events.Add(new CrosspointChangedEvent(_device.Id, updated, now, existingXpt));
                 }
             }
         }
+
+        return events;
     }
 
     private void SettleNextPendingAck(Exception? error)
     {
-        TaskCompletionSource? tcs = null;
+        PendingAck? pending = null;
         lock (_stateLock)
         {
             if (_pendingAcks.Count > 0)
             {
-                tcs = _pendingAcks.Dequeue();
+                pending = _pendingAcks.Dequeue();
             }
         }
 
-        if (tcs is null)
+        if (pending is null)
         {
             return;
         }
 
+        pending.ReleaseSlotOnce();
+
         if (error is null)
         {
-            tcs.TrySetResult();
+            pending.Tcs.TrySetResult();
         }
         else
         {
-            tcs.TrySetException(error);
+            pending.Tcs.TrySetException(error);
         }
     }
 
-    private void RemovePendingAck(TaskCompletionSource target)
+    private void RemovePendingAck(PendingAck target)
     {
         lock (_stateLock)
         {
@@ -599,7 +782,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                 return;
             }
 
-            var remaining = new Queue<TaskCompletionSource>(_pendingAcks.Count);
+            var remaining = new Queue<PendingAck>(_pendingAcks.Count);
             while (_pendingAcks.Count > 0)
             {
                 var current = _pendingAcks.Dequeue();
@@ -618,16 +801,17 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 
     private void FailAllPendingAcks(Exception exception)
     {
-        List<TaskCompletionSource> pending;
+        List<PendingAck> pending;
         lock (_stateLock)
         {
-            pending = new List<TaskCompletionSource>(_pendingAcks);
+            pending = new List<PendingAck>(_pendingAcks);
             _pendingAcks.Clear();
         }
 
-        foreach (var tcs in pending)
+        foreach (var item in pending)
         {
-            tcs.TrySetException(exception);
+            item.ReleaseSlotOnce();
+            item.Tcs.TrySetException(exception);
         }
     }
 
@@ -742,6 +926,36 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         }
 
         return Convert.ToString(raw, CultureInfo.InvariantCulture);
+    }
+
+    private static bool GetOptionalBoolArg(Command command, string name)
+    {
+        if (command.Arguments is null || !command.Arguments.TryGetValue(name, out var raw) || raw is null)
+        {
+            return false;
+        }
+
+        if (raw is bool b)
+        {
+            return b;
+        }
+
+        return bool.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), out var parsed) && parsed;
+    }
+
+    private sealed class PendingAck(Action releaseSlot)
+    {
+        private int _released;
+
+        public TaskCompletionSource Tcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseSlotOnce()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                releaseSlot();
+            }
+        }
     }
 
     private readonly record struct PortKey(RouterPortDirection Direction, string Level, int Index);

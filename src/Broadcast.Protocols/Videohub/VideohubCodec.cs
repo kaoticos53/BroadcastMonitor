@@ -19,6 +19,7 @@ public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
 
     private const string VideoOutputLocksHeader = "VIDEO OUTPUT LOCKS";
     private const string MonitoringOutputLocksHeader = "MONITORING OUTPUT LOCKS";
+    private const string VideoMonitoringOutputLocksHeader = "VIDEO MONITORING OUTPUT LOCKS";
     private const string SerialPortLocksHeader = "SERIAL PORT LOCKS";
 
     private const string VideoInputStatusHeader = "VIDEO INPUT STATUS";
@@ -252,7 +253,7 @@ public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
             SerialPortRoutingHeader => ParseRouting(VideohubRoutingSection.SerialPort, bodyLines),
 
             VideoOutputLocksHeader => ParseLocks(VideohubLockSection.VideoOutput, bodyLines),
-            MonitoringOutputLocksHeader => ParseLocks(VideohubLockSection.MonitoringOutput, bodyLines),
+            MonitoringOutputLocksHeader or VideoMonitoringOutputLocksHeader => ParseLocks(VideohubLockSection.MonitoringOutput, bodyLines),
             SerialPortLocksHeader => ParseLocks(VideohubLockSection.SerialPort, bodyLines),
 
             VideoInputStatusHeader => ParseStatus(VideohubStatusSection.VideoInput, bodyLines),
