@@ -18,3 +18,7 @@ TestResults/
 # Node / Vite
 node_modules/
 dist/
+
+# Runtime script state & logs
+.broadcastmonitor.run.json
+logs/
