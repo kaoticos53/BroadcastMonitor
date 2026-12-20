@@ -20,8 +20,8 @@ public sealed class SnmpProfileTests
         var profile = SnmpProfileParser.Parse(json);
         Assert.Equal("generic-mib2", profile.ProfileId);
         Assert.Equal(161, profile.DefaultPort);
-        Assert.Equal(5, profile.Parameters.Count);
-        Assert.Single(profile.Alarms);
+        Assert.Equal(5, profile.EffectiveParameters.Count);
+        Assert.Single(profile.EffectiveAlarms);
 
         var encoded = parser.Encode(profile);
         ReadOnlyMemory<byte> buffer = encoded;
@@ -30,8 +30,8 @@ public sealed class SnmpProfileTests
         Assert.NotNull(roundTripped);
         Assert.True(buffer.IsEmpty);
         Assert.Equal(profile.ProfileId, roundTripped!.ProfileId);
-        Assert.Equal(profile.Parameters.Count, roundTripped.Parameters.Count);
-        Assert.Equal(profile.Alarms.Count, roundTripped.Alarms.Count);
+        Assert.Equal(profile.EffectiveParameters.Count, roundTripped.EffectiveParameters.Count);
+        Assert.Equal(profile.EffectiveAlarms.Count, roundTripped.EffectiveAlarms.Count);
     }
 
     [Theory]
@@ -72,7 +72,7 @@ public sealed class SnmpProfileTests
         var profile = SnmpProfileParser.Parse(LoadGenericMib2Json());
         var timestamp = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
 
-        var paramById = profile.Parameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        var paramById = profile.EffectiveParameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
 
         // First sample: normal interface count (>0), uptime in centiseconds, operStatus = 1 ("up"), sysName missing.
         var normalValues = new Dictionary<string, object?>

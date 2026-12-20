@@ -12,6 +12,12 @@ public enum SnmpDataType
     Enum
 }
 
+public enum SnmpQueryMode
+{
+    Get,
+    Walk
+}
+
 public enum SnmpAlarmCondition
 {
     Equals,
@@ -21,6 +27,25 @@ public enum SnmpAlarmCondition
     GreaterThanOrEqual,
     LessThanOrEqual
 }
+
+public sealed record SnmpAlarmRule(
+    SnmpAlarmCondition Condition,
+    string Threshold,
+    AlarmSeverity Severity,
+    string Message,
+    string? Code = null);
+
+public sealed record SnmpMetricDefinition(
+    string Id,
+    string Name,
+    string Oid,
+    SnmpQueryMode Mode = SnmpQueryMode.Get,
+    SnmpDataType DataType = SnmpDataType.String,
+    double Scale = 1.0,
+    double Offset = 0.0,
+    string? Unit = null,
+    IReadOnlyDictionary<string, string>? EnumMap = null,
+    SnmpAlarmRule? AlarmRule = null);
 
 public sealed record SnmpParameterDefinition(
     string Id,
@@ -44,10 +69,30 @@ public sealed record SnmpAlarmDefinition(
 public sealed record SnmpProfile(
     string ProfileId,
     string Name,
-    string Vendor,
+    string? Vendor,
     string DeviceType,
-    string SnmpVersion,
-    int DefaultPort,
-    int PollIntervalMs,
-    IReadOnlyList<SnmpParameterDefinition> Parameters,
-    IReadOnlyList<SnmpAlarmDefinition> Alarms);
+    string? Version = null,
+    string? SnmpVersion = null,
+    int DefaultPort = 161,
+    int? PollIntervalSeconds = null,
+    int? PollIntervalMs = null,
+    IReadOnlyList<SnmpMetricDefinition>? Metrics = null,
+    IReadOnlyList<SnmpParameterDefinition>? Parameters = null,
+    IReadOnlyList<SnmpAlarmDefinition>? Alarms = null)
+{
+    public string EffectiveVersion => Version ?? SnmpVersion ?? "v2c";
+
+    public TimeSpan EffectivePollInterval =>
+        PollIntervalSeconds is > 0
+            ? TimeSpan.FromSeconds(PollIntervalSeconds.Value)
+            : TimeSpan.FromMilliseconds(PollIntervalMs ?? 5000);
+
+    public IReadOnlyList<SnmpMetricDefinition> EffectiveMetrics =>
+        Metrics ?? Array.Empty<SnmpMetricDefinition>();
+
+    public IReadOnlyList<SnmpParameterDefinition> EffectiveParameters =>
+        Parameters ?? Array.Empty<SnmpParameterDefinition>();
+
+    public IReadOnlyList<SnmpAlarmDefinition> EffectiveAlarms =>
+        Alarms ?? Array.Empty<SnmpAlarmDefinition>();
+}

@@ -40,7 +40,7 @@ public sealed class SnmpDeviceDriverTests
     public async Task Driver_PollReconcilesParametersAndFullAlarmLifecycle()
     {
         var profile = LoadGenericProfile();
-        var paramById = profile.Parameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        var paramById = profile.EffectiveParameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
 
         using var bus = new InMemoryEventBus();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -129,7 +129,7 @@ public sealed class SnmpDeviceDriverTests
     public async Task Driver_IntegratesWithPollingScheduler()
     {
         var profile = LoadGenericProfile();
-        var paramById = profile.Parameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        var paramById = profile.EffectiveParameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
 
         using var bus = new InMemoryEventBus();
         await using var transport = new FakeSnmpTransport();

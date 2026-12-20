@@ -71,8 +71,8 @@ public sealed class SnmpDeviceDriver : IDeviceDriver, ITelemetryProvider, IAlarm
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
 
-        var oids = _profile.Parameters.Select(p => p.Oid)
-            .Concat(_profile.Alarms.Select(a => a.Oid))
+        var oids = _profile.EffectiveParameters.Select(p => p.Oid)
+            .Concat(_profile.EffectiveAlarms.Select(a => a.Oid))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 

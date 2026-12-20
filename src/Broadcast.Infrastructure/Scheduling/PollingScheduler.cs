@@ -3,7 +3,7 @@ using Broadcast.Contracts;
 
 namespace Broadcast.Infrastructure.Scheduling;
 
-public sealed class PollingScheduler : IAsyncDisposable
+public sealed class PollingScheduler : IPollingScheduler
 {
     private readonly TimeProvider _timeProvider;
     private readonly Action<string, Exception>? _onError;

@@ -1,0 +1,81 @@
+{
+  "profileId": "windows-lhm",
+  "name": "Windows LibreHardwareMonitor (Example)",
+  "vendor": "Example",
+  "deviceType": "BroadcastServer",
+  "version": "v2c",
+  "defaultPort": 161,
+  "pollIntervalSeconds": 5,
+  "metrics": [
+    {
+      "id": "cpu_temp",
+      "name": "CPU Package Temperature",
+      "oid": "1.3.6.1.4.1.32473.1.1.0",
+      "mode": "get",
+      "dataType": "double",
+      "scale": 0.1,
+      "offset": 0,
+      "unit": "°C",
+      "alarmRule": {
+        "condition": "greaterThan",
+        "threshold": "75",
+        "severity": "warning",
+        "code": "CPU_TEMP_HIGH",
+        "message": "CPU temperature exceeds 75 °C."
+      }
+    },
+    {
+      "id": "cpu_load",
+      "name": "CPU Total Load",
+      "oid": "1.3.6.1.4.1.32473.1.2.0",
+      "mode": "get",
+      "dataType": "double",
+      "scale": 1.0,
+      "offset": 0,
+      "unit": "%",
+      "alarmRule": {
+        "condition": "greaterThanOrEqual",
+        "threshold": "95",
+        "severity": "critical",
+        "code": "CPU_LOAD_CRITICAL",
+        "message": "CPU load critically high."
+      }
+    },
+    {
+      "id": "psu_health",
+      "name": "PSU Health Status",
+      "oid": "1.3.6.1.4.1.32473.1.3.0",
+      "mode": "get",
+      "dataType": "enum",
+      "enumMap": {
+        "1": "OK",
+        "2": "Warning",
+        "3": "Fault"
+      },
+      "alarmRule": {
+        "condition": "equals",
+        "threshold": "3",
+        "severity": "critical",
+        "code": "PSU_FAULT",
+        "message": "Power supply fault detected."
+      }
+    },
+    {
+      "id": "fan_rpm",
+      "name": "Chassis Fan Speed",
+      "oid": "1.3.6.1.4.1.32473.2.1",
+      "mode": "walk",
+      "dataType": "integer",
+      "scale": 1.0,
+      "offset": 0,
+      "unit": "RPM",
+      "alarmRule": {
+        "condition": "lessThan",
+        "threshold": "500",
+        "severity": "warning",
+        "code": "FAN_RPM_LOW",
+        "message": "Fan speed below 500 RPM."
+      }
+    }
+  ]
+}

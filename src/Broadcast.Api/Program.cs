@@ -41,6 +41,7 @@ var connectionString = builder.Configuration.GetConnectionString("BroadcastDb")
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddSingleton<PollingScheduler>();
+builder.Services.AddSingleton<IPollingScheduler>(sp => sp.GetRequiredService<PollingScheduler>());
 builder.Services.AddSingleton<IDeviceRegistry, InMemoryDeviceRegistry>();
 builder.Services.AddSingleton<IMonitoringStateStore, InMemoryMonitoringStateStore>();
 builder.Services.AddSingleton<SnmpProfileLoader>();

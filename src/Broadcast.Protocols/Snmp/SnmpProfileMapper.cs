@@ -19,8 +19,162 @@ public static class SnmpProfileMapper
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
         ArgumentNullException.ThrowIfNull(oidValues);
 
-        var parameters = new List<Parameter>(profile.Parameters.Count);
-        foreach (var def in profile.Parameters)
+        var parameters = new List<Parameter>(profile.EffectiveMetrics.Count + profile.EffectiveParameters.Count);
+        var alarms = new List<Alarm>();
+
+        MapMetrics(profile.EffectiveMetrics, deviceId, oidValues, timestamp, parameters, alarms);
+        MapLegacyParametersAndAlarms(profile, deviceId, oidValues, timestamp, parameters, alarms);
+
+        return new SnmpMappingResult(parameters, alarms);
+    }
+
+    private static void MapMetrics(
+        IReadOnlyList<SnmpMetricDefinition> metrics,
+        string deviceId,
+        IReadOnlyDictionary<string, object?> oidValues,
+        DateTimeOffset timestamp,
+        List<Parameter> parameters,
+        List<Alarm> alarms)
+    {
+        foreach (var metric in metrics)
+        {
+            if (metric.Mode == SnmpQueryMode.Walk)
+            {
+                MapWalkMetric(metric, deviceId, oidValues, timestamp, parameters, alarms);
+            }
+            else
+            {
+                MapGetMetric(metric, deviceId, oidValues, timestamp, parameters, alarms);
+            }
+        }
+    }
+
+    private static void MapGetMetric(
+        SnmpMetricDefinition metric,
+        string deviceId,
+        IReadOnlyDictionary<string, object?> oidValues,
+        DateTimeOffset timestamp,
+        List<Parameter> parameters,
+        List<Alarm> alarms)
+    {
+        if (!oidValues.TryGetValue(metric.Oid, out var rawValue) || rawValue is null)
+        {
+            parameters.Add(new Parameter(
+                DeviceId: deviceId,
+                Id: metric.Id,
+                Name: metric.Name,
+                Value: null,
+                Timestamp: timestamp,
+                Unit: metric.Unit,
+                IsValid: false));
+            return;
+        }
+
+        var (mappedValue, isValid) = ConvertValue(metric.DataType, metric.Scale, metric.Offset, metric.EnumMap, rawValue);
+        parameters.Add(new Parameter(
+            DeviceId: deviceId,
+            Id: metric.Id,
+            Name: metric.Name,
+            Value: mappedValue,
+            Timestamp: timestamp,
+            Unit: metric.Unit,
+            IsValid: isValid));
+
+        if (isValid && metric.AlarmRule is not null && EvaluateMetricAlarm(metric, rawValue, mappedValue, metric.AlarmRule))
+        {
+            var code = string.IsNullOrWhiteSpace(metric.AlarmRule.Code)
+                ? metric.Id.ToUpperInvariant()
+                : metric.AlarmRule.Code;
+
+            alarms.Add(Alarm.Raise(
+                id: $"{deviceId}:{metric.Id}",
+                deviceId: deviceId,
+                code: code,
+                severity: metric.AlarmRule.Severity,
+                message: metric.AlarmRule.Message,
+                raisedAt: timestamp));
+        }
+    }
+
+    private static void MapWalkMetric(
+        SnmpMetricDefinition metric,
+        string deviceId,
+        IReadOnlyDictionary<string, object?> oidValues,
+        DateTimeOffset timestamp,
+        List<Parameter> parameters,
+        List<Alarm> alarms)
+    {
+        var normalizedRoot = metric.Oid.TrimStart('.');
+        var prefix = normalizedRoot + ".";
+
+        var matches = oidValues
+            .Where(kvp =>
+            {
+                var key = kvp.Key.TrimStart('.');
+                return string.Equals(key, normalizedRoot, StringComparison.Ordinal) ||
+                       key.StartsWith(prefix, StringComparison.Ordinal);
+            })
+            .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
+            .ToArray();
+
+        if (matches.Length == 0)
+        {
+            parameters.Add(new Parameter(
+                DeviceId: deviceId,
+                Id: metric.Id,
+                Name: metric.Name,
+                Value: null,
+                Timestamp: timestamp,
+                Unit: metric.Unit,
+                IsValid: false));
+            return;
+        }
+
+        foreach (var (oid, rawValue) in matches)
+        {
+            var normalizedOid = oid.TrimStart('.');
+            var suffix = normalizedOid.Length > normalizedRoot.Length
+                ? normalizedOid[(normalizedRoot.Length + 1)..]
+                : string.Empty;
+
+            var paramId = suffix.Length > 0 ? $"{metric.Id}.{suffix}" : metric.Id;
+            var paramName = suffix.Length > 0 ? $"{metric.Name} [{suffix}]" : metric.Name;
+
+            if (rawValue is null)
+            {
+                parameters.Add(new Parameter(deviceId, paramId, paramName, null, timestamp, metric.Unit, IsValid: false));
+                continue;
+            }
+
+            var (mappedValue, isValid) = ConvertValue(metric.DataType, metric.Scale, metric.Offset, metric.EnumMap, rawValue);
+            parameters.Add(new Parameter(deviceId, paramId, paramName, mappedValue, timestamp, metric.Unit, isValid));
+
+            if (isValid && metric.AlarmRule is not null && EvaluateMetricAlarm(metric, rawValue, mappedValue, metric.AlarmRule))
+            {
+                var code = string.IsNullOrWhiteSpace(metric.AlarmRule.Code)
+                    ? metric.Id.ToUpperInvariant()
+                    : metric.AlarmRule.Code;
+
+                alarms.Add(Alarm.Raise(
+                    id: $"{deviceId}:{paramId}",
+                    deviceId: deviceId,
+                    code: code,
+                    severity: metric.AlarmRule.Severity,
+                    message: metric.AlarmRule.Message,
+                    raisedAt: timestamp));
+            }
+        }
+    }
+
+    private static void MapLegacyParametersAndAlarms(
+        SnmpProfile profile,
+        string deviceId,
+        IReadOnlyDictionary<string, object?> oidValues,
+        DateTimeOffset timestamp,
+        List<Parameter> parameters,
+        List<Alarm> alarms)
+    {
+        foreach (var def in profile.EffectiveParameters)
         {
             if (!oidValues.TryGetValue(def.Oid, out var rawValue) || rawValue is null)
             {
@@ -35,7 +189,7 @@ public static class SnmpProfileMapper
                 continue;
             }
 
-            var (mappedValue, isValid) = ConvertValue(def, rawValue);
+            var (mappedValue, isValid) = ConvertValue(def.DataType, def.Scale, def.Offset, def.ValueMap, rawValue);
             parameters.Add(new Parameter(
                 DeviceId: deviceId,
                 Id: def.Id,
@@ -46,8 +200,7 @@ public static class SnmpProfileMapper
                 IsValid: isValid));
         }
 
-        var alarms = new List<Alarm>();
-        foreach (var def in profile.Alarms)
+        foreach (var def in profile.EffectiveAlarms)
         {
             if (!oidValues.TryGetValue(def.Oid, out var rawValue) || rawValue is null)
             {
@@ -65,16 +218,19 @@ public static class SnmpProfileMapper
                     raisedAt: timestamp));
             }
         }
-
-        return new SnmpMappingResult(parameters, alarms);
     }
 
-    private static (object? Value, bool IsValid) ConvertValue(SnmpParameterDefinition def, object rawValue)
+    private static (object? Value, bool IsValid) ConvertValue(
+        SnmpDataType dataType,
+        double scale,
+        double offset,
+        IReadOnlyDictionary<string, string>? enumMap,
+        object rawValue)
     {
-        if (def.DataType == SnmpDataType.Enum || (def.ValueMap is not null && def.ValueMap.Count > 0))
+        if (dataType == SnmpDataType.Enum || (enumMap is not null && enumMap.Count > 0))
         {
             var key = Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty;
-            if (def.ValueMap is not null && def.ValueMap.TryGetValue(key, out var mappedLabel))
+            if (enumMap is not null && enumMap.TryGetValue(key, out var mappedLabel))
             {
                 return (mappedLabel, true);
             }
@@ -82,7 +238,7 @@ public static class SnmpProfileMapper
             return (key, true);
         }
 
-        switch (def.DataType)
+        switch (dataType)
         {
             case SnmpDataType.String:
                 return (Convert.ToString(rawValue, CultureInfo.InvariantCulture), true);
@@ -105,8 +261,8 @@ public static class SnmpProfileMapper
             case SnmpDataType.Integer:
                 if (TryToDouble(rawValue, out var intNum))
                 {
-                    var scaled = intNum * def.Scale + def.Offset;
-                    if (def.Scale == 1.0 && def.Offset == 0.0)
+                    var scaled = intNum * scale + offset;
+                    if (scale == 1.0 && offset == 0.0)
                     {
                         return (Convert.ToInt64(Math.Round(scaled), CultureInfo.InvariantCulture), true);
                     }
@@ -118,7 +274,7 @@ public static class SnmpProfileMapper
             case SnmpDataType.TimeTicks:
                 if (TryToDouble(rawValue, out var dblNum))
                 {
-                    return (dblNum * def.Scale + def.Offset, true);
+                    return (dblNum * scale + offset, true);
                 }
                 return (null, false);
 
@@ -127,11 +283,41 @@ public static class SnmpProfileMapper
         }
     }
 
-    private static bool EvaluateCondition(object rawValue, SnmpAlarmCondition condition, string threshold)
+    private static bool EvaluateMetricAlarm(
+        SnmpMetricDefinition metric,
+        object rawValue,
+        object? mappedValue,
+        SnmpAlarmRule rule)
     {
-        var rawText = Convert.ToString(rawValue, CultureInfo.InvariantCulture) ?? string.Empty;
+        if (metric.DataType == SnmpDataType.Enum || (metric.EnumMap is not null && metric.EnumMap.Count > 0))
+        {
+            var rawMatched = EvaluateCondition(rawValue, rule.Condition, rule.Threshold);
+            if (rule.Condition == SnmpAlarmCondition.Equals)
+            {
+                var labelMatched = mappedValue is string label &&
+                                   string.Equals(label, rule.Threshold, StringComparison.OrdinalIgnoreCase);
+                return rawMatched || labelMatched;
+            }
+
+            if (rule.Condition == SnmpAlarmCondition.NotEquals)
+            {
+                var labelEqual = mappedValue is string label &&
+                                 string.Equals(label, rule.Threshold, StringComparison.OrdinalIgnoreCase);
+                return rawMatched && !labelEqual;
+            }
+
+            return rawMatched;
+        }
+
+        var valueForComparison = mappedValue ?? rawValue;
+        return EvaluateCondition(valueForComparison, rule.Condition, rule.Threshold);
+    }
+
+    private static bool EvaluateCondition(object value, SnmpAlarmCondition condition, string threshold)
+    {
+        var rawText = Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
         double thresholdNum = 0;
-        var hasNumbers = TryToDouble(rawValue, out var actualNum) &&
+        var hasNumbers = TryToDouble(value, out var actualNum) &&
                          double.TryParse(threshold, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out thresholdNum);
 
         return condition switch
