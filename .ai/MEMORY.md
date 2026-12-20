@@ -1,0 +1,48 @@
+# MEMORY.md — Memoria Estable de BroadcastMonitor
+
+> Mantener ≤ 150 líneas. Solo hechos duraderos, mapa por capas, ADRs y pitfalls verificados.
+
+## Mapa del Repositorio
+
+- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
+- **`src/Broadcast.Contracts`**:
+  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`.
+  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`.
+  - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`.
+- **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport`, `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
+- **`src/Broadcast.Protocols`**:
+  - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
+  - `Snmp/`: `SnmpProfileModels`, `SnmpProfileParser` (`IProtocolCodec<SnmpProfile>`), `SnmpProfileMapper` (`get`/`walk`, `scale`, `offset`, `enumMap`, `alarmRule`).
+- **`src/Broadcast.Drivers`**:
+  - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl`. Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, `RouteMultipleAsync`, eventos de estado/dispositivo/bloqueo.
+  - `Snmp/SnmpDeviceDriver` y `Snmp/SnmpGenericDriver`: `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`. Cargan perfiles JSON sin OIDs en C#.
+  - `Simulation/SimulatedRouterDriver` (8×8, AUX 6 bloqueada) y `Simulation/SimulatedTelemetryDriver` (`cpu_temp` 58–82 °C, alarma `TEMP_HIGH` ≥ 75 °C).
+- **`src/Broadcast.Infrastructure`**:
+  - `Messaging/InMemoryEventBus` (`System.Threading.Channels`, canales bounded por suscriptor).
+  - `Scheduling/PollingScheduler` (`PeriodicTimer`, implementa `IPollingScheduler`).
+  - `Profiles/SnmpProfileLoader`.
+  - `Runtime/InMemoryDeviceRegistry`, `InMemoryMonitoringStateStore`.
+  - `Persistence/BroadcastDbContext`, `DeviceEntity`, `AlarmEntity`, `SqliteDeviceRepository`, `SqliteAlarmRepository` (EF Core SQLite `10.0.*`).
+- **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`), `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
+- **`profiles/`**: `generic-mib2.json` (RFC 1213), `windows-lhm.json` (ejemplo PEN documentación RFC 5612 `32473`).
+- **`web/`**: React 19 + TypeScript + Vite + `@microsoft/signalr`. Proxy `/api` y `/hubs` → `localhost:5000`.
+- **`tests/Broadcast.Tests`**: xUnit + `Microsoft.AspNetCore.Mvc.Testing` (`10.0.*`) + `Microsoft.AspNetCore.SignalR.Client` (`10.0.*`). Fakes en `Fakes/`.
+- **Raíz**: `BroadcastMonitor.sln`, `AGENTS.md`, `SPEC_CORE.md`, `run.ps1` (`.\run.ps1` / `.\run.ps1 -stop`).
+
+## ADRs (Decisiones Arquitectónicas)
+
+- **ADR-01 (DIP Scheduler)**: `IPollingScheduler` vive en `Broadcast.Contracts` para que `Broadcast.Drivers` programe sondeo sin referenciar `Broadcast.Infrastructure`.
+- **ADR-02 (SNMP declarativo)**: Prohibidos OIDs literales (`1.3.6.1...`) en `.cs`. Esquema `metrics` (`get`/`walk`, `scale`, `enumMap`, `alarmRule`) compatible con `parameters`/`alarms` de `generic-mib2.json`.
+- **ADR-03 (Videohub FIFO)**: `ACK` confirma aceptación, no aplicación de ruta. Ventana acotada a 4 comandos en vuelo y flush completo en timeout para evitar desfase off-by-one.
+- **ADR-04 (API desacoplada)**: `EventBusBridgeService` suscrito a `IEventBus.SubscribeAllAsync` actualiza `IMonitoringStateStore`, persiste alarmas/estados en SQLite y difunde vía SignalR.
+- **ADR-05 (Endpoints y simulación)**: `/api/devices/{id}/take` y `/api/alarms/{id}/ack` expuestos junto a `/crosspoints/route` y `/acknowledge`. Simulación dev activa en `Development` salvo `Simulation:Enabled=false`.
+
+## Pitfalls Conocidos
+
+- **.NET 10 SDK en Windows**: usar `dotnet new sln --format sln`; fijar paquetes EF Core / Mvc.Testing / SignalR.Client a `--version 10.0.*` (NuGet resuelve `11.0.x` por defecto).
+- **SharpSnmpLib**: `Lextm.SharpSnmpLib.Messaging.TimeoutException` colisiona con `System.TimeoutException`; cualificar explícitamente.
+- **EF Core + SQLite**: usar `DateTimeOffsetToBinaryConverter` para `ORDER BY` en SQLite. En `WebApplicationFactory`, usar `Mode=Memory;Cache=Shared` con conexión keep-alive (una sola `SqliteConnection` compartida entre `BackgroundService` y HTTP falla por concurrencia).
+- **SignalR en `TestServer`**: usar `HttpTransportType.LongPolling` con `factory.Server.CreateHandler()`.
+- **Race en tests Videohub**: en `FakeTransport.OnSendAsync`, emitir la actualización `VIDEO OUTPUT ROUTING:` antes de `ACK\n\n` si el test valida el cuerpo inmediato de la respuesta HTTP.
+- **Script `run.ps1` en Windows**: usar `taskkill.exe /PID <pid> /T /F` para terminar procesos hijos (`Broadcast.Api.exe` y Vite `node.exe`).
+- **Sandbox Windows**: `dotnet` falla al leer `C:\ProgramData\dotnet\workloads\...\default.json` en sandbox; requiere ejecución fuera de sandbox cuando aplique. `npm run build` sí funciona dentro del sandbox.

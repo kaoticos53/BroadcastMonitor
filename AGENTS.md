@@ -62,3 +62,59 @@ La solución backend se estructura estrictamente en **7 proyectos** bajo `src/` 
   - Habilitar `Nullable` y `ImplicitUsings` de forma consistente.
   - Usar `CancellationToken` en toda operación asíncrona; prohibido `async void` y bloqueos síncronos (`.Result`, `.Wait()`).
   - Respetar inmutabilidad en los modelos de `Broadcast.Core` (`record` / `readonly record struct`).
+
+---
+
+## 5. Metodología Obligatoria: SDD + TDD sobre Clean Architecture
+
+### 5.1 Spec-Driven Development (SDD)
+
+- Antes de escribir código para cualquier feature, protocolo, endpoint o refactor no trivial (exento solo en correcciones triviales de 1–3 líneas), el agente debe crear o actualizar una especificación concisa en `.ai/specs/<slug>.md` partiendo de `.ai/specs/_TEMPLATE.md` (y actualizar `SPEC_CORE.md` si cambia el alcance global).
+- Toda especificación debe definir:
+  1. Objetivo y no-objetivos (qué queda fuera).
+  2. Impacto exacto en las 7 capas .NET y/o `web/`, confirmando que no se invierte ninguna dependencia ni se viola ISP.
+  3. Contratos, DTOs o perfiles JSON declarativos (sin OIDs SNMP literales en C#).
+  4. Criterios de aceptación verificables y lista de casos de prueba TDD.
+- Si falta la especificación oficial de un protocolo propietario o existe ambigüedad de diseño relevante, detenerse y consultar al usuario antes de implementar.
+
+### 5.2 Test-Driven Development (TDD — Red → Green → Refactor)
+
+- **Red**: escribir primero el test en `tests/Broadcast.Tests` y ejecutar `dotnet test --filter <Test>` para confirmar el fallo esperado:
+  - `Broadcast.Core`: invariantes, inmutabilidad y transiciones de estado.
+  - `Broadcast.Protocols`: tests puros en memoria con `byte[]`/texto (cero sockets/E/S).
+  - `Broadcast.Drivers`: dobles/fakes de `ITransport` / `ISnmpTransport` y aserciones explícitas de segregación de capacidades (ISP).
+  - `Broadcast.Infrastructure`: concurrencia/backpressure en `InMemoryEventBus`, temporización en `PollingScheduler` y persistencia en SQLite en memoria.
+  - `Broadcast.Api`: pruebas de integración con `WebApplicationFactory<Program>` y cliente SignalR (`HubConnection`).
+- **Green**: implementar el código mínimo necesario respetando los límites de las 7 capas hasta pasar las pruebas.
+- **Refactor**: eliminar duplicación y advertencias (`0 warnings`) manteniendo todos los tests en verde.
+
+---
+
+## 6. Sistema de Memoria y Continuidad de Sesiones (`.ai/`)
+
+El repositorio mantiene una memoria persistente y compacta en `.ai/` (versionada en Git):
+
+| Archivo | Límite | Propósito |
+| :--- | :--- | :--- |
+| **`.ai/CURRENT_STATE.md`** | Máx. **80 líneas** | Foto viva del estado actual (completado, en curso, próximos pasos y últimos resultados de build/test). **Se sobrescribe**, nunca se acumula. |
+| **`.ai/MEMORY.md`** | Máx. **150 líneas** | Memoria estable: mapa de archivos/símbolos clave por capa, ADRs breves y trampas conocidas (*pitfalls*). |
+| **`.ai/specs/<slug>.md`** | Conciso | Especificaciones SDD activas o cerradas (usar `.ai/specs/_TEMPLATE.md`). |
+| **`.ai/sessions/YYYY-MM-DD-<slug>.md`** | Máx. **60 líneas** | Resumen estructurado de cada sesión: Objetivo, Cambios clave, Decisiones, Verificación y Siguiente paso. |
+
+- **Regla obligatoria de cierre de sesión**: antes de finalizar cualquier sesión con cambios de código o arquitectura, el agente debe:
+  1. Sobrescribir `.ai/CURRENT_STATE.md` con el estado verificado actual.
+  2. Añadir en `.ai/MEMORY.md` únicamente hechos, ADRs o *pitfalls* duraderos.
+  3. Crear `.ai/sessions/YYYY-MM-DD-<slug>.md` (respetando el límite de 60 líneas).
+
+---
+
+## 7. Protocolo de Eficiencia de Tokens y Contexto
+
+- **Arranque por capas (Progressive Disclosure)**:
+  1. Al iniciar una tarea nueva, leer primero **solo** `AGENTS.md`, `.ai/CURRENT_STATE.md` y `.ai/MEMORY.md` en lugar de explorar todo el repositorio.
+  2. Consultar `.ai/sessions/` únicamente si se necesita contexto histórico adicional (empezando por el archivo más reciente).
+  3. Usar el mapa de `.ai/MEMORY.md` para abrir directamente los archivos exactos de la capa afectada.
+- **Higiene de memoria**:
+  - Prohibido pegar bloques largos de código, diffs o salidas completas de terminal en `.ai/`; registrar solo rutas relativas, nombres de símbolos y resultados concisos.
+  - Si `.ai/MEMORY.md` supera 150 líneas, compactar eliminando notas obsoletas o redundantes con el código.
+  - Nunca leer `_ref/` salvo que la tarea trate explícitamente de portar o auditar un protocolo de referencia.
