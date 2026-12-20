@@ -2,6 +2,7 @@ using Broadcast.Contracts;
 using Broadcast.Core;
 using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
+using Broadcast.Drivers.TslUmd;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Profiles;
@@ -74,6 +75,48 @@ public sealed class DriverFactoryTests
         Assert.IsAssignableFrom<IRouterControl>(driver);
         Assert.False(driver is ITelemetryProvider);
         Assert.False(driver is IAlarmSource);
+    }
+
+    [Fact]
+    public void Create_TslUmd_ReturnsTallyDisplayDriverOnly()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        Assert.Contains("TslUmd", factory.SupportedDriverTypes);
+
+        var udpV31Config = new DeviceConfiguration(
+            Id: "tsl-udp-1",
+            Name: "TSL UMD 3.1 UDP",
+            DriverType: "TslUmd",
+            Host: "127.0.0.1",
+            Port: 40001,
+            Enabled: true,
+            SettingsJson: "{\"version\":\"3.1\",\"transport\":\"udp\",\"localPort\":0}");
+
+        IDeviceDriver udpDriver = factory.Create(udpV31Config);
+        Assert.IsType<TslUmdDriver>(udpDriver);
+        Assert.IsAssignableFrom<ITallyDisplay>(udpDriver);
+        Assert.False(udpDriver is IRouterControl);
+        Assert.False(udpDriver is ITelemetryProvider);
+        Assert.False(udpDriver is IAlarmSource);
+
+        var tcpV50Config = new DeviceConfiguration(
+            Id: "tsl-tcp-1",
+            Name: "TSL UMD 5.0 TCP",
+            DriverType: "TslUmd",
+            Host: "127.0.0.1",
+            Port: 40001,
+            Enabled: true,
+            SettingsJson: "{\"version\":\"5.0\",\"transport\":\"tcp\",\"dleStx\":\"true\",\"brightness\":2}");
+
+        IDeviceDriver tcpDriver = factory.Create(tcpV50Config);
+        Assert.IsType<TslUmdDriver>(tcpDriver);
+        Assert.IsAssignableFrom<ITallyDisplay>(tcpDriver);
+        Assert.False(tcpDriver is IRouterControl);
+        Assert.False(tcpDriver is ITelemetryProvider);
+        Assert.False(tcpDriver is IAlarmSource);
     }
 
     [Fact]

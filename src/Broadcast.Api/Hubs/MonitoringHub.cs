@@ -10,6 +10,7 @@ public static class MonitoringHubEvents
     public const string AlarmAcknowledged = "AlarmAcknowledged";
     public const string CrosspointChanged = "CrosspointChanged";
     public const string ConnectionStateChanged = "ConnectionStateChanged";
+    public const string TallyChanged = "TallyChanged";
 }
 
 public sealed class MonitoringHub : Hub

@@ -5,9 +5,11 @@ using Broadcast.Core;
 using Broadcast.Drivers.Simulation;
 using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
+using Broadcast.Drivers.TslUmd;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Protocols.Swp08;
+using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
 using Broadcast.Transports;
 
@@ -51,6 +53,7 @@ public sealed class DriverFactory : IDriverFactory
 
         Register("Videohub", CreateVideohubDriver);
         Register("Swp08", CreateSwp08Driver);
+        Register("TslUmd", CreateTslUmdDriver);
         Register("SnmpGeneric", CreateSnmpGenericDriver);
         Register("SimulatedRouter", CreateSimulatedRouterDriver);
         Register("SimulatedTelemetry", CreateSimulatedTelemetryDriver);
@@ -140,6 +143,56 @@ public sealed class DriverFactory : IDriverFactory
             defaultLevel: level,
             inputCount: inputCount,
             outputCount: outputCount);
+    }
+
+    private IDeviceDriver CreateTslUmdDriver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : TslUmdConstants.DefaultPort;
+        var settings = ParseStringDictionary(config.SettingsJson);
+
+        var versionRaw = settings is not null && settings.TryGetValue("version", out var v) ? v?.Trim() : null;
+        var version = string.Equals(versionRaw, "3.1", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(versionRaw, "v31", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(versionRaw, "v3.1", StringComparison.OrdinalIgnoreCase)
+            ? TslUmdVersion.V31
+            : TslUmdVersion.V50;
+
+        var transportKind = settings is not null && settings.TryGetValue("transport", out var t) ? t?.Trim() : "udp";
+        var useTcp = string.Equals(transportKind, "tcp", StringComparison.OrdinalIgnoreCase);
+
+        var dleStxRaw = settings is not null && settings.TryGetValue("dleStx", out var d) ? d?.Trim() : "default";
+        var useDleStx = version == TslUmdVersion.V50 && dleStxRaw?.ToLowerInvariant() switch
+        {
+            "true" or "on" or "1" => true,
+            "false" or "off" or "0" => false,
+            _ => useTcp
+        };
+
+        var brightness = ParseByteSetting(settings, "brightness", 0, TslUmdConstants.MaxBrightness, TslUmdConstants.MaxBrightness);
+        var localPort = ParseIntSetting(settings, "localPort", 0, 65535, defaultValue: 0);
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "TallyDisplay",
+            Protocol: "TslUmd",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: settings);
+
+        ITransport transport = useTcp
+            ? new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider)
+            : new UdpTransport(new UdpTransportOptions(config.Host, port, localPort), _timeProvider);
+
+        return new TslUmdDriver(
+            device,
+            transport,
+            _eventBus,
+            version: version,
+            useDleStx: useDleStx,
+            defaultBrightness: brightness,
+            timeProvider: _timeProvider);
     }
 
     private IDeviceDriver CreateSnmpGenericDriver(DeviceConfiguration config)

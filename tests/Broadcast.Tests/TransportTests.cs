@@ -99,6 +99,29 @@ public sealed class TransportTests
     }
 
     [Fact]
+    public async Task UdpTransport_ListensOnConfiguredLocalPort_FromAnySenderPort()
+    {
+        var options = new UdpTransportOptions("127.0.0.1", 40001, LocalPort: 0)
+        {
+            ReadTimeout = TimeSpan.FromSeconds(2),
+            WriteTimeout = TimeSpan.FromSeconds(2)
+        };
+
+        await using var transport = new UdpTransport(options);
+        await transport.ConnectAsync();
+        Assert.NotNull(transport.BoundLocalPort);
+        Assert.True(transport.BoundLocalPort > 0);
+
+        using var sender = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var payload = Encoding.ASCII.GetBytes("TSL-LISTEN");
+        await sender.SendAsync(payload, new IPEndPoint(IPAddress.Loopback, transport.BoundLocalPort!.Value));
+
+        var buffer = new byte[64];
+        var count = await transport.ReceiveAsync(buffer);
+        Assert.Equal("TSL-LISTEN", Encoding.ASCII.GetString(buffer, 0, count));
+    }
+
+    [Fact]
     public async Task SerialTransport_ValidatesOptionsAndStartsDisconnected()
     {
         Assert.Throws<ArgumentException>(() => new SerialTransport(new SerialTransportOptions("")));

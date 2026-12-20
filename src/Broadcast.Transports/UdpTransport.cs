@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Sockets;
 using Broadcast.Core;
 
@@ -26,6 +27,9 @@ public sealed class UdpTransport : TransportBase
         _options = options;
     }
 
+    public int? BoundLocalPort =>
+        (_client?.Client.LocalEndPoint as IPEndPoint)?.Port;
+
     public override async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -41,17 +45,8 @@ public sealed class UdpTransport : TransportBase
                 {
                     ct.ThrowIfCancellationRequested();
                     var client = new UdpClient(_options.LocalPort);
-                    try
-                    {
-                        client.Connect(_options.RemoteHost, _options.RemotePort);
-                        _client = client;
-                        return Task.CompletedTask;
-                    }
-                    catch
-                    {
-                        client.Dispose();
-                        throw;
-                    }
+                    _client = client;
+                    return Task.CompletedTask;
                 },
                 onStateChanged: SetState,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -86,7 +81,7 @@ public sealed class UdpTransport : TransportBase
 
         try
         {
-            await client.SendAsync(payload, timeoutCts.Token).ConfigureAwait(false);
+            await client.SendAsync(payload, _options.RemoteHost, _options.RemotePort, timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {

@@ -4,19 +4,21 @@
 
 ## Mapa del Repositorio
 
-- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `TelemetrySample`, `AlarmHistoryEntry`, `TopologyNodePosition`, `TopologyEdge`, `TopologyLayout`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
+- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `TallyState`, `UmdUpdate`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm`, `TelemetrySample`, `AlarmHistoryEntry`, `Topology*`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
 - **`src/Broadcast.Contracts`**:
-  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
-  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmAcknowledgedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`.
+  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `ITallyDisplay`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
+  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmAcknowledgedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`, `TallyChangedEvent`.
   - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`, `IDeviceConfigurationRepository`, `ITelemetryHistoryRepository`, `IAlarmHistoryRepository`, `ITopologyRepository`.
-- **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport`, `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
+- **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport` (sin `Connect`, escucha abierta en `LocalPort` + `BoundLocalPort`), `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
 - **`src/Broadcast.Protocols`**:
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
   - `Swp08/`: `Swp08Models`, `Swp08Codec` (puro, binario `DLE STX`/`DLE ETX`, byte stuffing `0x10`, `BYTE_COUNT`, checksum C2 mod 256, buffer interno `Feed`).
+  - `TslUmd/`: `TslUmdModels`, `TslUmdCodec` (puro, v3.1 18B ASCII y v5.0 LE ASCII/UTF-16LE + `DLE/STX` `0xFE 0x02`, buffer interno `Feed`, puerto 40001).
   - `Snmp/`: `SnmpProfileModels`, `SnmpProfileParser` (`IProtocolCodec<SnmpProfile>`), `SnmpProfileMapper` (`get`/`walk`, `scale`, `offset`, `enumMap`, `alarmRule`).
 - **`src/Broadcast.Drivers`**:
-  - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl` (`TakeAsync` → `RouteAsync`). Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, `RouteMultipleAsync`, tolerancia a `TimeoutException` en lectura ociosa, reconexión automática y alarma `CONNECTION_LOST` (`AlarmRaisedEvent` / `AlarmClearedEvent`).
-  - `Swp08/Swp08Driver`: `IDeviceDriver`, `IRouterControl` (reutiliza `TcpTransport`, `Swp08Codec.Feed`, `CrosspointChangedEvent` y reconexión/`CONNECTION_LOST`).
+  - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl` (`TakeAsync` → `RouteAsync`). Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, reconexión y `CONNECTION_LOST`.
+  - `Swp08/Swp08Driver`: `IDeviceDriver`, `IRouterControl` (reutiliza `TcpTransport`, `Swp08Codec.Feed`, reconexión/`CONNECTION_LOST`).
+  - `TslUmd/TslUmdDriver`: `IDeviceDriver`, `ITallyDisplay` (reutiliza `UdpTransport`/`TcpTransport`, `TslUmdCodec.Feed`, `TallyChangedEvent`, `CONNECTION_LOST`).
   - `Snmp/SnmpDeviceDriver` y `Snmp/SnmpGenericDriver`: `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`. Cargan perfiles JSON sin OIDs en C#.
   - `Simulation/SimulatedRouterDriver` (8×8, AUX 6 bloqueada) y `Simulation/SimulatedTelemetryDriver` (`cpu_temp` 58–82 °C, alarma `TEMP_HIGH` ≥ 75 °C).
 - **`src/Broadcast.Infrastructure`**:
@@ -46,6 +48,7 @@
 - **ADR-09 (Histórico en lote, retención y gráficas `recharts`)**: `TelemetryRecorderService` desacopla el `IEventBus` de SQLite con un canal bounded (`DropOldest`) y flush por tamaño/ventana (`MaxBatchSize = 50`, `FlushInterval = 1s`). `AcknowledgeAlarmAsync` publica `AlarmAcknowledgedEvent` para el histórico sin duplicar el broadcast SignalR existente. `RetentionCleanupService` purga registros > `Retention:Days` (default 30) con `ExecuteDeleteAsync`. La UI añade `DeviceDetailPanel.tsx` (`recharts`, ventanas `15m`/`1h`/`24h` + log histórico de alarmas).
 - **ADR-10 (Matriz XY genérica y topología `@xyflow/react`)**: `RouterMatrixPanel.tsx` renderiza una cuadrícula XY con etiquetas reales y *Take* directo para cualquier `IRouterControl`. `TopologyView.tsx` mantiene `useMonitoringHub` vivo en `App.tsx`, conserva posiciones arrastradas durante actualizaciones en tiempo real y persiste el grafo en SQLite (`TopologyLayouts`) vía `GET/PUT /api/topology`.
 - **ADR-11 (Contenedorización single-container)**: En producción, `Broadcast.Api` sirve el `dist` de React desde `wwwroot` (con `Map("/api/{**slug}", 404)` antes de `MapFallbackToFile("index.html")`) y crea el directorio padre del archivo SQLite si no existe. `docker-compose.yml` monta `./data:/app/data` y `./profiles:/app/profiles:ro`.
+- **ADR-12 (Capacidad `ITallyDisplay` y TSL UMD v3.1/v5.0)**: `TslUmdCodec` (puerto `40001`, basado en `_ref/tsl-umd`, eliminado tras verificar) soporta v3.1 (18B fijos, `0x80+addr`, brillo bits 4..5, tallies 0..3, ASCII `0x20..0x7E`) y v5.0 (LE 12B+texto, máx. 2048B pre-DLE/STX, ASCII/UTF-16LE, `DLE/STX` `0xFE 0x02`). `UdpTransport` opera sin `Connect` para escuchar cualquier remitente en `LocalPort`. `TslUmdDriver` se registra dinámicamente en `DriverFactory` y difunde `TallyChangedEvent` por SignalR sin acoplar `Broadcast.Api`.
 
 ## Pitfalls Conocidos
 
