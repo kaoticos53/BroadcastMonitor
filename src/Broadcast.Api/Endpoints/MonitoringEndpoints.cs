@@ -1,6 +1,7 @@
 using Broadcast.Api.Hubs;
 using Broadcast.Api.Models;
 using Broadcast.Contracts;
+using Broadcast.Contracts.Events;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
 using Microsoft.AspNetCore.SignalR;
@@ -22,6 +23,7 @@ public static class MonitoringEndpoints
         api.MapDelete("/devices/{deviceId}", DeleteDeviceAsync);
 
         api.MapGet("/devices/{deviceId}/parameters", GetParametersAsync);
+        api.MapGet("/devices/{deviceId}/history", GetDeviceHistoryAsync);
         api.MapGet("/devices/{deviceId}/ports", GetPortsAsync);
         api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync);
         api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync);
@@ -29,8 +31,12 @@ public static class MonitoringEndpoints
         api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync);
 
         api.MapGet("/alarms", GetAlarmsAsync);
+        api.MapGet("/alarms/history", GetAlarmHistoryAsync);
         api.MapPost("/alarms/{alarmId}/acknowledge", AcknowledgeAlarmAsync);
         api.MapPost("/alarms/{alarmId}/ack", AcknowledgeAlarmAsync);
+
+        api.MapGet("/topology", GetTopologyAsync);
+        api.MapPut("/topology", SaveTopologyAsync);
 
         return app;
     }
@@ -294,6 +300,45 @@ public static class MonitoringEndpoints
         return Results.Ok(result);
     }
 
+    private static async Task<IResult> GetDeviceHistoryAsync(
+        string deviceId,
+        string? parameterId,
+        DateTimeOffset? from,
+        DateTimeOffset? to,
+        ITelemetryHistoryRepository historyRepository,
+        CancellationToken cancellationToken)
+    {
+        if (from.HasValue && to.HasValue && from.Value > to.Value)
+        {
+            return Results.BadRequest(new { error = "'from' must be earlier than or equal to 'to'." });
+        }
+
+        var samples = await historyRepository
+            .QueryAsync(deviceId, parameterId, from, to, cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.Ok(samples);
+    }
+
+    private static async Task<IResult> GetAlarmHistoryAsync(
+        string? deviceId,
+        int? limit,
+        IAlarmHistoryRepository alarmHistoryRepository,
+        CancellationToken cancellationToken)
+    {
+        var effectiveLimit = limit ?? 100;
+        if (effectiveLimit <= 0)
+        {
+            return Results.BadRequest(new { error = "'limit' must be greater than zero." });
+        }
+
+        var entries = await alarmHistoryRepository
+            .QueryAsync(deviceId, Math.Min(effectiveLimit, 1000), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.Ok(entries);
+    }
+
     private static async Task<IResult> GetAlarmsAsync(
         string? deviceId,
         AlarmState? state,
@@ -309,6 +354,7 @@ public static class MonitoringEndpoints
         AcknowledgeAlarmRequest? request,
         IAlarmRepository alarmRepository,
         IDeviceRegistry deviceRegistry,
+        IEventBus eventBus,
         IHubContext<MonitoringHub> hubContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
@@ -329,6 +375,13 @@ public static class MonitoringEndpoints
                             .ConfigureAwait(false);
 
                         await alarmRepository.UpsertAsync(driverAcked, cancellationToken).ConfigureAwait(false);
+                        await eventBus.PublishAsync(
+                                new AlarmAcknowledgedEvent(
+                                    driverAcked.DeviceId,
+                                    driverAcked,
+                                    driverAcked.AckedAt ?? timeProvider.GetUtcNow()),
+                                cancellationToken)
+                            .ConfigureAwait(false);
                         await hubContext.Clients.All
                             .SendAsync(MonitoringHubEvents.AlarmAcknowledged, driverAcked, cancellationToken)
                             .ConfigureAwait(false);
@@ -346,6 +399,13 @@ public static class MonitoringEndpoints
 
             var acked = existing.Acknowledge(request?.AcknowledgedBy, timeProvider.GetUtcNow());
             await alarmRepository.UpsertAsync(acked, cancellationToken).ConfigureAwait(false);
+            await eventBus.PublishAsync(
+                    new AlarmAcknowledgedEvent(
+                        acked.DeviceId,
+                        acked,
+                        acked.AckedAt ?? timeProvider.GetUtcNow()),
+                    cancellationToken)
+                .ConfigureAwait(false);
             await hubContext.Clients.All
                 .SendAsync(MonitoringHubEvents.AlarmAcknowledged, acked, cancellationToken)
                 .ConfigureAwait(false);
@@ -356,6 +416,54 @@ public static class MonitoringEndpoints
         {
             return Results.Conflict(new { error = ex.Message });
         }
+    }
+
+    private static async Task<IResult> GetTopologyAsync(
+        ITopologyRepository topologyRepository,
+        CancellationToken cancellationToken)
+    {
+        var layout = await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(layout);
+    }
+
+    private static async Task<IResult> SaveTopologyAsync(
+        SaveTopologyRequest request,
+        ITopologyRepository topologyRepository,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var nodes = request.Nodes ?? [];
+        var edges = request.Edges ?? [];
+
+        foreach (var node in nodes)
+        {
+            if (string.IsNullOrWhiteSpace(node.DeviceId))
+            {
+                return Results.BadRequest(new { error = "Every topology node must have a non-empty DeviceId." });
+            }
+
+            if (!double.IsFinite(node.X) || !double.IsFinite(node.Y))
+            {
+                return Results.BadRequest(new { error = $"Topology node '{node.DeviceId}' has non-finite coordinates." });
+            }
+        }
+
+        foreach (var edge in edges)
+        {
+            if (string.IsNullOrWhiteSpace(edge.Id) ||
+                string.IsNullOrWhiteSpace(edge.SourceDeviceId) ||
+                string.IsNullOrWhiteSpace(edge.TargetDeviceId))
+            {
+                return Results.BadRequest(new { error = "Every topology edge must have non-empty Id, SourceDeviceId, and TargetDeviceId." });
+            }
+        }
+
+        var saved = await topologyRepository.SaveAsync(
+                new TopologyLayout(nodes, edges, timeProvider.GetUtcNow()),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.Ok(saved);
     }
 
     private static DeviceSummaryDto ToSummary(

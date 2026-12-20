@@ -4,6 +4,7 @@ using Broadcast.Api.Hubs;
 using Broadcast.Api.Services;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
+using Broadcast.Infrastructure.History;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
@@ -57,17 +58,27 @@ builder.Services.AddSingleton<SnmpProfileLoader>();
 builder.Services.AddSingleton(new DriverFactoryOptions(profilesDirectory));
 builder.Services.AddSingleton<IDriverFactory, DriverFactory>();
 
+builder.Services.Configure<RetentionOptions>(
+    builder.Configuration.GetSection(RetentionOptions.SectionName));
+builder.Services.Configure<TelemetryRecorderOptions>(
+    builder.Configuration.GetSection(TelemetryRecorderOptions.SectionName));
+
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
 builder.Services.AddScoped<IDeviceRepository, SqliteDeviceRepository>();
 builder.Services.AddScoped<IAlarmRepository, SqliteAlarmRepository>();
 builder.Services.AddScoped<IDeviceConfigurationRepository, SqliteDeviceConfigurationRepository>();
+builder.Services.AddScoped<ITelemetryHistoryRepository, SqliteTelemetryHistoryRepository>();
+builder.Services.AddScoped<IAlarmHistoryRepository, SqliteAlarmHistoryRepository>();
+builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService<EventBusBridgeService>();
+builder.Services.AddHostedService<TelemetryRecorderService>();
+builder.Services.AddHostedService<RetentionCleanupService>();
 
 if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue("Simulation:Enabled", true))
 {
@@ -80,7 +91,7 @@ using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     dbContext.Database.EnsureCreated();
-    // Ensure table exists when upgrading an existing SQLite file created before DeviceConfigurations was added.
+    // Ensure tables exist when upgrading an existing SQLite file created before newer tables were added.
     dbContext.Database.ExecuteSqlRaw("""
         CREATE TABLE IF NOT EXISTS "DeviceConfigurations" (
             "Id" TEXT NOT NULL CONSTRAINT "PK_DeviceConfigurations" PRIMARY KEY,
@@ -93,6 +104,37 @@ using (var scope = app.Services.CreateScope())
             "SettingsJson" TEXT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_DeviceConfigurations_Enabled" ON "DeviceConfigurations" ("Enabled");
+
+        CREATE TABLE IF NOT EXISTS "TelemetrySamples" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_TelemetrySamples" PRIMARY KEY AUTOINCREMENT,
+            "DeviceId" TEXT NOT NULL,
+            "ParameterId" TEXT NOT NULL,
+            "NumericValue" REAL NOT NULL,
+            "Timestamp" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_TelemetrySamples_DeviceId_ParameterId_Timestamp" ON "TelemetrySamples" ("DeviceId", "ParameterId", "Timestamp");
+        CREATE INDEX IF NOT EXISTS "IX_TelemetrySamples_Timestamp" ON "TelemetrySamples" ("Timestamp");
+
+        CREATE TABLE IF NOT EXISTS "AlarmHistory" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_AlarmHistory" PRIMARY KEY AUTOINCREMENT,
+            "AlarmId" TEXT NOT NULL,
+            "DeviceId" TEXT NOT NULL,
+            "Severity" INTEGER NOT NULL,
+            "State" INTEGER NOT NULL,
+            "Message" TEXT NOT NULL,
+            "RaisedAt" INTEGER NOT NULL,
+            "AckedAt" INTEGER NULL,
+            "ClearedAt" INTEGER NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_AlarmHistory_DeviceId_RaisedAt" ON "AlarmHistory" ("DeviceId", "RaisedAt");
+        CREATE INDEX IF NOT EXISTS "IX_AlarmHistory_RaisedAt" ON "AlarmHistory" ("RaisedAt");
+        CREATE INDEX IF NOT EXISTS "IX_AlarmHistory_AlarmId" ON "AlarmHistory" ("AlarmId");
+
+        CREATE TABLE IF NOT EXISTS "TopologyLayouts" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_TopologyLayouts" PRIMARY KEY,
+            "LayoutJson" TEXT NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
         """);
 }
 

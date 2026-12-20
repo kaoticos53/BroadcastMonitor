@@ -139,3 +139,48 @@ export interface SnmpProfileSummary {
   version: string;
   pollIntervalSeconds: number;
 }
+
+export interface TelemetrySample {
+  deviceId: string;
+  parameterId: string;
+  numericValue: number;
+  timestamp: string;
+}
+
+export interface AlarmHistoryEntry {
+  id: number;
+  alarmId: string;
+  deviceId: string;
+  severity: AlarmSeverity;
+  state: AlarmState;
+  message: string;
+  raisedAt: string;
+  ackedAt?: string | null;
+  clearedAt?: string | null;
+}
+
+export type TimeRangeKey = '15m' | '1h' | '24h';
+
+export interface TopologyNodePosition {
+  deviceId: string;
+  x: number;
+  y: number;
+}
+
+export interface TopologyEdge {
+  id: string;
+  sourceDeviceId: string;
+  targetDeviceId: string;
+  label?: string | null;
+}
+
+export interface TopologyLayout {
+  nodes: TopologyNodePosition[];
+  edges: TopologyEdge[];
+  updatedAt: string;
+}
+
+export interface SaveTopologyRequest {
+  nodes: TopologyNodePosition[];
+  edges: TopologyEdge[];
+}

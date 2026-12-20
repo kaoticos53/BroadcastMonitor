@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@microsoft/signalr": "^9.0.6",
+    "@xyflow/react": "^13.1.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@types/react": "^19.0.10",

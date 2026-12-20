@@ -51,3 +51,7 @@ public sealed record SnmpProfileSummaryDto(
     string DeviceType,
     string Version,
     int PollIntervalSeconds);
+
+public sealed record SaveTopologyRequest(
+    IReadOnlyList<TopologyNodePosition>? Nodes,
+    IReadOnlyList<TopologyEdge>? Edges);

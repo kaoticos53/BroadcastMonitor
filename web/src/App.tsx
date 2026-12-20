@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
+import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { StatusBar } from './components/StatusBar';
+import { TopologyView } from './components/TopologyView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
 import { apiClient } from './services/apiClient';
 import type {
@@ -12,6 +14,7 @@ import type {
   Crosspoint,
   DeviceSummary,
   Parameter,
+  ParameterChangedEvent,
   RouterPort,
   UpsertDeviceRequest,
 } from './types/broadcast';
@@ -35,6 +38,9 @@ export function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
+  const [activeView, setActiveView] = useState<'operations' | 'topology'>('operations');
+  const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
+  const [alarmEventSeq, setAlarmEventSeq] = useState(0);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -95,6 +101,7 @@ export function App() {
 
   const hub = useMonitoringHub({
     onParameterChanged: (event) => {
+      setLatestParameterEvent(event);
       setParametersByDevice((prev) => {
         const current = prev[event.deviceId] ?? [];
         const next = current.filter((p) => p.id !== event.parameter.id);
@@ -105,12 +112,15 @@ export function App() {
     },
     onAlarmRaised: (event) => {
       setAlarms((prev) => upsertAlarmList(prev, event.alarm));
+      setAlarmEventSeq((n) => n + 1);
     },
     onAlarmCleared: (event) => {
       setAlarms((prev) => upsertAlarmList(prev, event.alarm));
+      setAlarmEventSeq((n) => n + 1);
     },
     onAlarmAcknowledged: (alarm) => {
       setAlarms((prev) => upsertAlarmList(prev, alarm));
+      setAlarmEventSeq((n) => n + 1);
     },
     onCrosspointChanged: (event) => {
       setCrosspointsByDevice((prev) => {
@@ -230,42 +240,79 @@ export function App() {
 
       {globalError && <div className="banner-error">{globalError}</div>}
 
-      <main className="main-grid">
-        <DeviceList
-          devices={devices}
-          selectedDeviceId={selectedDeviceId}
-          onSelect={setSelectedDeviceId}
-          onCreate={handleCreateDevice}
-          onDelete={handleDeleteDevice}
-          onOpenManage={() => setManageOpen(true)}
-        />
+      <nav className="view-nav" aria-label="Workspace views">
+        <button
+          type="button"
+          className={`btn btn-sm ${activeView === 'operations' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('operations')}
+        >
+          Operations
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeView === 'topology' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('topology')}
+        >
+          Signal Flow
+        </button>
+      </nav>
 
-        <div className="workspace-column">
-          <ParametersPanel
-            device={selectedDevice}
-            parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
-            polling={polling}
-            error={panelError}
-            onPollNow={() => void handlePollNow()}
-          />
-
-          {selectedDevice?.capabilities.includes('RouterControl') && (
-            <RouterMatrixPanel
-              device={selectedDevice}
-              ports={portsByDevice[selectedDevice.id] ?? []}
-              crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
-              error={panelError}
-              onRoute={handleRoute}
-            />
-          )}
-
-          <AlarmConsole
+      {activeView === 'topology' ? (
+        <main className="topology-main">
+          <TopologyView
+            devices={devices}
             alarms={alarms}
-            selectedDeviceId={selectedDeviceId}
-            onAcknowledge={handleAcknowledge}
+            onInspectDevice={(deviceId) => {
+              setSelectedDeviceId(deviceId);
+              setActiveView('operations');
+            }}
           />
-        </div>
-      </main>
+        </main>
+      ) : (
+        <main className="main-grid">
+          <DeviceList
+            devices={devices}
+            selectedDeviceId={selectedDeviceId}
+            onSelect={setSelectedDeviceId}
+            onCreate={handleCreateDevice}
+            onDelete={handleDeleteDevice}
+            onOpenManage={() => setManageOpen(true)}
+          />
+
+          <div className="workspace-column">
+            <ParametersPanel
+              device={selectedDevice}
+              parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+              polling={polling}
+              error={panelError}
+              onPollNow={() => void handlePollNow()}
+            />
+
+            <DeviceDetailPanel
+              device={selectedDevice}
+              parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+              latestParameterEvent={latestParameterEvent}
+              alarmEventSeq={alarmEventSeq}
+            />
+
+            {selectedDevice?.capabilities.includes('RouterControl') && (
+              <RouterMatrixPanel
+                device={selectedDevice}
+                ports={portsByDevice[selectedDevice.id] ?? []}
+                crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
+                error={panelError}
+                onRoute={handleRoute}
+              />
+            )}
+
+            <AlarmConsole
+              alarms={alarms}
+              selectedDeviceId={selectedDeviceId}
+              onAcknowledge={handleAcknowledge}
+            />
+          </div>
+        </main>
+      )}
 
       <DeviceConfigModal
         open={manageOpen}

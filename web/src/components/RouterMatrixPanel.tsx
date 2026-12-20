@@ -9,6 +9,8 @@ interface RouterMatrixPanelProps {
   onRoute: (destinationIndex: number, sourceIndex: number, level: string) => Promise<void>;
 }
 
+type MatrixViewMode = 'xy' | 'table';
+
 export function RouterMatrixPanel({
   device,
   ports,
@@ -27,8 +29,11 @@ export function RouterMatrixPanel({
   }, [ports, crosspoints]);
 
   const [selectedLevel, setSelectedLevel] = useState<string>(levels[0]);
+  const [viewMode, setViewMode] = useState<MatrixViewMode>('xy');
+  const [inputFilter, setInputFilter] = useState('');
+  const [outputFilter, setOutputFilter] = useState('');
   const [pendingSources, setPendingSources] = useState<Record<number, number>>({});
-  const [routingDest, setRoutingDest] = useState<number | null>(null);
+  const [routingCell, setRoutingCell] = useState<string | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -40,9 +45,13 @@ export function RouterMatrixPanel({
   const inputPorts = useMemo(
     () =>
       ports
-        .filter((p) => p.direction === 'Input')
+        .filter(
+          (p) =>
+            p.direction === 'Input' &&
+            (!p.level || p.level.toLowerCase() === selectedLevel.toLowerCase()),
+        )
         .sort((a, b) => a.index - b.index),
-    [ports],
+    [ports, selectedLevel],
   );
 
   const outputPorts = useMemo(
@@ -73,65 +82,260 @@ export function RouterMatrixPanel({
     return map;
   }, [levelCrosspoints]);
 
-  const destinationIndices = useMemo(() => {
-    const set = new Set<number>();
-    for (const p of outputPorts) set.add(p.index);
-    for (const c of levelCrosspoints) set.add(c.destinationIndex);
-    return Array.from(set).sort((a, b) => a - b);
-  }, [outputPorts, levelCrosspoints]);
+  const allInputs = useMemo<RouterPort[]>(() => {
+    if (inputPorts.length > 0) {
+      return inputPorts;
+    }
+    const maxIndex = levelCrosspoints.reduce(
+      (max, xpt) => Math.max(max, xpt.sourceIndex, xpt.destinationIndex),
+      outputPorts.length > 0 ? outputPorts.length - 1 : 3,
+    );
+    return Array.from({ length: maxIndex + 1 }, (_, index) => ({
+      index,
+      label: `Input ${index + 1}`,
+      direction: 'Input' as const,
+      level: selectedLevel,
+      isLocked: false,
+    }));
+  }, [inputPorts, levelCrosspoints, outputPorts.length, selectedLevel]);
 
-  const sourceLabel = (index: number): string => {
-    const port = inputPorts.find((p) => p.index === index);
-    return port ? `${index + 1}: ${port.label}` : `Input ${index + 1}`;
-  };
+  const allOutputs = useMemo<RouterPort[]>(() => {
+    const byIndex = new Map<number, RouterPort>();
+    for (const port of outputPorts) {
+      byIndex.set(port.index, port);
+    }
+    for (const xpt of levelCrosspoints) {
+      if (!byIndex.has(xpt.destinationIndex)) {
+        byIndex.set(xpt.destinationIndex, {
+          index: xpt.destinationIndex,
+          label: `Output ${xpt.destinationIndex + 1}`,
+          direction: 'Output',
+          level: selectedLevel,
+          isLocked: xpt.isLocked,
+        });
+      }
+    }
+    return Array.from(byIndex.values()).sort((a, b) => a.index - b.index);
+  }, [outputPorts, levelCrosspoints, selectedLevel]);
 
-  const destLabel = (index: number): string => {
-    const port = outputPorts.find((p) => p.index === index);
-    return port ? `${index + 1}: ${port.label}` : `Output ${index + 1}`;
-  };
+  const normalizedInputFilter = inputFilter.trim().toLowerCase();
+  const normalizedOutputFilter = outputFilter.trim().toLowerCase();
 
-  const handleTake = async (destIndex: number, fallbackSource: number) => {
-    const sourceIndex = pendingSources[destIndex] ?? fallbackSource;
+  const filteredInputs = useMemo(
+    () =>
+      normalizedInputFilter
+        ? allInputs.filter(
+            (port) =>
+              port.label.toLowerCase().includes(normalizedInputFilter) ||
+              String(port.index + 1).includes(normalizedInputFilter),
+          )
+        : allInputs,
+    [allInputs, normalizedInputFilter],
+  );
+
+  const filteredOutputs = useMemo(
+    () =>
+      normalizedOutputFilter
+        ? allOutputs.filter(
+            (port) =>
+              port.label.toLowerCase().includes(normalizedOutputFilter) ||
+              String(port.index + 1).includes(normalizedOutputFilter),
+          )
+        : allOutputs,
+    [allOutputs, normalizedOutputFilter],
+  );
+
+  const inputLabelByIndex = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const port of allInputs) {
+      map.set(port.index, `${port.index + 1}: ${port.label}`);
+    }
+    return map;
+  }, [allInputs]);
+
+  const sourceLabel = (index: number): string =>
+    inputLabelByIndex.get(index) ?? `Input ${index + 1}`;
+
+  const executeTake = async (destIndex: number, sourceIndex: number) => {
+    const cellKey = `${destIndex}:${sourceIndex}`;
     setRouteError(null);
-    setRoutingDest(destIndex);
+    setRoutingCell(cellKey);
     try {
       await onRoute(destIndex, sourceIndex, selectedLevel);
     } catch (err) {
       setRouteError(err instanceof Error ? err.message : String(err));
     } finally {
-      setRoutingDest(null);
+      setRoutingCell(null);
     }
   };
+
+  const hasFilters = inputFilter.length > 0 || outputFilter.length > 0;
 
   return (
     <section className="panel">
       <div className="panel-header">
         <div>
           <h2>Router Matrix Control</h2>
-          <p className="panel-subtitle">{device.name} — IRouterControl</p>
+          <p className="panel-subtitle">
+            {device.name} — IRouterControl ({allInputs.length}×{allOutputs.length})
+          </p>
         </div>
-        <div className="level-tabs" role="tablist" aria-label="Router levels">
-          {levels.map((level) => (
+
+        <div className="alarm-controls">
+          <div className="level-tabs" role="tablist" aria-label="Matrix view mode">
             <button
-              key={level}
               type="button"
               role="tab"
-              aria-selected={level === selectedLevel}
-              className={`btn btn-sm ${level === selectedLevel ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setSelectedLevel(level)}
+              aria-selected={viewMode === 'xy'}
+              className={`btn btn-sm ${viewMode === 'xy' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setViewMode('xy')}
             >
-              {level}
+              XY Matrix
             </button>
-          ))}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'table'}
+              className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setViewMode('table')}
+            >
+              Table
+            </button>
+          </div>
+
+          <div className="level-tabs" role="tablist" aria-label="Router levels">
+            {levels.map((level) => (
+              <button
+                key={level}
+                type="button"
+                role="tab"
+                aria-selected={level === selectedLevel}
+                className={`btn btn-sm ${level === selectedLevel ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setSelectedLevel(level)}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
+      {allOutputs.length > 0 && (
+        <div className="xy-filters">
+          <input
+            type="search"
+            value={inputFilter}
+            onChange={(e) => setInputFilter(e.target.value)}
+            placeholder="Filter inputs…"
+            aria-label="Filter inputs"
+          />
+          <input
+            type="search"
+            value={outputFilter}
+            onChange={(e) => setOutputFilter(e.target.value)}
+            placeholder="Filter outputs…"
+            aria-label="Filter outputs"
+          />
+          {hasFilters && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setInputFilter('');
+                setOutputFilter('');
+              }}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+
       {(error || routeError) && <p className="inline-error">{routeError ?? error}</p>}
 
-      {destinationIndices.length === 0 ? (
+      {allOutputs.length === 0 ? (
         <p className="empty-state">
           No crosspoints or ports reported yet for level <strong>{selectedLevel}</strong>.
         </p>
+      ) : filteredOutputs.length === 0 || filteredInputs.length === 0 ? (
+        <p className="empty-state">No inputs or outputs match the active filters.</p>
+      ) : viewMode === 'xy' ? (
+        <div className="xy-matrix-wrap">
+          <table className="xy-table" aria-label="XY router crosspoint matrix">
+            <thead>
+              <tr>
+                <th className="xy-corner">OUT ↓ / IN →</th>
+                {filteredInputs.map((input) => (
+                  <th
+                    key={input.index}
+                    className="xy-col-header"
+                    title={`Input ${input.index + 1}: ${input.label}`}
+                  >
+                    <span className="xy-port-index mono">{input.index + 1}</span>
+                    <span className="xy-port-label">{input.label}</span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredOutputs.map((output) => {
+                const xpt = crosspointByDest.get(output.index);
+                const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+                const activeSource = xpt?.sourceIndex;
+
+                return (
+                  <tr key={output.index} className={isLocked ? 'xy-row-locked' : undefined}>
+                    <th
+                      scope="row"
+                      className="xy-row-header"
+                      title={`Output ${output.index + 1}: ${output.label}${isLocked ? ' (Locked)' : ''}`}
+                    >
+                      <div className="xy-row-title">
+                        <span className="xy-port-index mono">{output.index + 1}</span>
+                        <span className="xy-port-label">{output.label}</span>
+                      </div>
+                      {isLocked && <span className="badge badge-critical">Locked</span>}
+                    </th>
+                    {filteredInputs.map((input) => {
+                      const isActive = activeSource === input.index;
+                      const cellKey = `${output.index}:${input.index}`;
+                      const isRouting = routingCell === cellKey;
+
+                      return (
+                        <td key={input.index} className="xy-cell-td">
+                          <button
+                            type="button"
+                            className={[
+                              'xy-cell',
+                              isActive ? 'xy-cell-active' : '',
+                              isLocked ? 'xy-cell-locked' : '',
+                              isRouting ? 'xy-cell-routing' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                            aria-pressed={isActive}
+                            aria-label={`Route ${input.label} to ${output.label}`}
+                            title={
+                              isLocked
+                                ? `Output ${output.label} is locked`
+                                : isActive
+                                  ? `Active: ${input.label} → ${output.label}`
+                                  : `Take ${input.label} → ${output.label}`
+                            }
+                            disabled={isLocked || routingCell !== null}
+                            onClick={() => void executeTake(output.index, input.index)}
+                          >
+                            {isRouting ? '…' : isActive ? '●' : ''}
+                          </button>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <div className="table-wrap">
           <table>
@@ -145,29 +349,18 @@ export function RouterMatrixPanel({
               </tr>
             </thead>
             <tbody>
-              {destinationIndices.map((destIndex) => {
-                const xpt = crosspointByDest.get(destIndex);
-                const port = outputPorts.find((p) => p.index === destIndex);
-                const isLocked = xpt?.isLocked ?? port?.isLocked ?? false;
+              {filteredOutputs.map((output) => {
+                const xpt = crosspointByDest.get(output.index);
+                const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
                 const currentSource = xpt?.sourceIndex ?? 0;
-                const targetSource = pendingSources[destIndex] ?? currentSource;
-
-                const sourceOptions =
-                  inputPorts.length > 0
-                    ? inputPorts
-                    : Array.from(
-                        { length: Math.max(4, currentSource + 1, destinationIndices.length) },
-                        (_, idx) => ({
-                          index: idx,
-                          label: `Input ${idx + 1}`,
-                          direction: 'Input' as const,
-                          isLocked: false,
-                        }),
-                      );
+                const targetSource = pendingSources[output.index] ?? currentSource;
+                const isRouting = routingCell?.startsWith(`${output.index}:`) ?? false;
 
                 return (
-                  <tr key={destIndex}>
-                    <td>{destLabel(destIndex)}</td>
+                  <tr key={output.index}>
+                    <td>
+                      <span className="mono muted">{output.index + 1}:</span> {output.label}
+                    </td>
                     <td className="mono">{xpt ? sourceLabel(xpt.sourceIndex) : '—'}</td>
                     <td>
                       <span className={`badge ${isLocked ? 'badge-critical' : 'badge-connected'}`}>
@@ -181,12 +374,12 @@ export function RouterMatrixPanel({
                         onChange={(e) =>
                           setPendingSources((prev) => ({
                             ...prev,
-                            [destIndex]: Number(e.target.value),
+                            [output.index]: Number(e.target.value),
                           }))
                         }
                         disabled={isLocked}
                       >
-                        {sourceOptions.map((src) => (
+                        {allInputs.map((src) => (
                           <option key={src.index} value={src.index}>
                             {src.index + 1}: {src.label}
                           </option>
@@ -197,10 +390,10 @@ export function RouterMatrixPanel({
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        disabled={isLocked || routingDest === destIndex}
-                        onClick={() => void handleTake(destIndex, currentSource)}
+                        disabled={isLocked || isRouting}
+                        onClick={() => void executeTake(output.index, targetSource)}
                       >
-                        {routingDest === destIndex ? 'Taking…' : 'Take'}
+                        {isRouting ? 'Taking…' : 'Take'}
                       </button>
                     </td>
                   </tr>

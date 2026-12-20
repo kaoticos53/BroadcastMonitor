@@ -1,5 +1,6 @@
 import type {
   Alarm,
+  AlarmHistoryEntry,
   AlarmState,
   CommandResult,
   Crosspoint,
@@ -7,7 +8,10 @@ import type {
   DeviceSummary,
   Parameter,
   RouterPort,
+  SaveTopologyRequest,
   SnmpProfileSummary,
+  TelemetrySample,
+  TopologyLayout,
   UpsertDeviceRequest,
 } from '../types/broadcast';
 
@@ -77,6 +81,33 @@ export const apiClient = {
   getParameters(deviceId: string, refresh = false): Promise<Parameter[]> {
     const query = refresh ? '?refresh=true' : '';
     return request(`/api/devices/${encodeURIComponent(deviceId)}/parameters${query}`);
+  },
+
+  getDeviceHistory(
+    deviceId: string,
+    options?: { parameterId?: string; from?: string; to?: string },
+  ): Promise<TelemetrySample[]> {
+    const params = new URLSearchParams();
+    if (options?.parameterId) {
+      params.set('parameterId', options.parameterId);
+    }
+    if (options?.from) {
+      params.set('from', options.from);
+    }
+    if (options?.to) {
+      params.set('to', options.to);
+    }
+    const query = params.toString();
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/history${query ? `?${query}` : ''}`);
+  },
+
+  getAlarmHistory(deviceId?: string, limit = 100): Promise<AlarmHistoryEntry[]> {
+    const params = new URLSearchParams();
+    if (deviceId) {
+      params.set('deviceId', deviceId);
+    }
+    params.set('limit', String(limit));
+    return request(`/api/alarms/history?${params.toString()}`);
   },
 
   getPorts(deviceId: string): Promise<RouterPort[]> {
@@ -159,5 +190,16 @@ export const apiClient = {
 
   getSupportedDrivers(): Promise<string[]> {
     return request('/api/config/drivers');
+  },
+
+  getTopology(): Promise<TopologyLayout> {
+    return request('/api/topology');
+  },
+
+  saveTopology(payload: SaveTopologyRequest): Promise<TopologyLayout> {
+    return request('/api/topology', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
   },
 };

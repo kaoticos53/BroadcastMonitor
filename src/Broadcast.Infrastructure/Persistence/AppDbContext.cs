@@ -18,6 +18,9 @@ public class AppDbContext : DbContext
     public DbSet<DeviceConfigurationEntity> DeviceConfigurations => Set<DeviceConfigurationEntity>();
     public DbSet<DeviceEntity> Devices => Set<DeviceEntity>();
     public DbSet<AlarmEntity> Alarms => Set<AlarmEntity>();
+    public DbSet<TelemetrySampleEntity> TelemetrySamples => Set<TelemetrySampleEntity>();
+    public DbSet<AlarmHistoryEntity> AlarmHistory => Set<AlarmHistoryEntity>();
+    public DbSet<TopologyLayoutEntity> TopologyLayouts => Set<TopologyLayoutEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -69,6 +72,48 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(e => new { e.DeviceId, e.State });
             entity.HasIndex(e => e.RaisedAt);
+        });
+
+        modelBuilder.Entity<TelemetrySampleEntity>(entity =>
+        {
+            entity.ToTable("TelemetrySamples");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.DeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.ParameterId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.NumericValue).IsRequired();
+            entity.Property(e => e.Timestamp).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => new { e.DeviceId, e.ParameterId, e.Timestamp });
+            entity.HasIndex(e => e.Timestamp);
+        });
+
+        modelBuilder.Entity<AlarmHistoryEntity>(entity =>
+        {
+            entity.ToTable("AlarmHistory");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.AlarmId).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.DeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Severity).HasConversion<int>().IsRequired();
+            entity.Property(e => e.State).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Message).HasMaxLength(1024).IsRequired();
+            entity.Property(e => e.RaisedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+            entity.Property(e => e.AckedAt).HasConversion(dateTimeOffsetConverter);
+            entity.Property(e => e.ClearedAt).HasConversion(dateTimeOffsetConverter);
+
+            entity.HasIndex(e => new { e.DeviceId, e.RaisedAt });
+            entity.HasIndex(e => e.RaisedAt);
+            entity.HasIndex(e => e.AlarmId);
+        });
+
+        modelBuilder.Entity<TopologyLayoutEntity>(entity =>
+        {
+            entity.ToTable("TopologyLayouts");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.LayoutJson).IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
         });
     }
 }

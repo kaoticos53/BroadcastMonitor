@@ -4,11 +4,11 @@
 
 ## Mapa del Repositorio
 
-- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
+- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `TelemetrySample`, `AlarmHistoryEntry`, `TopologyNodePosition`, `TopologyEdge`, `TopologyLayout`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
 - **`src/Broadcast.Contracts`**:
   - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
-  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`.
-  - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`, `IDeviceConfigurationRepository`.
+  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmAcknowledgedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`.
+  - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`, `IDeviceConfigurationRepository`, `ITelemetryHistoryRepository`, `IAlarmHistoryRepository`, `ITopologyRepository`.
 - **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport`, `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
 - **`src/Broadcast.Protocols`**:
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
@@ -24,10 +24,11 @@
   - `Scheduling/PollingScheduler` (`PeriodicTimer`, implementa `IPollingScheduler`).
   - `Profiles/SnmpProfileLoader`.
   - `Runtime/InMemoryDeviceRegistry`, `InMemoryMonitoringStateStore`, `DriverFactory` (`DriverFactoryOptions`, `DriverRegistration`).
-  - `Persistence/AppDbContext` (base de `BroadcastDbContext`), `DeviceConfigurationEntity`, `DeviceEntity`, `AlarmEntity`, `SqliteDeviceConfigurationRepository`, `SqliteDeviceRepository`, `SqliteAlarmRepository` (EF Core SQLite `10.0.*`).
-- **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`, copia `profiles/*.json`), `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DeviceManagerService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints`, `Endpoints/ConfigEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
+  - `History/`: `TelemetryRecorderOptions`, `TelemetryRecorderService` (`BackgroundService`, batching no bloqueante vía `Channel` `DropOldest`), `RetentionOptions`, `RetentionCleanupResult`, `RetentionCleanupService` (`PeriodicTimer`, default 30 días).
+  - `Persistence/AppDbContext` (base de `BroadcastDbContext`), `DeviceConfigurationEntity`, `DeviceEntity`, `AlarmEntity`, `TelemetrySampleEntity`, `AlarmHistoryEntity`, `TopologyLayoutEntity`, `SqliteDeviceConfigurationRepository`, `SqliteDeviceRepository`, `SqliteAlarmRepository`, `SqliteTelemetryHistoryRepository`, `SqliteAlarmHistoryRepository`, `SqliteTopologyRepository` (EF Core SQLite `10.0.*`).
+- **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`, copia `profiles/*.json`, `CREATE TABLE IF NOT EXISTS` para `DeviceConfigurations`/`TelemetrySamples`/`AlarmHistory`/`TopologyLayouts`), `appsettings.json`, `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DeviceManagerService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints` (incl. `/api/devices/{id}/history`, `/api/alarms/history`, `GET/PUT /api/topology`), `Endpoints/ConfigEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
 - **`profiles/`**: `generic-mib2.json` (RFC 1213), `windows-lhm.json` (ejemplo PEN documentación RFC 5612 `32473`).
-- **`web/`**: React 19 + TypeScript + Vite + `@microsoft/signalr`. Proxy `/api` y `/hubs` → `localhost:5000`.
+- **`web/`**: React 19 + TypeScript + Vite + `@microsoft/signalr` + `recharts` + `@xyflow/react` v13 (`components/DeviceDetailPanel.tsx`, `components/RouterMatrixPanel.tsx` XY + Table + filtros, `components/TopologyView.tsx` sinóptico en tiempo real). Proxy `/api` y `/hubs` → `localhost:5000`.
 - **`tools/Broadcast.Simulators`**: consola `VideohubTcpSimulator` (TCP `9990` o `0` efímero reutilizable, volcado inicial `\n\n`, difusión multi-cliente, teclas `[D]`/`[R]`/`[S]`/`[Q]`). Referencia solo `Broadcast.Protocols`.
 - **`tests/Broadcast.Tests`**: xUnit + `Microsoft.AspNetCore.Mvc.Testing` (`10.0.*`) + `Microsoft.AspNetCore.SignalR.Client` (`10.0.*`). Fakes en `Fakes/`.
 - **Raíz**: `BroadcastMonitor.sln`, `AGENTS.md`, `SPEC_CORE.md`, `run.ps1` (`.\run.ps1` / `.\run.ps1 -stop`).
@@ -42,6 +43,8 @@
 - **ADR-06 (Configuración real y hot-reload)**: `AppDbContext` gestiona `DeviceConfigurations`. `DriverFactory` registra tipos dinámicamente (sin hardcodear en `Program.cs`) y valida `ProfilePath` contra path traversal. `DeviceManagerService` auto-arranca habilitados al iniciar y aplica CRUD en caliente sin reiniciar la API.
 - **ADR-07 (Reconexión Videohub y simulador TCP)**: `VideohubDriver` ignora `TimeoutException` en lectura ociosa, levanta alarma `CONNECTION_LOST` (`Critical`) al caer el socket, reintenta `ConnectAsync` con `_reconnectDelay` + backoff del transporte y la limpia (`AlarmClearedEvent`) al reconectar. Validado contra `tools/Broadcast.Simulators`.
 - **ADR-08 (Extensibilidad OCP con Pro-Bel SW-P-08)**: `Swp08Codec` y `Swp08Driver` se añadieron y registraron únicamente en `Protocols`, `Drivers` y `DriverFactory` con **0 cambios** en `Broadcast.Api` y `web/`, confirmando ISP (`IRouterControl`) y carga dinámica.
+- **ADR-09 (Histórico en lote, retención y gráficas `recharts`)**: `TelemetryRecorderService` desacopla el `IEventBus` de SQLite con un canal bounded (`DropOldest`) y flush por tamaño/ventana (`MaxBatchSize = 50`, `FlushInterval = 1s`). `AcknowledgeAlarmAsync` publica `AlarmAcknowledgedEvent` para el histórico sin duplicar el broadcast SignalR existente. `RetentionCleanupService` purga registros > `Retention:Days` (default 30) con `ExecuteDeleteAsync`. La UI añade `DeviceDetailPanel.tsx` (`recharts`, ventanas `15m`/`1h`/`24h` + log histórico de alarmas).
+- **ADR-10 (Matriz XY genérica y topología `@xyflow/react`)**: `RouterMatrixPanel.tsx` renderiza una cuadrícula XY con etiquetas reales y *Take* directo para cualquier `IRouterControl`. `TopologyView.tsx` mantiene `useMonitoringHub` vivo en `App.tsx`, conserva posiciones arrastradas durante actualizaciones en tiempo real y persiste el grafo en SQLite (`TopologyLayouts`) vía `GET/PUT /api/topology`.
 
 ## Pitfalls Conocidos
 
@@ -52,3 +55,6 @@
 - **Race en tests Videohub**: en `FakeTransport.OnSendAsync`, emitir la actualización `VIDEO OUTPUT ROUTING:` antes de `ACK\n\n` si el test valida el cuerpo inmediato de la respuesta HTTP.
 - **Script `run.ps1` en Windows**: usar `taskkill.exe /PID <pid> /T /F` para terminar procesos hijos (`Broadcast.Api.exe` y Vite `node.exe`).
 - **Sandbox Windows**: `dotnet` falla al leer `C:\ProgramData\dotnet\workloads\...\default.json` en sandbox; requiere ejecución fuera de sandbox cuando aplique. `npm run build` sí funciona dentro del sandbox.
+- **`BackgroundService` + `IEventBus` en tests**: suscribirse síncronamente en `StartAsync` (y liberar `_subscriptionCts` con `Interlocked.Exchange` en `StopAsync`) evita perder eventos publicados inmediatamente tras `StartAsync` y carreras `NullReferenceException` al detener el host.
+- **Migraciones SQLite ligeras**: `EnsureCreated()` no añade tablas nuevas a un `broadcast_monitor.db` existente; mantener `CREATE TABLE IF NOT EXISTS` en `Program.cs`.
+- **`@xyflow/react` v13**: usa `forceColorMode="dark"` (no `colorMode`) y `NodeChangeset`/`EdgeChangeset` en `onNodesChange`/`onEdgesChange`; detectar cambios de posición/borrado vía `onNodeDragStop` y `onEdgesDelete`, y declarar `NODE_TYPES` fuera del componente.
