@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
+import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceList } from './components/DeviceList';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
@@ -33,6 +34,7 @@ export function App() {
   const [polling, setPolling] = useState(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -235,6 +237,7 @@ export function App() {
           onSelect={setSelectedDeviceId}
           onCreate={handleCreateDevice}
           onDelete={handleDeleteDevice}
+          onOpenManage={() => setManageOpen(true)}
         />
 
         <div className="workspace-column">
@@ -263,6 +266,12 @@ export function App() {
           />
         </div>
       </main>
+
+      <DeviceConfigModal
+        open={manageOpen}
+        onClose={() => setManageOpen(false)}
+        onChanged={loadSnapshot}
+      />
     </div>
   );
 }

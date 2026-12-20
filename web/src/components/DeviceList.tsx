@@ -11,6 +11,7 @@ interface DeviceListProps {
   onSelect: (deviceId: string) => void;
   onCreate: (request: UpsertDeviceRequest) => Promise<void>;
   onDelete: (deviceId: string) => Promise<void>;
+  onOpenManage: () => void;
 }
 
 const STATE_CLASS: Record<ConnectionState, string> = {
@@ -36,6 +37,7 @@ export function DeviceList({
   onSelect,
   onCreate,
   onDelete,
+  onOpenManage,
 }: DeviceListProps) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<UpsertDeviceRequest>(EMPTY_FORM);
@@ -68,13 +70,22 @@ export function DeviceList({
     <aside className="panel device-sidebar">
       <div className="panel-header">
         <h2>Devices ({devices.length})</h2>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          onClick={() => setShowForm((v) => !v)}
-        >
-          {showForm ? 'Cancel' : '+ Add Device'}
-        </button>
+        <div className="config-actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onOpenManage}
+          >
+            Manage
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setShowForm((v) => !v)}
+          >
+            {showForm ? 'Cancel' : '+ Quick'}
+          </button>
+        </div>
       </div>
 
       {showForm && (

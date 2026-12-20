@@ -38,6 +38,15 @@ builder.Services.AddCors(options =>
 var connectionString = builder.Configuration.GetConnectionString("BroadcastDb")
     ?? "Data Source=broadcast_monitor.db";
 
+var configuredProfilesDir = builder.Configuration["Broadcast:ProfilesDirectory"];
+var baseProfilesDir = Path.Combine(AppContext.BaseDirectory, "profiles");
+var contentRootProfilesDir = Path.Combine(builder.Environment.ContentRootPath, "profiles");
+var profilesDirectory = !string.IsNullOrWhiteSpace(configuredProfilesDir)
+    ? configuredProfilesDir
+    : Directory.Exists(baseProfilesDir)
+        ? baseProfilesDir
+        : contentRootProfilesDir;
+
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddSingleton<PollingScheduler>();
@@ -45,13 +54,19 @@ builder.Services.AddSingleton<IPollingScheduler>(sp => sp.GetRequiredService<Pol
 builder.Services.AddSingleton<IDeviceRegistry, InMemoryDeviceRegistry>();
 builder.Services.AddSingleton<IMonitoringStateStore, InMemoryMonitoringStateStore>();
 builder.Services.AddSingleton<SnmpProfileLoader>();
+builder.Services.AddSingleton(new DriverFactoryOptions(profilesDirectory));
+builder.Services.AddSingleton<IDriverFactory, DriverFactory>();
 
-builder.Services.AddDbContext<BroadcastDbContext>(options =>
+builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
 
 builder.Services.AddScoped<IDeviceRepository, SqliteDeviceRepository>();
 builder.Services.AddScoped<IAlarmRepository, SqliteAlarmRepository>();
+builder.Services.AddScoped<IDeviceConfigurationRepository, SqliteDeviceConfigurationRepository>();
 
+builder.Services.AddSingleton<DeviceManagerService>();
+builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService<EventBusBridgeService>();
 
 if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue("Simulation:Enabled", true))
@@ -63,12 +78,27 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
-    var dbContext = scope.ServiceProvider.GetRequiredService<BroadcastDbContext>();
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     dbContext.Database.EnsureCreated();
+    // Ensure table exists when upgrading an existing SQLite file created before DeviceConfigurations was added.
+    dbContext.Database.ExecuteSqlRaw("""
+        CREATE TABLE IF NOT EXISTS "DeviceConfigurations" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_DeviceConfigurations" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "DriverType" TEXT NOT NULL,
+            "Host" TEXT NOT NULL,
+            "Port" INTEGER NOT NULL,
+            "Enabled" INTEGER NOT NULL,
+            "ProfilePath" TEXT NULL,
+            "SettingsJson" TEXT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_DeviceConfigurations_Enabled" ON "DeviceConfigurations" ("Enabled");
+        """);
 }
 
 app.UseCors("FrontendDev");
 app.MapMonitoringEndpoints();
+app.MapConfigEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring");
 
 app.Run();

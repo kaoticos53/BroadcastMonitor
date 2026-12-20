@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Broadcast.Infrastructure.Persistence;
 
-public sealed class SqliteDeviceRepository(BroadcastDbContext dbContext) : IDeviceRepository
+public sealed class SqliteDeviceRepository(AppDbContext dbContext) : IDeviceRepository
 {
     public async Task<IReadOnlyList<Device>> GetAllAsync(CancellationToken cancellationToken = default)
     {

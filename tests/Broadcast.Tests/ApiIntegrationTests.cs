@@ -42,12 +42,14 @@ public sealed class BroadcastApiFactory(bool enableSimulation = false) : WebAppl
 
         builder.ConfigureServices(services =>
         {
-            services.RemoveAll<DbContextOptions<BroadcastDbContext>>();
-            services.RemoveAll<BroadcastDbContext>();
-            services.AddDbContext<BroadcastDbContext>(options =>
+            services.RemoveAll<DbContextOptions<AppDbContext>>();
+            services.RemoveAll<AppDbContext>();
+            services.AddDbContext<AppDbContext>(options =>
                 options.UseSqlite(_connectionString));
         });
     }
+
+    public string ConnectionString => _connectionString;
 
     async Task IAsyncLifetime.DisposeAsync()
     {

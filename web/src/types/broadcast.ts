@@ -119,3 +119,23 @@ export interface ConnectionStateChangedEvent {
   occurredAt: string;
   reason?: string | null;
 }
+
+export interface DeviceConfiguration {
+  id: string;
+  name: string;
+  driverType: string;
+  host: string;
+  port: number;
+  enabled: boolean;
+  profilePath?: string | null;
+  settingsJson?: string | null;
+}
+
+export interface SnmpProfileSummary {
+  fileName: string;
+  profileId: string;
+  name: string;
+  deviceType: string;
+  version: string;
+  pollIntervalSeconds: number;
+}

@@ -1,0 +1,247 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Broadcast.Contracts;
+using Broadcast.Core;
+using Broadcast.Drivers.Simulation;
+using Broadcast.Drivers.Snmp;
+using Broadcast.Drivers.Videohub;
+using Broadcast.Infrastructure.Profiles;
+using Broadcast.Protocols.Videohub;
+using Broadcast.Transports;
+
+namespace Broadcast.Infrastructure.Runtime;
+
+public sealed record DriverFactoryOptions(string ProfilesDirectory);
+
+public sealed record DriverRegistration(
+    string DriverType,
+    Func<DeviceConfiguration, IDeviceDriver> Factory);
+
+public sealed class DriverFactory : IDriverFactory
+{
+    private readonly IEventBus _eventBus;
+    private readonly IPollingScheduler _pollingScheduler;
+    private readonly SnmpProfileLoader _profileLoader;
+    private readonly DriverFactoryOptions _options;
+    private readonly TimeProvider _timeProvider;
+    private readonly ConcurrentDictionary<string, Func<DeviceConfiguration, IDeviceDriver>> _registrations =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public DriverFactory(
+        IEventBus eventBus,
+        IPollingScheduler pollingScheduler,
+        SnmpProfileLoader profileLoader,
+        DriverFactoryOptions options,
+        TimeProvider? timeProvider = null,
+        IEnumerable<DriverRegistration>? additionalRegistrations = null)
+    {
+        ArgumentNullException.ThrowIfNull(eventBus);
+        ArgumentNullException.ThrowIfNull(pollingScheduler);
+        ArgumentNullException.ThrowIfNull(profileLoader);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.ProfilesDirectory);
+
+        _eventBus = eventBus;
+        _pollingScheduler = pollingScheduler;
+        _profileLoader = profileLoader;
+        _options = options;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+
+        Register("Videohub", CreateVideohubDriver);
+        Register("SnmpGeneric", CreateSnmpGenericDriver);
+        Register("SimulatedRouter", CreateSimulatedRouterDriver);
+        Register("SimulatedTelemetry", CreateSimulatedTelemetryDriver);
+
+        if (additionalRegistrations is not null)
+        {
+            foreach (var registration in additionalRegistrations)
+            {
+                Register(registration.DriverType, registration.Factory);
+            }
+        }
+    }
+
+    public IReadOnlyCollection<string> SupportedDriverTypes =>
+        _registrations.Keys
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    public void Register(string driverType, Func<DeviceConfiguration, IDeviceDriver> factory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(driverType);
+        ArgumentNullException.ThrowIfNull(factory);
+        _registrations[driverType.Trim()] = factory;
+    }
+
+    public IDeviceDriver Create(DeviceConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.DriverType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Host);
+
+        if (!_registrations.TryGetValue(configuration.DriverType.Trim(), out var creator))
+        {
+            throw new NotSupportedException(
+                $"Unsupported driver type '{configuration.DriverType}'. Supported types: {string.Join(", ", SupportedDriverTypes)}.");
+        }
+
+        return creator(configuration);
+    }
+
+    private IDeviceDriver CreateVideohubDriver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : VideohubConstants.DefaultPort;
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "VideoRouter",
+            Protocol: "Videohub",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        var transport = new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider);
+        return new VideohubDriver(device, transport, _eventBus, timeProvider: _timeProvider);
+    }
+
+    private IDeviceDriver CreateSnmpGenericDriver(DeviceConfiguration config)
+    {
+        var profileFullPath = ResolveProfilePath(config.ProfilePath);
+        var profile = _profileLoader.LoadFromFile(profileFullPath);
+        var settings = ParseStringDictionary(config.SettingsJson);
+
+        var port = config.Port > 0 ? config.Port : profile.DefaultPort;
+        var community = settings is not null && settings.TryGetValue("community", out var comm) && !string.IsNullOrWhiteSpace(comm)
+            ? comm
+            : "public";
+
+        var snmpVersion = string.Equals(profile.EffectiveVersion, "v1", StringComparison.OrdinalIgnoreCase)
+            ? SnmpProtocolVersion.V1
+            : SnmpProtocolVersion.V2c;
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: profile.DeviceType,
+            Protocol: "SNMP",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: profile.ProfileId,
+            Metadata: settings);
+
+        var transport = new SnmpTransport(
+            new SnmpTransportOptions(config.Host, port, community, snmpVersion),
+            _timeProvider);
+
+        return new SnmpGenericDriver(
+            device,
+            transport,
+            profile,
+            _eventBus,
+            _pollingScheduler,
+            _timeProvider);
+    }
+
+    private IDeviceDriver CreateSimulatedRouterDriver(DeviceConfiguration config)
+    {
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "VideoRouter",
+            Protocol: "Simulated",
+            Endpoint: $"{config.Host}:{config.Port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        return new SimulatedRouterDriver(device, _eventBus, _timeProvider);
+    }
+
+    private IDeviceDriver CreateSimulatedTelemetryDriver(DeviceConfiguration config)
+    {
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "BroadcastServer",
+            Protocol: "Simulated",
+            Endpoint: $"{config.Host}:{config.Port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        return new SimulatedTelemetryDriver(device, _eventBus, _pollingScheduler, _timeProvider);
+    }
+
+    private string ResolveProfilePath(string? profilePath)
+    {
+        if (string.IsNullOrWhiteSpace(profilePath))
+        {
+            throw new ArgumentException("SnmpGeneric driver requires a non-empty ProfilePath.", nameof(profilePath));
+        }
+
+        if (Path.IsPathRooted(profilePath))
+        {
+            throw new ArgumentException("ProfilePath must be a relative path inside the profiles directory.", nameof(profilePath));
+        }
+
+        var baseDir = Path.GetFullPath(_options.ProfilesDirectory);
+        var normalizedBase = baseDir.EndsWith(Path.DirectorySeparatorChar)
+            ? baseDir
+            : baseDir + Path.DirectorySeparatorChar;
+
+        var candidate = Path.GetFullPath(Path.Combine(baseDir, profilePath));
+        if (!candidate.StartsWith(normalizedBase, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"ProfilePath '{profilePath}' escapes the profiles directory.", nameof(profilePath));
+        }
+
+        if (!string.Equals(Path.GetExtension(candidate), ".json", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"ProfilePath '{profilePath}' must reference a .json file.", nameof(profilePath));
+        }
+
+        if (!File.Exists(candidate))
+        {
+            throw new FileNotFoundException($"SNMP profile file not found: '{profilePath}'.", candidate);
+        }
+
+        return candidate;
+    }
+
+    private static IReadOnlyDictionary<string, string>? ParseStringDictionary(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(settingsJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                result[prop.Name] = prop.Value.ValueKind == JsonValueKind.String
+                    ? prop.Value.GetString() ?? string.Empty
+                    : prop.Value.GetRawText();
+            }
+
+            return result;
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"SettingsJson is not valid JSON: {ex.Message}", ex);
+        }
+    }
+}

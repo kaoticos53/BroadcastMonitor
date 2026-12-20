@@ -33,3 +33,21 @@ public sealed record ExecuteCommandRequest(
 
 public sealed record AcknowledgeAlarmRequest(
     string? AcknowledgedBy = null);
+
+public sealed record DeviceConfigurationRequest(
+    string? Id,
+    string Name,
+    string DriverType,
+    string Host,
+    int Port,
+    bool Enabled = true,
+    string? ProfilePath = null,
+    string? SettingsJson = null);
+
+public sealed record SnmpProfileSummaryDto(
+    string FileName,
+    string ProfileId,
+    string Name,
+    string DeviceType,
+    string Version,
+    int PollIntervalSeconds);

@@ -15,4 +15,8 @@
     <ProjectReference Include="..\Broadcast.Drivers\Broadcast.Drivers.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\profiles\**\*.json" Link="profiles\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

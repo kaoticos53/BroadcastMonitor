@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Broadcast.Infrastructure.Persistence;
 
-public sealed class SqliteAlarmRepository(BroadcastDbContext dbContext) : IAlarmRepository
+public sealed class SqliteAlarmRepository(AppDbContext dbContext) : IAlarmRepository
 {
     public async Task<IReadOnlyList<Alarm>> GetAllAsync(
         string? deviceId = null,

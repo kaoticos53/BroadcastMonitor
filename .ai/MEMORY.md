@@ -4,11 +4,11 @@
 
 ## Mapa del Repositorio
 
-- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
+- **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm` con `Raise`/`Acknowledge`/`Clear`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
 - **`src/Broadcast.Contracts`**:
-  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`.
+  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
   - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`.
-  - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`.
+  - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`, `IDeviceConfigurationRepository`.
 - **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport`, `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
 - **`src/Broadcast.Protocols`**:
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
@@ -21,9 +21,9 @@
   - `Messaging/InMemoryEventBus` (`System.Threading.Channels`, canales bounded por suscriptor).
   - `Scheduling/PollingScheduler` (`PeriodicTimer`, implementa `IPollingScheduler`).
   - `Profiles/SnmpProfileLoader`.
-  - `Runtime/InMemoryDeviceRegistry`, `InMemoryMonitoringStateStore`.
-  - `Persistence/BroadcastDbContext`, `DeviceEntity`, `AlarmEntity`, `SqliteDeviceRepository`, `SqliteAlarmRepository` (EF Core SQLite `10.0.*`).
-- **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`), `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
+  - `Runtime/InMemoryDeviceRegistry`, `InMemoryMonitoringStateStore`, `DriverFactory` (`DriverFactoryOptions`, `DriverRegistration`).
+  - `Persistence/AppDbContext` (base de `BroadcastDbContext`), `DeviceConfigurationEntity`, `DeviceEntity`, `AlarmEntity`, `SqliteDeviceConfigurationRepository`, `SqliteDeviceRepository`, `SqliteAlarmRepository` (EF Core SQLite `10.0.*`).
+- **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`, copia `profiles/*.json`), `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DeviceManagerService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints`, `Endpoints/ConfigEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
 - **`profiles/`**: `generic-mib2.json` (RFC 1213), `windows-lhm.json` (ejemplo PEN documentación RFC 5612 `32473`).
 - **`web/`**: React 19 + TypeScript + Vite + `@microsoft/signalr`. Proxy `/api` y `/hubs` → `localhost:5000`.
 - **`tests/Broadcast.Tests`**: xUnit + `Microsoft.AspNetCore.Mvc.Testing` (`10.0.*`) + `Microsoft.AspNetCore.SignalR.Client` (`10.0.*`). Fakes en `Fakes/`.
@@ -36,6 +36,7 @@
 - **ADR-03 (Videohub FIFO)**: `ACK` confirma aceptación, no aplicación de ruta. Ventana acotada a 4 comandos en vuelo y flush completo en timeout para evitar desfase off-by-one.
 - **ADR-04 (API desacoplada)**: `EventBusBridgeService` suscrito a `IEventBus.SubscribeAllAsync` actualiza `IMonitoringStateStore`, persiste alarmas/estados en SQLite y difunde vía SignalR.
 - **ADR-05 (Endpoints y simulación)**: `/api/devices/{id}/take` y `/api/alarms/{id}/ack` expuestos junto a `/crosspoints/route` y `/acknowledge`. Simulación dev activa en `Development` salvo `Simulation:Enabled=false`.
+- **ADR-06 (Configuración real y hot-reload)**: `AppDbContext` gestiona `DeviceConfigurations`. `DriverFactory` registra tipos dinámicamente (sin hardcodear en `Program.cs`) y valida `ProfilePath` contra path traversal. `DeviceManagerService` auto-arranca habilitados al iniciar y aplica CRUD en caliente sin reiniciar la API.
 
 ## Pitfalls Conocidos
 

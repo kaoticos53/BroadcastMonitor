@@ -1,0 +1,126 @@
+using Broadcast.Contracts;
+using Broadcast.Core;
+using Broadcast.Drivers.Snmp;
+using Broadcast.Drivers.Videohub;
+using Broadcast.Infrastructure.Messaging;
+using Broadcast.Infrastructure.Profiles;
+using Broadcast.Infrastructure.Runtime;
+using Broadcast.Infrastructure.Scheduling;
+
+namespace Broadcast.Tests;
+
+public sealed class DriverFactoryTests
+{
+    private static string ProfilesDirectory =>
+        Path.Combine(AppContext.BaseDirectory, "profiles");
+
+    private static DriverFactory CreateFactory(
+        InMemoryEventBus bus,
+        PollingScheduler scheduler,
+        IEnumerable<DriverRegistration>? extras = null) =>
+        new(
+            eventBus: bus,
+            pollingScheduler: scheduler,
+            profileLoader: new SnmpProfileLoader(),
+            options: new DriverFactoryOptions(ProfilesDirectory),
+            additionalRegistrations: extras);
+
+    [Fact]
+    public void Create_Videohub_ReturnsRouterDriverOnly()
+    {
+        using var bus = new InMemoryEventBus();
+        using var schedulerCts = new CancellationTokenSource();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        var config = new DeviceConfiguration(
+            Id: "vh-1",
+            Name: "Main Videohub",
+            DriverType: "Videohub",
+            Host: "127.0.0.1",
+            Port: 9990,
+            Enabled: true);
+
+        IDeviceDriver driver = factory.Create(config);
+
+        Assert.IsType<VideohubDriver>(driver);
+        Assert.IsAssignableFrom<IRouterControl>(driver);
+        Assert.False(driver is ITelemetryProvider);
+        Assert.False(driver is IAlarmSource);
+    }
+
+    [Fact]
+    public void Create_SnmpGeneric_LoadsProfileFromProfilesDirectory()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        var config = new DeviceConfiguration(
+            Id: "snmp-1",
+            Name: "Windows Server",
+            DriverType: "SnmpGeneric",
+            Host: "127.0.0.1",
+            Port: 161,
+            Enabled: true,
+            ProfilePath: "windows-lhm.json",
+            SettingsJson: "{\"community\":\"monitor\"}");
+
+        IDeviceDriver driver = factory.Create(config);
+
+        var snmpDriver = Assert.IsType<SnmpGenericDriver>(driver);
+        Assert.Equal("windows-lhm", snmpDriver.Profile.ProfileId);
+        Assert.IsAssignableFrom<ITelemetryProvider>(driver);
+        Assert.IsAssignableFrom<IAlarmSource>(driver);
+        Assert.False(driver is IRouterControl);
+    }
+
+    [Fact]
+    public void Create_SupportsDynamicallyRegisteredFutureDriver()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+
+        var customRegistration = new DriverRegistration(
+            "CustomFutureDriver",
+            cfg => new StubDeviceDriver(new Device(cfg.Id, cfg.Name, "Custom", cfg.DriverType, $"{cfg.Host}:{cfg.Port}")));
+
+        var factory = CreateFactory(bus, scheduler, [customRegistration]);
+
+        Assert.Contains("CustomFutureDriver", factory.SupportedDriverTypes);
+
+        var config = new DeviceConfiguration("custom-1", "Future Box", "CustomFutureDriver", "10.0.0.99", 5000);
+        var driver = factory.Create(config);
+
+        Assert.IsType<StubDeviceDriver>(driver);
+        Assert.Equal("custom-1", driver.Device.Id);
+    }
+
+    [Fact]
+    public void Create_RejectsUnknownDriverType_AndPathTraversalProfile()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        Assert.Throws<NotSupportedException>(() =>
+            factory.Create(new DeviceConfiguration("x-1", "Unknown", "NoSuchDriver", "127.0.0.1", 1234)));
+
+        Assert.Throws<ArgumentException>(() =>
+            factory.Create(new DeviceConfiguration("s-1", "Traversal", "SnmpGeneric", "127.0.0.1", 161, ProfilePath: "../secret.json")));
+
+        Assert.Throws<ArgumentException>(() =>
+            factory.Create(new DeviceConfiguration("s-2", "MissingProfile", "SnmpGeneric", "127.0.0.1", 161, ProfilePath: null)));
+    }
+
+    private sealed class StubDeviceDriver(Device device) : IDeviceDriver
+    {
+        public Device Device { get; } = device;
+        public ConnectionState ConnectionState => ConnectionState.Disconnected;
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<CommandResult> ExecuteCommandAsync(Command command, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new CommandResult(command.Id, true));
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

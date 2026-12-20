@@ -13,6 +13,7 @@ public sealed class DevelopmentSimulationHostedService(
     TimeProvider timeProvider,
     ILogger<DevelopmentSimulationHostedService> logger) : BackgroundService
 {
+    private readonly object _driversLock = new();
     private readonly List<IDeviceDriver> _drivers = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -43,8 +44,11 @@ public sealed class DevelopmentSimulationHostedService(
             timeProvider,
             pollInterval: TimeSpan.FromSeconds(3));
 
-        _drivers.Add(routerDriver);
-        _drivers.Add(serverDriver);
+        lock (_driversLock)
+        {
+            _drivers.Add(routerDriver);
+            _drivers.Add(serverDriver);
+        }
 
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
@@ -76,13 +80,19 @@ public sealed class DevelopmentSimulationHostedService(
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
-        foreach (var driver in _drivers)
+        IDeviceDriver[] snapshot;
+        lock (_driversLock)
+        {
+            snapshot = _drivers.ToArray();
+            _drivers.Clear();
+        }
+
+        foreach (var driver in snapshot)
         {
             deviceRegistry.Unregister(driver.Device.Id);
             await driver.DisposeAsync().ConfigureAwait(false);
         }
 
-        _drivers.Clear();
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 }

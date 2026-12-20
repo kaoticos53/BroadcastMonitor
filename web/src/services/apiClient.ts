@@ -3,9 +3,11 @@ import type {
   AlarmState,
   CommandResult,
   Crosspoint,
+  DeviceConfiguration,
   DeviceSummary,
   Parameter,
   RouterPort,
+  SnmpProfileSummary,
   UpsertDeviceRequest,
 } from '../types/broadcast';
 
@@ -125,5 +127,37 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify({ acknowledgedBy: acknowledgedBy ?? 'operator' }),
     });
+  },
+
+  getDeviceConfigs(): Promise<DeviceConfiguration[]> {
+    return request('/api/config/devices');
+  },
+
+  createDeviceConfig(config: DeviceConfiguration): Promise<DeviceConfiguration> {
+    return request('/api/config/devices', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    });
+  },
+
+  updateDeviceConfig(id: string, config: DeviceConfiguration): Promise<DeviceConfiguration> {
+    return request(`/api/config/devices/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    });
+  },
+
+  deleteDeviceConfig(id: string): Promise<void> {
+    return request(`/api/config/devices/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getProfiles(): Promise<SnmpProfileSummary[]> {
+    return request('/api/config/profiles');
+  },
+
+  getSupportedDrivers(): Promise<string[]> {
+    return request('/api/config/drivers');
   },
 };
