@@ -73,3 +73,19 @@ public sealed record UpsertSalvoRequest(
     string Name,
     IReadOnlyList<SalvoEntry> Entries,
     string? Description = null);
+
+public sealed record LoginRequest(
+    string Username,
+    string Password);
+
+public sealed record LoginResponse(
+    string Token,
+    string Username,
+    string Role,
+    DateTimeOffset ExpiresAt);
+
+public sealed record AuthStatusDto(
+    bool AuthEnabled,
+    bool Authenticated,
+    string? Username,
+    string? Role);

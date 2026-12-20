@@ -1,5 +1,6 @@
 using Broadcast.Api.Hubs;
 using Broadcast.Api.Models;
+using Broadcast.Api.Security;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Events;
 using Broadcast.Contracts.Persistence;
@@ -15,38 +16,41 @@ public static class MonitoringEndpoints
         var api = app.MapGroup("/api");
 
         api.MapGet("/health", (TimeProvider timeProvider) =>
-            Results.Ok(new { status = "ok", timestamp = timeProvider.GetUtcNow() }));
+            Results.Ok(new { status = "ok", timestamp = timeProvider.GetUtcNow() }))
+            .AllowAnonymous();
 
-        api.MapGet("/devices", GetDevicesAsync);
-        api.MapGet("/devices/{deviceId}", GetDeviceByIdAsync);
-        api.MapPost("/devices", UpsertDeviceAsync);
-        api.MapDelete("/devices/{deviceId}", DeleteDeviceAsync);
+        api.MapGet("/devices", GetDevicesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/devices/{deviceId}", GetDeviceByIdAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/devices", UpsertDeviceAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapDelete("/devices/{deviceId}", DeleteDeviceAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
-        api.MapGet("/devices/{deviceId}/parameters", GetParametersAsync);
-        api.MapGet("/devices/{deviceId}/history", GetDeviceHistoryAsync);
-        api.MapGet("/devices/{deviceId}/ports", GetPortsAsync);
-        api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync);
-        api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync);
-        api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync);
-        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/lock", LockOutputAsync);
-        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync);
-        api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync);
-        api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync);
-        api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync);
+        api.MapGet("/devices/{deviceId}/parameters", GetParametersAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/devices/{deviceId}/history", GetDeviceHistoryAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/devices/{deviceId}/ports", GetPortsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/lock", LockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync).RequireAuthorization(BroadcastPolicies.Operator);
 
-        api.MapGet("/alarms", GetAlarmsAsync);
-        api.MapGet("/alarms/history", GetAlarmHistoryAsync);
-        api.MapPost("/alarms/{alarmId}/acknowledge", AcknowledgeAlarmAsync);
-        api.MapPost("/alarms/{alarmId}/ack", AcknowledgeAlarmAsync);
+        api.MapGet("/alarms", GetAlarmsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/alarms/history", GetAlarmHistoryAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/alarms/{alarmId}/acknowledge", AcknowledgeAlarmAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/alarms/{alarmId}/ack", AcknowledgeAlarmAsync).RequireAuthorization(BroadcastPolicies.Operator);
 
-        api.MapGet("/topology", GetTopologyAsync);
-        api.MapPut("/topology", SaveTopologyAsync);
+        api.MapGet("/topology", GetTopologyAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPut("/topology", SaveTopologyAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
-        api.MapGet("/salvos", GetSalvosAsync);
-        api.MapPost("/salvos", CreateSalvoAsync);
-        api.MapPut("/salvos/{salvoId}", UpdateSalvoAsync);
-        api.MapDelete("/salvos/{salvoId}", DeleteSalvoAsync);
-        api.MapPost("/salvos/{salvoId}/execute", ExecuteSalvoAsync);
+        api.MapGet("/salvos", GetSalvosAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/salvos", CreateSalvoAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapPut("/salvos/{salvoId}", UpdateSalvoAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapDelete("/salvos/{salvoId}", DeleteSalvoAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapPost("/salvos/{salvoId}/execute", ExecuteSalvoAsync).RequireAuthorization(BroadcastPolicies.Operator);
+
+        api.MapGet("/audit", GetAuditLogsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
 
         return app;
     }
@@ -115,6 +119,9 @@ public static class MonitoringEndpoints
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
         IMonitoringStateStore stateStore,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Id) ||
@@ -144,6 +151,11 @@ public static class MonitoringEndpoints
             Metadata: request.Metadata);
 
         await deviceRepository.UpsertAsync(device, cancellationToken).ConfigureAwait(false);
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "DEVICE_UPSERT", device.Id, $"protocol={device.Protocol} endpoint={device.Endpoint}",
+                succeeded: true, cancellationToken)
+            .ConfigureAwait(false);
 
         var capabilities = driver is null ? Array.Empty<string>() : deviceRegistry.GetCapabilities(device.Id);
         return Results.Created($"/api/devices/{device.Id}", ToSummary(device, state, capabilities));
@@ -153,14 +165,25 @@ public static class MonitoringEndpoints
         string deviceId,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var deletedFromDb = await deviceRepository.DeleteAsync(deviceId, cancellationToken).ConfigureAwait(false);
         var removedFromRegistry = deviceRegistry.Unregister(deviceId);
 
-        return deletedFromDb || removedFromRegistry
-            ? Results.NoContent()
-            : Results.NotFound(new { error = $"Device '{deviceId}' was not found." });
+        if (deletedFromDb || removedFromRegistry)
+        {
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "DEVICE_DELETE", deviceId, "Deleted device",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        return Results.NotFound(new { error = $"Device '{deviceId}' was not found." });
     }
 
     private static async Task<IResult> GetParametersAsync(
@@ -245,6 +268,9 @@ public static class MonitoringEndpoints
         RouteCrosspointRequest request,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var driver = deviceRegistry.GetDriver(deviceId);
@@ -269,6 +295,11 @@ public static class MonitoringEndpoints
                     request.Level,
                     cancellationToken)
                 .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ROUTE_TAKE", deviceId, $"level={request.Level} dest={request.DestinationIndex} src={request.SourceIndex}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
             return Results.Ok(crosspoint);
         }
         catch (ArgumentOutOfRangeException ex)
@@ -277,6 +308,11 @@ public static class MonitoringEndpoints
         }
         catch (InvalidOperationException ex)
         {
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ROUTE_TAKE", deviceId, ex.Message,
+                    succeeded: false, cancellationToken)
+                .ConfigureAwait(false);
             return Results.Conflict(new { error = ex.Message });
         }
     }
@@ -287,6 +323,9 @@ public static class MonitoringEndpoints
         SetOutputLockRequest? request,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
         SetOutputLockCoreAsync(
             deviceId,
@@ -296,6 +335,9 @@ public static class MonitoringEndpoints
             forceUnlock: false,
             deviceRepository,
             deviceRegistry,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
             cancellationToken);
 
     private static Task<IResult> UnlockOutputAsync(
@@ -304,6 +346,9 @@ public static class MonitoringEndpoints
         SetOutputLockRequest? request,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken) =>
         SetOutputLockCoreAsync(
             deviceId,
@@ -313,6 +358,9 @@ public static class MonitoringEndpoints
             forceUnlock: request?.ForceUnlock ?? false,
             deviceRepository,
             deviceRegistry,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
             cancellationToken);
 
     private static async Task<IResult> SetOutputLockCoreAsync(
@@ -323,6 +371,9 @@ public static class MonitoringEndpoints
         bool forceUnlock,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var driver = deviceRegistry.GetDriver(deviceId);
@@ -339,6 +390,7 @@ public static class MonitoringEndpoints
             return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterLockControl." });
         }
 
+        var action = isLocked ? "OUTPUT_LOCK" : "OUTPUT_UNLOCK";
         try
         {
             var crosspoint = await lockControl.SetOutputLockAsync(
@@ -347,6 +399,11 @@ public static class MonitoringEndpoints
                     level,
                     forceUnlock,
                     cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    action, deviceId, $"level={level} dest={destinationIndex} force={forceUnlock}",
+                    succeeded: true, cancellationToken)
                 .ConfigureAwait(false);
             return Results.Ok(crosspoint);
         }
@@ -371,6 +428,8 @@ public static class MonitoringEndpoints
     private static async Task<IResult> CreateSalvoAsync(
         UpsertSalvoRequest request,
         ISalvoRepository salvoRepository,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -393,6 +452,11 @@ public static class MonitoringEndpoints
             UpdatedAt: timeProvider.GetUtcNow());
 
         var saved = await salvoRepository.UpsertAsync(salvo, cancellationToken).ConfigureAwait(false);
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "SALVO_UPSERT", saved.Id, $"name={saved.Name} entries={saved.Entries.Count}",
+                succeeded: true, cancellationToken)
+            .ConfigureAwait(false);
         return Results.Created($"/api/salvos/{saved.Id}", saved);
     }
 
@@ -400,6 +464,8 @@ public static class MonitoringEndpoints
         string salvoId,
         UpsertSalvoRequest request,
         ISalvoRepository salvoRepository,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -417,24 +483,42 @@ public static class MonitoringEndpoints
             UpdatedAt: timeProvider.GetUtcNow());
 
         var saved = await salvoRepository.UpsertAsync(salvo, cancellationToken).ConfigureAwait(false);
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "SALVO_UPSERT", saved.Id, $"name={saved.Name} entries={saved.Entries.Count}",
+                succeeded: true, cancellationToken)
+            .ConfigureAwait(false);
         return Results.Ok(saved);
     }
 
     private static async Task<IResult> DeleteSalvoAsync(
         string salvoId,
         ISalvoRepository salvoRepository,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var deleted = await salvoRepository.DeleteAsync(salvoId, cancellationToken).ConfigureAwait(false);
-        return deleted
-            ? Results.NoContent()
-            : Results.NotFound(new { error = $"Salvo '{salvoId}' was not found." });
+        if (deleted)
+        {
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "SALVO_DELETE", salvoId, "Deleted salvo",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        return Results.NotFound(new { error = $"Salvo '{salvoId}' was not found." });
     }
 
     private static async Task<IResult> ExecuteSalvoAsync(
         string salvoId,
         ISalvoRepository salvoRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -505,6 +589,12 @@ public static class MonitoringEndpoints
             Results: results,
             ExecutedAt: timeProvider.GetUtcNow());
 
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "SALVO_EXECUTE", salvo.Id, $"succeeded={succeededCount} failed={failedCount}",
+                succeeded: failedCount == 0, cancellationToken)
+            .ConfigureAwait(false);
+
         return Results.Ok(executionResult);
     }
 
@@ -565,6 +655,9 @@ public static class MonitoringEndpoints
         SendUmdRequest request,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var driver = deviceRegistry.GetDriver(deviceId);
@@ -602,6 +695,11 @@ public static class MonitoringEndpoints
         try
         {
             await tallyDisplay.SendUmdAsync(update, cancellationToken).ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "TALLY_SEND", deviceId, $"screen={update.Screen} index={update.Index} text={update.Text}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
             return Results.Ok(update);
         }
         catch (ArgumentException ex)
@@ -618,6 +716,8 @@ public static class MonitoringEndpoints
         string deviceId,
         ExecuteCommandRequest request,
         IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -640,6 +740,11 @@ public static class MonitoringEndpoints
             CreatedAt: timeProvider.GetUtcNow());
 
         var result = await driver.ExecuteCommandAsync(command, cancellationToken).ConfigureAwait(false);
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "COMMAND_EXECUTE", deviceId, $"action={request.Action} msg={result.Message}",
+                succeeded: result.Succeeded, cancellationToken)
+            .ConfigureAwait(false);
         return Results.Ok(result);
     }
 
@@ -699,9 +804,13 @@ public static class MonitoringEndpoints
         IDeviceRegistry deviceRegistry,
         IEventBus eventBus,
         IHubContext<MonitoringHub> hubContext,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        var (actor, _) = AuditLogHelper.ResolveActor(httpContext);
+        var acknowledgedBy = string.IsNullOrWhiteSpace(request?.AcknowledgedBy) ? actor : request.AcknowledgedBy;
         try
         {
             foreach (var driver in deviceRegistry.GetDrivers())
@@ -713,7 +822,7 @@ public static class MonitoringEndpoints
                     {
                         var driverAcked = await alarmSource.AcknowledgeAlarmAsync(
                                 alarmId,
-                                request?.AcknowledgedBy,
+                                acknowledgedBy,
                                 cancellationToken)
                             .ConfigureAwait(false);
 
@@ -728,6 +837,11 @@ public static class MonitoringEndpoints
                         await hubContext.Clients.All
                             .SendAsync(MonitoringHubEvents.AlarmAcknowledged, driverAcked, cancellationToken)
                             .ConfigureAwait(false);
+                        await AuditLogHelper.RecordAsync(
+                                auditLogRepository, httpContext, timeProvider,
+                                "ALARM_ACK", alarmId, $"device={driverAcked.DeviceId}",
+                                succeeded: true, cancellationToken)
+                            .ConfigureAwait(false);
 
                         return Results.Ok(driverAcked);
                     }
@@ -740,7 +854,7 @@ public static class MonitoringEndpoints
                 return Results.NotFound(new { error = $"Alarm '{alarmId}' was not found." });
             }
 
-            var acked = existing.Acknowledge(request?.AcknowledgedBy, timeProvider.GetUtcNow());
+            var acked = existing.Acknowledge(acknowledgedBy, timeProvider.GetUtcNow());
             await alarmRepository.UpsertAsync(acked, cancellationToken).ConfigureAwait(false);
             await eventBus.PublishAsync(
                     new AlarmAcknowledgedEvent(
@@ -751,6 +865,11 @@ public static class MonitoringEndpoints
                 .ConfigureAwait(false);
             await hubContext.Clients.All
                 .SendAsync(MonitoringHubEvents.AlarmAcknowledged, acked, cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ALARM_ACK", alarmId, $"device={acked.DeviceId}",
+                    succeeded: true, cancellationToken)
                 .ConfigureAwait(false);
 
             return Results.Ok(acked);
@@ -772,6 +891,8 @@ public static class MonitoringEndpoints
     private static async Task<IResult> SaveTopologyAsync(
         SaveTopologyRequest request,
         ITopologyRepository topologyRepository,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -806,7 +927,33 @@ public static class MonitoringEndpoints
                 cancellationToken)
             .ConfigureAwait(false);
 
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "TOPOLOGY_SAVE", "default", $"nodes={nodes.Count} edges={edges.Count}",
+                succeeded: true, cancellationToken)
+            .ConfigureAwait(false);
+
         return Results.Ok(saved);
+    }
+
+    private static async Task<IResult> GetAuditLogsAsync(
+        string? action,
+        string? actor,
+        int? limit,
+        IAuditLogRepository auditLogRepository,
+        CancellationToken cancellationToken)
+    {
+        var effectiveLimit = limit ?? 100;
+        if (effectiveLimit <= 0)
+        {
+            return Results.BadRequest(new { error = "'limit' must be greater than zero." });
+        }
+
+        var entries = await auditLogRepository
+            .QueryAsync(action, actor, Math.Min(effectiveLimit, 1000), cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.Ok(entries);
     }
 
     private static DeviceSummaryDto ToSummary(

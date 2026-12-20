@@ -42,20 +42,25 @@ public sealed class RetentionCleanupService : BackgroundService
         await using var scope = _scopeFactory.CreateAsyncScope();
         var telemetryRepo = scope.ServiceProvider.GetRequiredService<ITelemetryHistoryRepository>();
         var alarmHistoryRepo = scope.ServiceProvider.GetRequiredService<IAlarmHistoryRepository>();
+        var auditLogRepo = scope.ServiceProvider.GetService<IAuditLogRepository>();
 
         var deletedTelemetry = await telemetryRepo.DeleteOlderThanAsync(cutoff, cancellationToken).ConfigureAwait(false);
         var deletedAlarms = await alarmHistoryRepo.DeleteOlderThanAsync(cutoff, cancellationToken).ConfigureAwait(false);
+        var deletedAudit = auditLogRepo is null
+            ? 0
+            : await auditLogRepo.DeleteOlderThanAsync(cutoff, cancellationToken).ConfigureAwait(false);
 
-        if (deletedTelemetry > 0 || deletedAlarms > 0)
+        if (deletedTelemetry > 0 || deletedAlarms > 0 || deletedAudit > 0)
         {
             _logger.LogInformation(
-                "Retention cleanup removed {TelemetryCount} telemetry sample(s) and {AlarmCount} alarm history entry/entries older than {Cutoff:O}.",
+                "Retention cleanup removed {TelemetryCount} telemetry sample(s), {AlarmCount} alarm history entry/entries, and {AuditCount} audit log entry/entries older than {Cutoff:O}.",
                 deletedTelemetry,
                 deletedAlarms,
+                deletedAudit,
                 cutoff);
         }
 
-        return new RetentionCleanupResult(deletedTelemetry, deletedAlarms, cutoff);
+        return new RetentionCleanupResult(deletedTelemetry, deletedAlarms, cutoff, deletedAudit);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

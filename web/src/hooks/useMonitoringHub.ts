@@ -4,7 +4,7 @@ import {
   HubConnectionBuilder,
   LogLevel,
 } from '@microsoft/signalr';
-import { API_BASE } from '../services/apiClient';
+import { API_BASE, getAuthToken } from '../services/apiClient';
 import type {
   Alarm,
   AlarmClearedEvent,
@@ -35,7 +35,10 @@ export interface MonitoringHubState {
   lastError: string | null;
 }
 
-export function useMonitoringHub(handlers: MonitoringHubHandlers): MonitoringHubState {
+export function useMonitoringHub(
+  handlers: MonitoringHubHandlers,
+  authToken?: string | null,
+): MonitoringHubState {
   const [status, setStatus] = useState<SignalRStatus>('connecting');
   const [lastEventAt, setLastEventAt] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -46,7 +49,9 @@ export function useMonitoringHub(handlers: MonitoringHubHandlers): MonitoringHub
     let disposed = false;
 
     const connection: HubConnection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/monitoring`)
+      .withUrl(`${API_BASE}/hubs/monitoring`, {
+        accessTokenFactory: () => getAuthToken() ?? '',
+      })
       .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
       .configureLogging(LogLevel.Warning)
       .build();
@@ -138,7 +143,7 @@ export function useMonitoringHub(handlers: MonitoringHubHandlers): MonitoringHub
       disposed = true;
       void connection.stop();
     };
-  }, []);
+  }, [authToken]);
 
   return { status, lastEventAt, lastError };
 }

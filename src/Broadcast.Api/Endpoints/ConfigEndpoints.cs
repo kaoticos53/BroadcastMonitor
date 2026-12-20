@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Broadcast.Api.Models;
+using Broadcast.Api.Security;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
@@ -14,14 +15,14 @@ public static class ConfigEndpoints
     {
         var config = app.MapGroup("/api/config");
 
-        config.MapGet("/devices", GetConfigurationsAsync);
-        config.MapPost("/devices", CreateConfigurationAsync);
-        config.MapPut("/devices/{id}", UpdateConfigurationAsync);
-        config.MapDelete("/devices/{id}", DeleteConfigurationAsync);
+        config.MapGet("/devices", GetConfigurationsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        config.MapPost("/devices", CreateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapPut("/devices/{id}", UpdateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapDelete("/devices/{id}", DeleteConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
-        config.MapGet("/profiles", GetProfiles);
+        config.MapGet("/profiles", GetProfiles).RequireAuthorization(BroadcastPolicies.Viewer);
         config.MapGet("/drivers", (IDeviceManager deviceManager) =>
-            Results.Ok(deviceManager.GetSupportedDriverTypes()));
+            Results.Ok(deviceManager.GetSupportedDriverTypes())).RequireAuthorization(BroadcastPolicies.Viewer);
 
         return app;
     }
@@ -37,6 +38,9 @@ public static class ConfigEndpoints
     private static async Task<IResult> CreateConfigurationAsync(
         DeviceConfigurationRequest request,
         IDeviceManager deviceManager,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(request.Id))
@@ -57,6 +61,11 @@ public static class ConfigEndpoints
         try
         {
             var saved = await deviceManager.UpsertAndApplyAsync(configuration, cancellationToken).ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "CONFIG_UPSERT", saved.Id, $"driver={saved.DriverType} endpoint={saved.Host}:{saved.Port} enabled={saved.Enabled}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
             return Results.Created($"/api/config/devices/{saved.Id}", saved);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or FormatException or FileNotFoundException or JsonException)
@@ -69,6 +78,9 @@ public static class ConfigEndpoints
         string id,
         DeviceConfigurationRequest request,
         IDeviceManager deviceManager,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var configuration = new DeviceConfiguration(
@@ -84,6 +96,11 @@ public static class ConfigEndpoints
         try
         {
             var saved = await deviceManager.UpsertAndApplyAsync(configuration, cancellationToken).ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "CONFIG_UPSERT", saved.Id, $"driver={saved.DriverType} endpoint={saved.Host}:{saved.Port} enabled={saved.Enabled}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
             return Results.Ok(saved);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or FormatException or FileNotFoundException or JsonException)
@@ -95,12 +112,23 @@ public static class ConfigEndpoints
     private static async Task<IResult> DeleteConfigurationAsync(
         string id,
         IDeviceManager deviceManager,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var deleted = await deviceManager.DeleteAndStopAsync(id, cancellationToken).ConfigureAwait(false);
-        return deleted
-            ? Results.NoContent()
-            : Results.NotFound(new { error = $"Device configuration '{id}' was not found." });
+        if (deleted)
+        {
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "CONFIG_DELETE", id, "Deleted device configuration",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        return Results.NotFound(new { error = $"Device configuration '{id}' was not found." });
     }
 
     private static IResult GetProfiles(

@@ -1,4 +1,4 @@
-import type { SignalRStatus } from '../types/broadcast';
+import type { AuthStatus, SignalRStatus } from '../types/broadcast';
 
 interface StatusBarProps {
   hubStatus: SignalRStatus;
@@ -7,7 +7,10 @@ interface StatusBarProps {
   activeAlarmsCount: number;
   criticalAlarmsCount: number;
   loading: boolean;
+  authStatus?: AuthStatus | null;
   onRefresh: () => void;
+  onOpenLogin?: () => void;
+  onLogout?: () => void;
 }
 
 const HUB_LABELS: Record<SignalRStatus, string> = {
@@ -30,7 +33,10 @@ export function StatusBar({
   activeAlarmsCount,
   criticalAlarmsCount,
   loading,
+  authStatus,
   onRefresh,
+  onOpenLogin,
+  onLogout,
 }: StatusBarProps) {
   return (
     <header className="status-bar">
@@ -63,6 +69,28 @@ export function StatusBar({
         <div className="pill pill-muted">
           <span>Last event: {formatTime(lastEventAt)}</span>
         </div>
+
+        {authStatus?.authEnabled && (
+          authStatus.authenticated ? (
+            <>
+              <div className="pill">
+                <span className="mono">{authStatus.username}</span>
+                <span className="tag">{authStatus.role}</span>
+              </div>
+              {onLogout && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onLogout}>
+                  Sign Out
+                </button>
+              )}
+            </>
+          ) : (
+            onOpenLogin && (
+              <button type="button" className="btn btn-primary btn-sm" onClick={onOpenLogin}>
+                Sign In
+              </button>
+            )
+          )
+        )}
 
         <button
           type="button"

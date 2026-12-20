@@ -975,3 +975,7 @@ th {
   border-radius: 8px;
   font-size: 0.8rem;
 }
+
+.login-modal-card {
+  width: min(420px, 100%);
+}

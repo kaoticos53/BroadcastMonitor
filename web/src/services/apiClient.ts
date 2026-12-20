@@ -2,10 +2,13 @@ import type {
   Alarm,
   AlarmHistoryEntry,
   AlarmState,
+  AuditLogEntry,
+  AuthStatus,
   CommandResult,
   Crosspoint,
   DeviceConfiguration,
   DeviceSummary,
+  LoginResponse,
   Parameter,
   RouterPort,
   RoutingSalvo,
@@ -22,6 +25,28 @@ import type {
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
 
+const AUTH_TOKEN_STORAGE_KEY = 'bm_auth_token';
+
+export function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
 
@@ -33,10 +58,13 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const authHeaders: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders,
       ...init?.headers,
     },
   });
@@ -264,5 +292,25 @@ export const apiClient = {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+  },
+
+  getAuthMe(): Promise<AuthStatus> {
+    return request('/api/auth/me');
+  },
+
+  login(username: string, password: string): Promise<LoginResponse> {
+    return request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+  },
+
+  getAuditLogs(options?: { action?: string; actor?: string; limit?: number }): Promise<AuditLogEntry[]> {
+    const params = new URLSearchParams();
+    if (options?.action) params.set('action', options.action);
+    if (options?.actor) params.set('actor', options.actor);
+    if (options?.limit) params.set('limit', String(options.limit));
+    const query = params.toString();
+    return request(`/api/audit${query ? `?${query}` : ''}`);
   },
 };

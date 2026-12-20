@@ -258,3 +258,30 @@ export interface SalvoExecutionResult {
   results: SalvoEntryExecutionResult[];
   executedAt: string;
 }
+
+export type UserRole = 'Viewer' | 'Operator' | 'Admin';
+
+export interface AuthStatus {
+  authEnabled: boolean;
+  authenticated: boolean;
+  username?: string | null;
+  role?: string | null;
+}
+
+export interface LoginResponse {
+  token: string;
+  username: string;
+  role: string;
+  expiresAt: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  timestamp: string;
+  actor: string;
+  role: string;
+  action: string;
+  targetId: string;
+  details?: string | null;
+  succeeded: boolean;
+}

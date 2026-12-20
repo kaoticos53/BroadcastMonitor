@@ -22,6 +22,7 @@ public class AppDbContext : DbContext
     public DbSet<AlarmHistoryEntity> AlarmHistory => Set<AlarmHistoryEntity>();
     public DbSet<TopologyLayoutEntity> TopologyLayouts => Set<TopologyLayoutEntity>();
     public DbSet<SalvoEntity> Salvos => Set<SalvoEntity>();
+    public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -126,6 +127,23 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Description).HasMaxLength(1024);
             entity.Property(e => e.EntriesJson).IsRequired();
             entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+        });
+
+        modelBuilder.Entity<AuditLogEntity>(entity =>
+        {
+            entity.ToTable("AuditLogs");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.Timestamp).HasConversion(dateTimeOffsetConverter).IsRequired();
+            entity.Property(e => e.Actor).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Role).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Action).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.TargetId).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Details).HasMaxLength(1024);
+            entity.Property(e => e.Succeeded).IsRequired();
+
+            entity.HasIndex(e => e.Timestamp);
+            entity.HasIndex(e => e.Action);
         });
     }
 }

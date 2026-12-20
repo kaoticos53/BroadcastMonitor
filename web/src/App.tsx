@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
+import { AuditLogPanel } from './components/AuditLogPanel';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
+import { LoginModal } from './components/LoginModal';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { SalvoPanel } from './components/SalvoPanel';
@@ -10,11 +12,13 @@ import { StatusBar } from './components/StatusBar';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TopologyView } from './components/TopologyView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
-import { apiClient } from './services/apiClient';
+import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
 import type {
   Alarm,
+  AuthStatus,
   Crosspoint,
   DeviceSummary,
+  LoginResponse,
   Parameter,
   ParameterChangedEvent,
   RouterPort,
@@ -55,7 +59,10 @@ export function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'operations' | 'topology'>('operations');
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'audit'>('operations');
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
 
@@ -114,7 +121,19 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void loadSnapshot();
+    void apiClient
+      .getAuthMe()
+      .then((status) => {
+        setAuthStatus(status);
+        if (status.authEnabled && !status.authenticated) {
+          setLoginOpen(true);
+        } else {
+          void loadSnapshot();
+        }
+      })
+      .catch(() => {
+        void loadSnapshot();
+      });
   }, [loadSnapshot]);
 
   useEffect(() => {
@@ -186,7 +205,34 @@ export function App() {
         void loadDeviceDetails(selectedDevice);
       }
     },
-  });
+  }, authToken);
+
+  const handleAuthenticated = (login: LoginResponse) => {
+    setAuthTokenState(login.token);
+    setAuthStatus({
+      authEnabled: true,
+      authenticated: true,
+      username: login.username,
+      role: login.role,
+    });
+    setLoginOpen(false);
+    void loadSnapshot();
+  };
+
+  const handleLogout = () => {
+    setAuthToken(null);
+    setAuthTokenState(null);
+    setAuthStatus({
+      authEnabled: true,
+      authenticated: false,
+      username: null,
+      role: null,
+    });
+    setDevices([]);
+    setAlarms([]);
+    setSalvos([]);
+    setLoginOpen(true);
+  };
 
   const handleCreateDevice = async (request: UpsertDeviceRequest) => {
     const created = await apiClient.upsertDevice(request);
@@ -340,7 +386,10 @@ export function App() {
         activeAlarmsCount={activeAlarmsCount}
         criticalAlarmsCount={criticalAlarmsCount}
         loading={loading}
+        authStatus={authStatus}
         onRefresh={() => void loadSnapshot()}
+        onOpenLogin={() => setLoginOpen(true)}
+        onLogout={handleLogout}
       />
 
       {globalError && <div className="banner-error">{globalError}</div>}
@@ -360,9 +409,20 @@ export function App() {
         >
           Signal Flow
         </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeView === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('audit')}
+        >
+          Audit Log
+        </button>
       </nav>
 
-      {activeView === 'topology' ? (
+      {activeView === 'audit' ? (
+        <main className="topology-main">
+          <AuditLogPanel />
+        </main>
+      ) : activeView === 'topology' ? (
         <main className="topology-main">
           <TopologyView
             devices={devices}
@@ -443,6 +503,12 @@ export function App() {
         open={manageOpen}
         onClose={() => setManageOpen(false)}
         onChanged={loadSnapshot}
+      />
+
+      <LoginModal
+        open={loginOpen}
+        onAuthenticated={handleAuthenticated}
+        onClose={authStatus?.authenticated ? () => setLoginOpen(false) : undefined}
       />
     </div>
   );

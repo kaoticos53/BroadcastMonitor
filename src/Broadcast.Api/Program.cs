@@ -1,15 +1,18 @@
 using System.Text.Json.Serialization;
 using Broadcast.Api.Endpoints;
 using Broadcast.Api.Hubs;
+using Broadcast.Api.Security;
 using Broadcast.Api.Services;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
+using Broadcast.Core;
 using Broadcast.Infrastructure.History;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Runtime;
 using Broadcast.Infrastructure.Scheduling;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -65,6 +68,19 @@ builder.Services.Configure<RetentionOptions>(
     builder.Configuration.GetSection(RetentionOptions.SectionName));
 builder.Services.Configure<TelemetryRecorderOptions>(
     builder.Configuration.GetSection(TelemetryRecorderOptions.SectionName));
+builder.Services.Configure<AuthOptions>(
+    builder.Configuration.GetSection(AuthOptions.SectionName));
+
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddAuthentication(BroadcastAuthDefaults.Scheme)
+    .AddScheme<AuthenticationSchemeOptions, BroadcastAuthHandler>(BroadcastAuthDefaults.Scheme, null);
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy(BroadcastPolicies.Viewer, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(nameof(UserRole.Viewer), nameof(UserRole.Operator), nameof(UserRole.Admin)))
+    .AddPolicy(BroadcastPolicies.Operator, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(nameof(UserRole.Operator), nameof(UserRole.Admin)))
+    .AddPolicy(BroadcastPolicies.Admin, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(nameof(UserRole.Admin)));
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(connectionString));
@@ -76,6 +92,7 @@ builder.Services.AddScoped<ITelemetryHistoryRepository, SqliteTelemetryHistoryRe
 builder.Services.AddScoped<IAlarmHistoryRepository, SqliteAlarmHistoryRepository>();
 builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
 builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
+builder.Services.AddScoped<IAuditLogRepository, SqliteAuditLogRepository>();
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
@@ -147,6 +164,19 @@ using (var scope = app.Services.CreateScope())
             "EntriesJson" TEXT NOT NULL,
             "UpdatedAt" INTEGER NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS "AuditLogs" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_AuditLogs" PRIMARY KEY AUTOINCREMENT,
+            "Timestamp" INTEGER NOT NULL,
+            "Actor" TEXT NOT NULL,
+            "Role" TEXT NOT NULL,
+            "Action" TEXT NOT NULL,
+            "TargetId" TEXT NOT NULL,
+            "Details" TEXT NULL,
+            "Succeeded" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Timestamp" ON "AuditLogs" ("Timestamp");
+        CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Action" ON "AuditLogs" ("Action");
         """);
 }
 
@@ -157,9 +187,12 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseCors("FrontendDev");
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapAuthEndpoints();
 app.MapMonitoringEndpoints();
 app.MapConfigEndpoints();
-app.MapHub<MonitoringHub>("/hubs/monitoring");
+app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())
 {
