@@ -1,0 +1,21 @@
+{
+  "id": "studio-a",
+  "name": "Studio A MCR Lab (Videohub 40x40 + Sirius 32x32 + TSL v5)",
+  "devices": [
+    {
+      "id": "vh-40x40",
+      "profilePath": "bmd-videohub-40x40.json",
+      "port": 9990
+    },
+    {
+      "id": "swp-32x32",
+      "profilePath": "probel-sirius-32x32.json",
+      "port": 8910
+    },
+    {
+      "id": "tsl-mv-v5",
+      "profilePath": "tsl-multiviewer-v5.json",
+      "port": 40001
+    }
+  ]
+}

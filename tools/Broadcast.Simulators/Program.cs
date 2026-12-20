@@ -6,6 +6,8 @@ using Broadcast.Simulators;
 using Broadcast.Simulators.Profiles;
 
 string? profilePath = null;
+string? presetName = null;
+string? scenarioPath = null;
 var protocol = "videohub";
 int? portArg = null;
 var inputs = 8;
@@ -21,6 +23,14 @@ for (var i = 0; i < args.Length - 1; i++)
     if (string.Equals(flag, "--profile", StringComparison.OrdinalIgnoreCase))
     {
         profilePath = value.Trim();
+    }
+    else if (string.Equals(flag, "--preset", StringComparison.OrdinalIgnoreCase))
+    {
+        presetName = value.Trim();
+    }
+    else if (string.Equals(flag, "--scenario", StringComparison.OrdinalIgnoreCase))
+    {
+        scenarioPath = value.Trim();
     }
     else if (string.Equals(flag, "--protocol", StringComparison.OrdinalIgnoreCase))
     {
@@ -50,9 +60,37 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
-if (!string.IsNullOrWhiteSpace(profilePath))
+if (!string.IsNullOrWhiteSpace(scenarioPath))
 {
-    var profile = SimulatorProfileLoader.LoadFromFile(profilePath);
+    var scenario = SimulatorScenarioLoader.LoadFromFile(scenarioPath);
+    await using var manager = SimulatorHostManager.FromScenario(scenario);
+    await manager.StartAllAsync();
+
+    Console.WriteLine($"Scenario '{scenario.Name}' ({manager.Instances.Count} devices) started:");
+    foreach (var inst in manager.Instances)
+    {
+        Console.WriteLine($"  [{inst.Id}] {inst.Protocol} listening on 127.0.0.1:{inst.Port}");
+    }
+    Console.WriteLine("Controls: [D] Drop all | [R] Resume all | [S] Status | [Q] Quit");
+
+    await RunInteractiveLoopAsync(
+        onDrop: ct => manager.DropAllAsync(ct),
+        onResume: ct => manager.StartAllAsync(ct),
+        onStatus: () =>
+        {
+            foreach (var inst in manager.Instances)
+            {
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] [{inst.Id}] Listening={inst.IsListening} Port={inst.Port} {inst.GetStatusSummary()}");
+            }
+        });
+    return;
+}
+
+if (!string.IsNullOrWhiteSpace(profilePath) || !string.IsNullOrWhiteSpace(presetName))
+{
+    var profile = !string.IsNullOrWhiteSpace(profilePath)
+        ? SimulatorProfileLoader.LoadFromFile(profilePath)
+        : SimulatorPresetCatalog.Get(presetName!);
     var effectivePort = portArg ?? profile.Port;
 
     switch (profile.Protocol)

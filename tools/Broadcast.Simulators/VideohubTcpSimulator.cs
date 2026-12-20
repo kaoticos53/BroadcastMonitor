@@ -401,9 +401,28 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                     return;
                 }
 
-                await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
-                await BroadcastMessageAsync(new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, applied), cancellationToken)
-                    .ConfigureAwait(false);
+                var routingBytes = _codec.Encode(new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, applied));
+                var ackBytes = _codec.Encode(new VideohubAckMessage());
+                var combined = new byte[routingBytes.Length + ackBytes.Length];
+                routingBytes.Span.CopyTo(combined);
+                ackBytes.Span.CopyTo(combined.AsSpan(routingBytes.Length));
+
+                await session.SendAsync(combined, cancellationToken).ConfigureAwait(false);
+                foreach (var (id, other) in _clients)
+                {
+                    if (id == session.Id) continue;
+                    try
+                    {
+                        await other.SendAsync(routingBytes, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        if (_clients.TryRemove(id, out _))
+                        {
+                            await other.DisposeAsync().ConfigureAwait(false);
+                        }
+                    }
+                }
                 break;
             }
 
