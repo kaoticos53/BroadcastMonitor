@@ -19,6 +19,7 @@ TestResults/
 node_modules/
 dist/
 
-# Runtime script state & logs
+# Runtime script state, logs & Docker SQLite volume
 .broadcastmonitor.run.json
 logs/
+data/

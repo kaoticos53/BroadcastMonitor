@@ -10,6 +10,7 @@ using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Runtime;
 using Broadcast.Infrastructure.Scheduling;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -38,6 +39,8 @@ builder.Services.AddCors(options =>
 
 var connectionString = builder.Configuration.GetConnectionString("BroadcastDb")
     ?? "Data Source=broadcast_monitor.db";
+
+EnsureSqliteDirectoryExists(connectionString);
 
 var configuredProfilesDir = builder.Configuration["Broadcast:ProfilesDirectory"];
 var baseProfilesDir = Path.Combine(AppContext.BaseDirectory, "profiles");
@@ -138,11 +141,41 @@ using (var scope = app.Services.CreateScope())
         """);
 }
 
+if (!app.Environment.IsDevelopment())
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
+
 app.UseCors("FrontendDev");
 app.MapMonitoringEndpoints();
 app.MapConfigEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring");
 
+if (!app.Environment.IsDevelopment())
+{
+    app.Map("/api/{**slug}", () => Results.NotFound(new { error = "API endpoint not found." }));
+    app.MapFallbackToFile("index.html");
+}
+
 app.Run();
+
+static void EnsureSqliteDirectoryExists(string connectionString)
+{
+    var sqliteBuilder = new SqliteConnectionStringBuilder(connectionString);
+    if (sqliteBuilder.Mode == SqliteOpenMode.Memory ||
+        string.IsNullOrWhiteSpace(sqliteBuilder.DataSource) ||
+        string.Equals(sqliteBuilder.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase))
+    {
+        return;
+    }
+
+    var fullPath = Path.GetFullPath(sqliteBuilder.DataSource);
+    var directory = Path.GetDirectoryName(fullPath);
+    if (!string.IsNullOrWhiteSpace(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+}
 
 public partial class Program;

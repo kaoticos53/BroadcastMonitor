@@ -1,0 +1,15 @@
+services:
+  broadcast-monitor:
+    build: .
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__BroadcastDb: Data Source=/app/data/broadcast.db
+      Broadcast__ProfilesDirectory: /app/profiles
+      Retention__Days: "30"
+    volumes:
+      - ./data:/app/data
+      - ./profiles:/app/profiles:ro
