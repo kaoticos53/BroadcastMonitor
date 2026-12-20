@@ -4,8 +4,10 @@ using Broadcast.Contracts;
 using Broadcast.Core;
 using Broadcast.Drivers.Simulation;
 using Broadcast.Drivers.Snmp;
+using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Profiles;
+using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.Videohub;
 using Broadcast.Transports;
 
@@ -48,6 +50,7 @@ public sealed class DriverFactory : IDriverFactory
         _timeProvider = timeProvider ?? TimeProvider.System;
 
         Register("Videohub", CreateVideohubDriver);
+        Register("Swp08", CreateSwp08Driver);
         Register("SnmpGeneric", CreateSnmpGenericDriver);
         Register("SimulatedRouter", CreateSimulatedRouterDriver);
         Register("SimulatedTelemetry", CreateSimulatedTelemetryDriver);
@@ -106,6 +109,37 @@ public sealed class DriverFactory : IDriverFactory
 
         var transport = new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider);
         return new VideohubDriver(device, transport, _eventBus, timeProvider: _timeProvider);
+    }
+
+    private IDeviceDriver CreateSwp08Driver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : Swp08Constants.DefaultPort;
+        var settings = ParseStringDictionary(config.SettingsJson);
+        var matrix = ParseByteSetting(settings, "matrix", 0, 15, defaultValue: 0);
+        var level = ParseByteSetting(settings, "level", 0, 15, defaultValue: 0);
+        var inputCount = ParseIntSetting(settings, "inputCount", 1, 1024, defaultValue: 16);
+        var outputCount = ParseIntSetting(settings, "outputCount", 1, 1024, defaultValue: 16);
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "VideoRouter",
+            Protocol: "Swp08",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: settings);
+
+        var transport = new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider);
+        return new Swp08Driver(
+            device,
+            transport,
+            _eventBus,
+            timeProvider: _timeProvider,
+            matrix: matrix,
+            defaultLevel: level,
+            inputCount: inputCount,
+            outputCount: outputCount);
     }
 
     private IDeviceDriver CreateSnmpGenericDriver(DeviceConfiguration config)
@@ -212,6 +246,37 @@ public sealed class DriverFactory : IDriverFactory
         }
 
         return candidate;
+    }
+
+    private static byte ParseByteSetting(
+        IReadOnlyDictionary<string, string>? settings,
+        string key,
+        byte min,
+        byte max,
+        byte defaultValue)
+    {
+        var value = ParseIntSetting(settings, key, min, max, defaultValue);
+        return (byte)value;
+    }
+
+    private static int ParseIntSetting(
+        IReadOnlyDictionary<string, string>? settings,
+        string key,
+        int min,
+        int max,
+        int defaultValue)
+    {
+        if (settings is null || !settings.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw))
+        {
+            return defaultValue;
+        }
+
+        if (!int.TryParse(raw, out var parsed) || parsed < min || parsed > max)
+        {
+            throw new FormatException($"Setting '{key}' value '{raw}' must be an integer between {min} and {max}.");
+        }
+
+        return parsed;
     }
 
     private static IReadOnlyDictionary<string, string>? ParseStringDictionary(string? settingsJson)

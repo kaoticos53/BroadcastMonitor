@@ -12,9 +12,11 @@
 - **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport`, `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
 - **`src/Broadcast.Protocols`**:
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
+  - `Swp08/`: `Swp08Models`, `Swp08Codec` (puro, binario `DLE STX`/`DLE ETX`, byte stuffing `0x10`, `BYTE_COUNT`, checksum C2 mod 256, buffer interno `Feed`).
   - `Snmp/`: `SnmpProfileModels`, `SnmpProfileParser` (`IProtocolCodec<SnmpProfile>`), `SnmpProfileMapper` (`get`/`walk`, `scale`, `offset`, `enumMap`, `alarmRule`).
 - **`src/Broadcast.Drivers`**:
   - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl` (`TakeAsync` → `RouteAsync`). Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, `RouteMultipleAsync`, tolerancia a `TimeoutException` en lectura ociosa, reconexión automática y alarma `CONNECTION_LOST` (`AlarmRaisedEvent` / `AlarmClearedEvent`).
+  - `Swp08/Swp08Driver`: `IDeviceDriver`, `IRouterControl` (reutiliza `TcpTransport`, `Swp08Codec.Feed`, `CrosspointChangedEvent` y reconexión/`CONNECTION_LOST`).
   - `Snmp/SnmpDeviceDriver` y `Snmp/SnmpGenericDriver`: `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`. Cargan perfiles JSON sin OIDs en C#.
   - `Simulation/SimulatedRouterDriver` (8×8, AUX 6 bloqueada) y `Simulation/SimulatedTelemetryDriver` (`cpu_temp` 58–82 °C, alarma `TEMP_HIGH` ≥ 75 °C).
 - **`src/Broadcast.Infrastructure`**:
@@ -39,6 +41,7 @@
 - **ADR-05 (Endpoints y simulación)**: `/api/devices/{id}/take` y `/api/alarms/{id}/ack` expuestos junto a `/crosspoints/route` y `/acknowledge`. Simulación dev activa en `Development` salvo `Simulation:Enabled=false`.
 - **ADR-06 (Configuración real y hot-reload)**: `AppDbContext` gestiona `DeviceConfigurations`. `DriverFactory` registra tipos dinámicamente (sin hardcodear en `Program.cs`) y valida `ProfilePath` contra path traversal. `DeviceManagerService` auto-arranca habilitados al iniciar y aplica CRUD en caliente sin reiniciar la API.
 - **ADR-07 (Reconexión Videohub y simulador TCP)**: `VideohubDriver` ignora `TimeoutException` en lectura ociosa, levanta alarma `CONNECTION_LOST` (`Critical`) al caer el socket, reintenta `ConnectAsync` con `_reconnectDelay` + backoff del transporte y la limpia (`AlarmClearedEvent`) al reconectar. Validado contra `tools/Broadcast.Simulators`.
+- **ADR-08 (Extensibilidad OCP con Pro-Bel SW-P-08)**: `Swp08Codec` y `Swp08Driver` se añadieron y registraron únicamente en `Protocols`, `Drivers` y `DriverFactory` con **0 cambios** en `Broadcast.Api` y `web/`, confirmando ISP (`IRouterControl`) y carga dinámica.
 
 ## Pitfalls Conocidos
 

@@ -1,6 +1,7 @@
 using Broadcast.Contracts;
 using Broadcast.Core;
 using Broadcast.Drivers.Snmp;
+using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Profiles;
@@ -44,6 +45,32 @@ public sealed class DriverFactoryTests
         IDeviceDriver driver = factory.Create(config);
 
         Assert.IsType<VideohubDriver>(driver);
+        Assert.IsAssignableFrom<IRouterControl>(driver);
+        Assert.False(driver is ITelemetryProvider);
+        Assert.False(driver is IAlarmSource);
+    }
+
+    [Fact]
+    public void Create_Swp08_ReturnsRouterDriverOnly()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        Assert.Contains("Swp08", factory.SupportedDriverTypes);
+
+        var config = new DeviceConfiguration(
+            Id: "swp-1",
+            Name: "Pro-Bel SW-P-08",
+            DriverType: "Swp08",
+            Host: "127.0.0.1",
+            Port: 8910,
+            Enabled: true,
+            SettingsJson: "{\"matrix\":0,\"level\":0,\"inputCount\":16,\"outputCount\":16}");
+
+        IDeviceDriver driver = factory.Create(config);
+
+        Assert.IsType<Swp08Driver>(driver);
         Assert.IsAssignableFrom<IRouterControl>(driver);
         Assert.False(driver is ITelemetryProvider);
         Assert.False(driver is IAlarmSource);
