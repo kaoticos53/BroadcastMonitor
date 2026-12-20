@@ -53,11 +53,18 @@ npm run dev --prefix web
 > En `Development` se activan equipos simulados (`sim-router-1` y `sim-server-1`). Para desactivarlos:
 > `dotnet run --project src/Broadcast.Api --launch-profile http -- --Simulation:Enabled=false`
 
-### Simulador TCP Videohub (sin hardware físico)
+### Simuladores de Equipos (`tools/Broadcast.Simulators`)
 ```powershell
-dotnet run --project tools/Broadcast.Simulators
+# Blackmagic Videohub TCP (por defecto 9990, tamaño configurable, p. ej. 40x40)
+dotnet run --project tools/Broadcast.Simulators -- --protocol videohub --port 9990 --inputs 40 --outputs 40
+
+# Pro-Bel SW-P-08 TCP (por defecto 8910)
+dotnet run --project tools/Broadcast.Simulators -- --protocol swp08 --port 8910 --inputs 16 --outputs 16
+
+# TSL UMD v3.1/v5.0 UDP o TCP (por defecto 40001)
+dotnet run --project tools/Broadcast.Simulators -- --protocol tslumd --version 5.0 --transport tcp --port 40001
 ```
-Teclas en consola: `[D]` simular caída, `[R]` volver a escuchar, `[S]` estado, `[Q]` salir.
+Teclas en consola: `[D]` simular caída, `[R]` volver a escuchar, `[T]` emitir UMD de prueba (en TSL UMD), `[S]` estado, `[Q]` salir.
 
 ---
 

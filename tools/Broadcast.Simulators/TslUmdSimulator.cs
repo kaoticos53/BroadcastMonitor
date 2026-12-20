@@ -1,0 +1,387 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using Broadcast.Core;
+using Broadcast.Protocols.TslUmd;
+
+namespace Broadcast.Simulators;
+
+public sealed class TslUmdSimulator : IAsyncDisposable
+{
+    private readonly IPAddress _bindAddress;
+    private readonly bool _useTcp;
+    private readonly TslUmdVersion _version;
+    private readonly bool _useDleStx;
+    private readonly TslUmdCodec _codec;
+
+    private readonly object _stateLock = new();
+    private readonly Dictionary<(int Screen, int Index), UmdUpdate> _displays = new();
+    private readonly ConcurrentDictionary<Guid, TcpSession> _tcpClients = new();
+    private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+
+    private int _boundPort;
+    private TcpListener? _tcpListener;
+    private UdpClient? _udpClient;
+    private IPEndPoint? _lastUdpSender;
+    private CancellationTokenSource? _loopCts;
+    private Task? _loopTask;
+    private int _disposed;
+
+    public TslUmdSimulator(
+        int port = TslUmdConstants.DefaultPort,
+        bool useTcp = false,
+        TslUmdVersion version = TslUmdVersion.V50,
+        bool useDleStx = false,
+        IPAddress? bindAddress = null)
+    {
+        if (port is < 0 or > 65535)
+        {
+            throw new ArgumentOutOfRangeException(nameof(port), "Port must be between 0 and 65535.");
+        }
+
+        _boundPort = port;
+        _useTcp = useTcp;
+        _version = version;
+        _useDleStx = version == TslUmdVersion.V50 && useDleStx;
+        _codec = new TslUmdCodec(version);
+        _bindAddress = bindAddress ?? IPAddress.Loopback;
+    }
+
+    public int Port => Volatile.Read(ref _boundPort);
+
+    public bool IsListening => _useTcp ? _tcpListener is not null : _udpClient is not null;
+
+    public int ConnectedClientCount => _tcpClients.Count;
+
+    public IReadOnlyList<UmdUpdate> GetDisplaysSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return _displays.Values
+                .OrderBy(d => d.Screen)
+                .ThenBy(d => d.Index)
+                .ToArray();
+        }
+    }
+
+    public async Task StartListeningAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+            if (IsListening)
+            {
+                return;
+            }
+
+            _loopCts = new CancellationTokenSource();
+            if (_useTcp)
+            {
+                var listener = new TcpListener(_bindAddress, _boundPort);
+                listener.Start();
+                _boundPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+                _tcpListener = listener;
+                _loopTask = AcceptTcpLoopAsync(listener, _loopCts.Token);
+            }
+            else
+            {
+                var udp = new UdpClient(new IPEndPoint(_bindAddress, _boundPort));
+                _boundPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+                _udpClient = udp;
+                _loopTask = UdpReceiveLoopAsync(udp, _loopCts.Token);
+            }
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task StopListeningAndDropClientsAsync(CancellationToken cancellationToken = default)
+    {
+        await _lifecycleLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await StopInternalAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+        }
+    }
+
+    public async Task SendUpdateAsync(
+        UmdUpdate update,
+        IPEndPoint? targetEndPoint = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+
+        RecordUpdate(update);
+
+        var encoded = _codec.Encode(new TslUmdMessage(
+            Version: _version,
+            Update: update,
+            Brightness: TslUmdConstants.MaxBrightness,
+            UseDleStx: _useDleStx));
+
+        if (_useTcp)
+        {
+            foreach (var (id, session) in _tcpClients)
+            {
+                try
+                {
+                    await session.SendAsync(encoded, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    if (_tcpClients.TryRemove(id, out _))
+                    {
+                        await session.DisposeAsync().ConfigureAwait(false);
+                    }
+                }
+            }
+
+            return;
+        }
+
+        var udp = _udpClient ?? throw new InvalidOperationException("UDP simulator is not listening.");
+        IPEndPoint? destination;
+        lock (_stateLock)
+        {
+            destination = targetEndPoint ?? _lastUdpSender;
+        }
+
+        if (destination is not null)
+        {
+            await udp.SendAsync(encoded, destination, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await _lifecycleLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await StopInternalAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleLock.Release();
+            _lifecycleLock.Dispose();
+        }
+    }
+
+    private async Task StopInternalAsync(CancellationToken cancellationToken)
+    {
+        var cts = _loopCts;
+        var loopTask = _loopTask;
+        var listener = _tcpListener;
+        var udp = _udpClient;
+
+        _loopCts = null;
+        _loopTask = null;
+        _tcpListener = null;
+        _udpClient = null;
+
+        if (cts is not null)
+        {
+            await cts.CancelAsync().ConfigureAwait(false);
+        }
+
+        listener?.Stop();
+        udp?.Dispose();
+
+        foreach (var (id, session) in _tcpClients)
+        {
+            if (_tcpClients.TryRemove(id, out _))
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (loopTask is not null)
+        {
+            try
+            {
+                await loopTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected on stop.
+            }
+        }
+
+        cts?.Dispose();
+    }
+
+    private async Task UdpReceiveLoopAsync(UdpClient udp, CancellationToken cancellationToken)
+    {
+        var codec = new TslUmdCodec(_version);
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                var result = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+                lock (_stateLock)
+                {
+                    _lastUdpSender = result.RemoteEndPoint;
+                }
+
+                ReadOnlyMemory<byte> slice = result.Buffer;
+                while (!slice.IsEmpty && codec.TryDecode(ref slice, out var msg))
+                {
+                    if (msg is not null)
+                    {
+                        RecordUpdate(msg.Update);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (SocketException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+            catch (InvalidDataException)
+            {
+                // Ignore malformed datagram.
+            }
+        }
+    }
+
+    private async Task AcceptTcpLoopAsync(TcpListener listener, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (SocketException)
+            {
+                break;
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+
+            var session = new TcpSession(client);
+            _tcpClients[session.Id] = session;
+            _ = HandleTcpClientAsync(session, cancellationToken);
+        }
+    }
+
+    private async Task HandleTcpClientAsync(TcpSession session, CancellationToken cancellationToken)
+    {
+        var codec = new TslUmdCodec(_version);
+        var buffer = new byte[4096];
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var read = await session.Stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                var messages = codec.Feed(buffer.AsSpan(0, read));
+                foreach (var msg in messages)
+                {
+                    RecordUpdate(msg.Update);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on stop.
+        }
+        catch (IOException)
+        {
+            // Client disconnected.
+        }
+        catch (SocketException)
+        {
+            // Client disconnected.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed.
+        }
+        finally
+        {
+            if (_tcpClients.TryRemove(session.Id, out _))
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private void RecordUpdate(UmdUpdate update)
+    {
+        lock (_stateLock)
+        {
+            _displays[(update.Screen, update.Index)] = update;
+        }
+    }
+
+    private sealed class TcpSession : IAsyncDisposable
+    {
+        private readonly TcpClient _client;
+        private readonly SemaphoreSlim _sendLock = new(1, 1);
+
+        public TcpSession(TcpClient client)
+        {
+            _client = client;
+            Stream = client.GetStream();
+        }
+
+        public Guid Id { get; } = Guid.NewGuid();
+        public NetworkStream Stream { get; }
+
+        public async Task SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
+        {
+            await _sendLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await Stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+                await Stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                _sendLock.Release();
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            _client.Dispose();
+            _sendLock.Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}
