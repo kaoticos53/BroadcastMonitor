@@ -13,4 +13,8 @@
     <ProjectReference Include="..\Broadcast.Drivers\Broadcast.Drivers.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.*" />
+  </ItemGroup>
+
 </Project>

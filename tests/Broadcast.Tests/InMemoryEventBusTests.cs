@@ -119,6 +119,39 @@ public sealed class InMemoryEventBusTests
         await bus.PublishAsync(evt);
     }
 
+    [Fact]
+    public async Task Publish_UnderConcurrentProducersAndSmallChannelCapacity_DeliversAllEvents()
+    {
+        const int producerCount = 4;
+        const int eventsPerProducer = 50;
+        const int totalExpected = producerCount * eventsPerProducer;
+
+        using var bus = new InMemoryEventBus(subscriberChannelCapacity: 8);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        var received = new List<ParameterChangedEvent>(totalExpected);
+        var stream = bus.SubscribeAsync<ParameterChangedEvent>(cts.Token);
+
+        var consumerTask = ReadCountAsync(stream, totalExpected, received);
+        var now = DateTimeOffset.UtcNow;
+
+        var producers = Enumerable.Range(0, producerCount)
+            .Select(p => Task.Run(async () =>
+            {
+                for (var i = 0; i < eventsPerProducer; i++)
+                {
+                    var param = new Parameter($"dev-{p}", $"p-{i}", $"Param {i}", i, now);
+                    await bus.PublishAsync(new ParameterChangedEvent($"dev-{p}", param, now), cts.Token);
+                }
+            }, cts.Token))
+            .ToArray();
+
+        await Task.WhenAll(producers);
+        await consumerTask;
+
+        Assert.Equal(totalExpected, received.Count);
+    }
+
     private static async Task ReadCountAsync<T>(IAsyncEnumerable<T> stream, int count, List<T> target)
     {
         await foreach (var item in stream)

@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\Broadcast.Contracts\Broadcast.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Transports\Broadcast.Transports.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Protocols\Broadcast.Protocols.csproj" />
+    <ProjectReference Include="..\..\src\Broadcast.Drivers\Broadcast.Drivers.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Infrastructure\Broadcast.Infrastructure.csproj" />
   </ItemGroup>
 

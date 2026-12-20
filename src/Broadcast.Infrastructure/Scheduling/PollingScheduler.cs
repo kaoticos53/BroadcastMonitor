@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Broadcast.Contracts;
 
 namespace Broadcast.Infrastructure.Scheduling;
 
@@ -40,6 +41,24 @@ public sealed class PollingScheduler : IAsyncDisposable
         }
 
         job.RunnerTask = RunJobLoopAsync(jobId, job, interval, callback, runImmediately, linkedCts.Token);
+    }
+
+    public void StartTelemetryPolling(
+        string deviceId,
+        ITelemetryProvider telemetryProvider,
+        TimeSpan interval,
+        bool runImmediately = false,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        ArgumentNullException.ThrowIfNull(telemetryProvider);
+
+        StartJob(
+            jobId: $"telemetry:{deviceId}",
+            interval: interval,
+            callback: ct => telemetryProvider.PollParametersAsync(ct),
+            runImmediately: runImmediately,
+            cancellationToken: cancellationToken);
     }
 
     public async Task StopJobAsync(string jobId)
