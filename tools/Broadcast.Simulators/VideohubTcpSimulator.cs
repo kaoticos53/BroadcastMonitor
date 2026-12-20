@@ -2,14 +2,18 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Broadcast.Protocols.Videohub;
+using Broadcast.Simulators.Profiles;
 
 namespace Broadcast.Simulators;
 
 public sealed class VideohubTcpSimulator : IAsyncDisposable
 {
     private readonly IPAddress _bindAddress;
+    private readonly string _modelName;
     private readonly int _inputCount;
     private readonly int _outputCount;
+    private readonly int _monitoringOutputs;
+    private readonly int _serialPorts;
     private readonly VideohubCodec _codec = new();
 
     private readonly object _stateLock = new();
@@ -17,6 +21,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
     private readonly Dictionary<int, string> _outputLabels = new();
     private readonly Dictionary<int, int> _routing = new();
     private readonly Dictionary<int, VideohubLockState> _locks = new();
+    private readonly Dictionary<int, string> _inputStatuses = new();
     private readonly ConcurrentDictionary<Guid, ClientSession> _clients = new();
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -31,30 +36,65 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         int inputCount = 8,
         int outputCount = 8,
         IPAddress? bindAddress = null)
+        : this(
+            new VideohubProfileOptions
+            {
+                ModelName = $"Simulated Videohub {inputCount}x{outputCount}",
+                VideoInputs = inputCount,
+                VideoOutputs = outputCount
+            },
+            port,
+            bindAddress)
     {
+    }
+
+    public VideohubTcpSimulator(
+        VideohubProfileOptions options,
+        int port = VideohubConstants.DefaultPort,
+        IPAddress? bindAddress = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), "Port must be between 0 and 65535.");
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(inputCount);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.VideoInputs);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.VideoOutputs);
 
         _boundPort = port;
-        _inputCount = inputCount;
-        _outputCount = outputCount;
+        _modelName = string.IsNullOrWhiteSpace(options.ModelName)
+            ? $"Simulated Videohub {options.VideoInputs}x{options.VideoOutputs}"
+            : options.ModelName;
+        _inputCount = options.VideoInputs;
+        _outputCount = options.VideoOutputs;
+        _monitoringOutputs = Math.Max(0, options.MonitoringOutputs);
+        _serialPorts = Math.Max(0, options.SerialPorts);
         _bindAddress = bindAddress ?? IPAddress.Loopback;
 
-        for (var i = 0; i < inputCount; i++)
+        for (var i = 0; i < _inputCount; i++)
         {
-            _inputLabels[i] = $"Input {i + 1}";
+            _inputLabels[i] = options.InputLabels is not null && options.InputLabels.TryGetValue(i, out var custom)
+                ? custom
+                : $"Input {i + 1}";
+
+            if (options.InputStatuses is not null && options.InputStatuses.TryGetValue(i, out var status))
+            {
+                _inputStatuses[i] = status;
+            }
         }
 
-        for (var i = 0; i < outputCount; i++)
+        var lockedSet = options.LockedOutputs is not null
+            ? new HashSet<int>(options.LockedOutputs)
+            : [];
+
+        for (var i = 0; i < _outputCount; i++)
         {
-            _outputLabels[i] = $"Output {i + 1}";
-            _routing[i] = i % inputCount;
-            _locks[i] = VideohubLockState.Unlocked;
+            _outputLabels[i] = options.OutputLabels is not null && options.OutputLabels.TryGetValue(i, out var custom)
+                ? custom
+                : $"Output {i + 1}";
+            _routing[i] = i % _inputCount;
+            _locks[i] = lockedSet.Contains(i) ? VideohubLockState.Locked : VideohubLockState.Unlocked;
         }
     }
 
@@ -270,31 +310,37 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
     private async Task SendInitialDumpAsync(ClientSession session, CancellationToken cancellationToken)
     {
-        VideohubMessage[] dump;
+        List<VideohubMessage> dump;
         lock (_stateLock)
         {
             dump =
             [
                 new VideohubUnknownBlockMessage("PROTOCOL PREAMBLE", ["Version: 2.3"]),
                 new VideohubDeviceInfoMessage(
-                    ModelName: $"Simulated Videohub {_inputCount}x{_outputCount}",
+                    ModelName: _modelName,
                     VideoInputs: _inputCount,
                     VideoOutputs: _outputCount,
-                    VideoMonitoringOutputs: 0,
-                    SerialPorts: 0,
+                    VideoMonitoringOutputs: _monitoringOutputs,
+                    SerialPorts: _serialPorts,
                     Attributes: new Dictionary<string, string>
                     {
                         ["Device present"] = "true",
-                        ["Model name"] = $"Simulated Videohub {_inputCount}x{_outputCount}",
+                        ["Model name"] = _modelName,
                         ["Video inputs"] = _inputCount.ToString(),
                         ["Video outputs"] = _outputCount.ToString()
                     }),
                 new VideohubLabelsMessage(VideohubLabelSection.Input, new Dictionary<int, string>(_inputLabels)),
                 new VideohubLabelsMessage(VideohubLabelSection.Output, new Dictionary<int, string>(_outputLabels)),
                 new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, new Dictionary<int, int>(_routing)),
-                new VideohubLocksMessage(VideohubLockSection.VideoOutput, new Dictionary<int, VideohubLockState>(_locks)),
-                new VideohubUnknownBlockMessage("END PRELUDE", Array.Empty<string>())
+                new VideohubLocksMessage(VideohubLockSection.VideoOutput, new Dictionary<int, VideohubLockState>(_locks))
             ];
+
+            if (_inputStatuses.Count > 0)
+            {
+                dump.Add(new VideohubStatusMessage(VideohubStatusSection.VideoInput, new Dictionary<int, string>(_inputStatuses)));
+            }
+
+            dump.Add(new VideohubUnknownBlockMessage("END PRELUDE", Array.Empty<string>()));
         }
 
         using var ms = new MemoryStream();

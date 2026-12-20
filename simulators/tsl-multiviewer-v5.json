@@ -1,0 +1,31 @@
+{
+  "id": "tsl-multiviewer-v5",
+  "name": "TSL UMD v5.0 16-PiP Multiviewer",
+  "protocol": "TslUmd",
+  "port": 40001,
+  "tslUmd": {
+    "version": "5.0",
+    "transport": "tcp",
+    "dleStx": true,
+    "brightness": 3,
+    "autoCycleMs": 0,
+    "initialDisplays": [
+      {
+        "screen": 0,
+        "index": 1,
+        "text": "CAM 1",
+        "leftTally": "Red",
+        "rightTally": "Off",
+        "textTally": "Red"
+      },
+      {
+        "screen": 0,
+        "index": 2,
+        "text": "CAM 2",
+        "leftTally": "Green",
+        "rightTally": "Off",
+        "textTally": "Off"
+      }
+    ]
+  }
+}

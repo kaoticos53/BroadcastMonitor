@@ -1,0 +1,13 @@
+{
+  "id": "probel-sirius-32x32",
+  "name": "Grass Valley / Pro-Bel Sirius 32x32",
+  "protocol": "Swp08",
+  "port": 8910,
+  "swp08": {
+    "inputCount": 32,
+    "outputCount": 32,
+    "matrices": [0],
+    "levels": [0, 1],
+    "protectedDestinations": [31]
+  }
+}

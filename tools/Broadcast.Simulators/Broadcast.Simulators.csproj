@@ -11,4 +11,8 @@
     <ProjectReference Include="..\..\src\Broadcast.Protocols\Broadcast.Protocols.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\simulators\**\*.json" Link="simulators\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

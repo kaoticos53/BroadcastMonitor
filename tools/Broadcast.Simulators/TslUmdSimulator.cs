@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Broadcast.Core;
 using Broadcast.Protocols.TslUmd;
+using Broadcast.Simulators.Profiles;
 
 namespace Broadcast.Simulators;
 
@@ -12,6 +13,8 @@ public sealed class TslUmdSimulator : IAsyncDisposable
     private readonly bool _useTcp;
     private readonly TslUmdVersion _version;
     private readonly bool _useDleStx;
+    private readonly byte _brightness;
+    private readonly int _autoCycleMs;
     private readonly TslUmdCodec _codec;
 
     private readonly object _stateLock = new();
@@ -25,6 +28,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
     private IPEndPoint? _lastUdpSender;
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
+    private Task? _autoCycleTask;
     private int _disposed;
 
     public TslUmdSimulator(
@@ -33,18 +37,52 @@ public sealed class TslUmdSimulator : IAsyncDisposable
         TslUmdVersion version = TslUmdVersion.V50,
         bool useDleStx = false,
         IPAddress? bindAddress = null)
+        : this(
+            new TslUmdProfileOptions
+            {
+                Version = version == TslUmdVersion.V31 ? "3.1" : "5.0",
+                Transport = useTcp ? "tcp" : "udp",
+                DleStx = useDleStx
+            },
+            port,
+            bindAddress)
     {
+    }
+
+    public TslUmdSimulator(
+        TslUmdProfileOptions options,
+        int port = TslUmdConstants.DefaultPort,
+        IPAddress? bindAddress = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), "Port must be between 0 and 65535.");
         }
 
         _boundPort = port;
-        _useTcp = useTcp;
-        _version = version;
-        _useDleStx = version == TslUmdVersion.V50 && useDleStx;
-        _codec = new TslUmdCodec(version);
+        _useTcp = options.UseTcp;
+        _version = options.ParsedVersion;
+        _useDleStx = _version == TslUmdVersion.V50 && options.DleStx;
+        _brightness = Math.Clamp(options.Brightness, (byte)0, (byte)TslUmdConstants.MaxBrightness);
+        _autoCycleMs = Math.Max(0, options.AutoCycleMs);
+        _codec = new TslUmdCodec(_version);
         _bindAddress = bindAddress ?? IPAddress.Loopback;
+
+        if (options.InitialDisplays is not null)
+        {
+            foreach (var entry in options.InitialDisplays)
+            {
+                var update = new UmdUpdate(
+                    entry.Index,
+                    entry.Text ?? string.Empty,
+                    entry.LeftTally,
+                    entry.RightTally,
+                    entry.TextTally,
+                    entry.Screen);
+                _displays[(update.Screen, update.Index)] = update;
+            }
+        }
     }
 
     public int Port => Volatile.Read(ref _boundPort);
@@ -93,6 +131,11 @@ public sealed class TslUmdSimulator : IAsyncDisposable
                 _udpClient = udp;
                 _loopTask = UdpReceiveLoopAsync(udp, _loopCts.Token);
             }
+
+            if (_autoCycleMs > 0)
+            {
+                _autoCycleTask = RunAutoCycleLoopAsync(_loopCts.Token);
+            }
         }
         finally
         {
@@ -126,7 +169,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
         var encoded = _codec.Encode(new TslUmdMessage(
             Version: _version,
             Update: update,
-            Brightness: TslUmdConstants.MaxBrightness,
+            Brightness: _brightness,
             UseDleStx: _useDleStx));
 
         if (_useTcp)
@@ -185,11 +228,13 @@ public sealed class TslUmdSimulator : IAsyncDisposable
     {
         var cts = _loopCts;
         var loopTask = _loopTask;
+        var autoCycleTask = _autoCycleTask;
         var listener = _tcpListener;
         var udp = _udpClient;
 
         _loopCts = null;
         _loopTask = null;
+        _autoCycleTask = null;
         _tcpListener = null;
         _udpClient = null;
 
@@ -209,11 +254,12 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             }
         }
 
-        if (loopTask is not null)
+        foreach (var task in new[] { loopTask, autoCycleTask })
         {
+            if (task is null) continue;
             try
             {
-                await loopTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -301,6 +347,18 @@ public sealed class TslUmdSimulator : IAsyncDisposable
 
         try
         {
+            UmdUpdate[] initialSnapshot;
+            lock (_stateLock)
+            {
+                initialSnapshot = _displays.Values.OrderBy(d => d.Screen).ThenBy(d => d.Index).ToArray();
+            }
+
+            foreach (var update in initialSnapshot)
+            {
+                var bytes = _codec.Encode(new TslUmdMessage(_version, update, _brightness, _useDleStx));
+                await session.SendAsync(bytes, cancellationToken).ConfigureAwait(false);
+            }
+
             while (!cancellationToken.IsCancellationRequested)
             {
                 var read = await session.Stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
@@ -338,6 +396,43 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             {
                 await session.DisposeAsync().ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task RunAutoCycleLoopAsync(CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(_autoCycleMs));
+        var step = 0;
+
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var snapshot = GetDisplaysSnapshot();
+                if (snapshot.Count == 0)
+                {
+                    var idx = step++ % 8;
+                    await SendUpdateAsync(
+                        new UmdUpdate(idx, $"CAM {idx + 1}", TallyState.Red, TallyState.Off, TallyState.Off),
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    var activeIndex = step++ % snapshot.Count;
+                    for (var i = 0; i < snapshot.Count; i++)
+                    {
+                        var current = snapshot[i];
+                        var nextTally = i == activeIndex ? TallyState.Red : TallyState.Green;
+                        await SendUpdateAsync(
+                            current with { LeftTally = nextTally },
+                            cancellationToken: cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Normal shutdown.
         }
     }
 

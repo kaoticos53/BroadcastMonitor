@@ -3,7 +3,9 @@ using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
 using Broadcast.Simulators;
+using Broadcast.Simulators.Profiles;
 
+string? profilePath = null;
 var protocol = "videohub";
 int? portArg = null;
 var inputs = 8;
@@ -16,7 +18,11 @@ for (var i = 0; i < args.Length - 1; i++)
     var flag = args[i];
     var value = args[i + 1];
 
-    if (string.Equals(flag, "--protocol", StringComparison.OrdinalIgnoreCase))
+    if (string.Equals(flag, "--profile", StringComparison.OrdinalIgnoreCase))
+    {
+        profilePath = value.Trim();
+    }
+    else if (string.Equals(flag, "--protocol", StringComparison.OrdinalIgnoreCase))
     {
         protocol = value.Trim().ToLowerInvariant();
     }
@@ -44,6 +50,38 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
+if (!string.IsNullOrWhiteSpace(profilePath))
+{
+    var profile = SimulatorProfileLoader.LoadFromFile(profilePath);
+    var effectivePort = portArg ?? profile.Port;
+
+    switch (profile.Protocol)
+    {
+        case SimulatorProtocol.Videohub:
+        {
+            var opts = profile.Videohub ?? new VideohubProfileOptions();
+            await using var sim = new VideohubTcpSimulator(opts, effectivePort > 0 ? effectivePort : VideohubConstants.DefaultPort);
+            await RunVideohubInstanceAsync(sim, opts.VideoInputs, opts.VideoOutputs, profile.Name);
+            break;
+        }
+        case SimulatorProtocol.Swp08:
+        {
+            var opts = profile.Swp08 ?? new Swp08ProfileOptions();
+            await using var sim = new Swp08TcpSimulator(opts, effectivePort > 0 ? effectivePort : Swp08Constants.DefaultPort);
+            await RunSwp08InstanceAsync(sim, opts.InputCount, opts.OutputCount, profile.Name);
+            break;
+        }
+        case SimulatorProtocol.TslUmd:
+        {
+            var opts = profile.TslUmd ?? new TslUmdProfileOptions();
+            await using var sim = new TslUmdSimulator(opts, effectivePort > 0 ? effectivePort : TslUmdConstants.DefaultPort);
+            await RunTslUmdInstanceAsync(sim, opts.ParsedVersion, opts.UseTcp, profile.Name);
+            break;
+        }
+    }
+    return;
+}
+
 switch (protocol)
 {
     case "videohub":
@@ -67,9 +105,15 @@ switch (protocol)
 static async Task RunVideohubAsync(int port, int inputs, int outputs)
 {
     await using var simulator = new VideohubTcpSimulator(port: port, inputCount: inputs, outputCount: outputs);
+    await RunVideohubInstanceAsync(simulator, inputs, outputs);
+}
+
+static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int inputs, int outputs, string? label = null)
+{
     await simulator.StartListeningAsync();
 
-    Console.WriteLine($"Blackmagic Videohub TCP Simulator ({inputs}x{outputs}) listening on 127.0.0.1:{simulator.Port}");
+    var title = string.IsNullOrWhiteSpace(label) ? $"Blackmagic Videohub TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
+    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop connections & stop listening | [R] Resume listening | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
@@ -85,9 +129,15 @@ static async Task RunVideohubAsync(int port, int inputs, int outputs)
 static async Task RunSwp08Async(int port, int inputs, int outputs)
 {
     await using var simulator = new Swp08TcpSimulator(port: port, inputCount: inputs, outputCount: outputs);
+    await RunSwp08InstanceAsync(simulator, inputs, outputs);
+}
+
+static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs, int outputs, string? label = null)
+{
     await simulator.StartListeningAsync();
 
-    Console.WriteLine($"Pro-Bel SW-P-08 TCP Simulator ({inputs}x{outputs}) listening on 127.0.0.1:{simulator.Port}");
+    var title = string.IsNullOrWhiteSpace(label) ? $"Pro-Bel SW-P-08 TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
+    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop connections & stop listening | [R] Resume listening | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
@@ -106,10 +156,16 @@ static async Task RunTslUmdAsync(int port, TslUmdVersion version, bool useTcp)
 {
     var useDleStx = version == TslUmdVersion.V50 && useTcp;
     await using var simulator = new TslUmdSimulator(port: port, useTcp: useTcp, version: version, useDleStx: useDleStx);
+    await RunTslUmdInstanceAsync(simulator, version, useTcp);
+}
+
+static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersion version, bool useTcp, string? label = null)
+{
     await simulator.StartListeningAsync();
 
     var transportName = useTcp ? "TCP" : "UDP";
-    Console.WriteLine($"TSL UMD {version} {transportName} Simulator listening on 127.0.0.1:{simulator.Port}");
+    var title = string.IsNullOrWhiteSpace(label) ? $"TSL UMD {version} {transportName} Simulator" : $"{label} ({version} {transportName})";
+    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [T] Send test UMD | [S] Status | [Q] Quit");
 
     var testCounter = 0;

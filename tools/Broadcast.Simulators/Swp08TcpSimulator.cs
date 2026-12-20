@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Broadcast.Protocols.Swp08;
+using Broadcast.Simulators.Profiles;
 
 namespace Broadcast.Simulators;
 
@@ -10,6 +11,7 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
     private readonly IPAddress _bindAddress;
     private readonly int _inputCount;
     private readonly int _outputCount;
+    private readonly HashSet<int> _protectedDestinations;
     private readonly Swp08Codec _codec = new();
 
     private readonly object _stateLock = new();
@@ -28,23 +30,47 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
         int inputCount = 16,
         int outputCount = 16,
         IPAddress? bindAddress = null)
+        : this(
+            new Swp08ProfileOptions { InputCount = inputCount, OutputCount = outputCount },
+            port,
+            bindAddress)
     {
+    }
+
+    public Swp08TcpSimulator(
+        Swp08ProfileOptions options,
+        int port = Swp08Constants.DefaultPort,
+        IPAddress? bindAddress = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
         if (port is < 0 or > 65535)
         {
             throw new ArgumentOutOfRangeException(nameof(port), "Port must be between 0 and 65535.");
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(inputCount);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(outputCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.InputCount);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.OutputCount);
 
         _boundPort = port;
-        _inputCount = inputCount;
-        _outputCount = outputCount;
+        _inputCount = options.InputCount;
+        _outputCount = options.OutputCount;
+        _protectedDestinations = options.ProtectedDestinations is not null
+            ? new HashSet<int>(options.ProtectedDestinations)
+            : [];
         _bindAddress = bindAddress ?? IPAddress.Loopback;
 
-        for (var i = 0; i < outputCount; i++)
+        var matrices = options.Matrices is { Count: > 0 } ? options.Matrices : [0];
+        var levels = options.Levels is { Count: > 0 } ? options.Levels : [0];
+
+        foreach (var matrix in matrices)
         {
-            _routing[(0, 0, i)] = i % inputCount;
+            foreach (var level in levels)
+            {
+                for (var i = 0; i < _outputCount; i++)
+                {
+                    _routing[(matrix, level, i)] = i % _inputCount;
+                }
+            }
         }
     }
 
@@ -268,7 +294,8 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
         }
 
         if (connect.Destination < 0 || connect.Destination >= _outputCount ||
-            connect.Source < 0 || connect.Source >= _inputCount)
+            connect.Source < 0 || connect.Source >= _inputCount ||
+            _protectedDestinations.Contains(connect.Destination))
         {
             await session.SendAsync(_codec.Encode(new Swp08NakMessage()), cancellationToken).ConfigureAwait(false);
             return;
