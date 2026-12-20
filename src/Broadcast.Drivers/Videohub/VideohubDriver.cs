@@ -10,6 +10,8 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 {
     public const int DefaultMaxInFlightCommands = 4;
     public static readonly TimeSpan DefaultAckTimeout = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan DefaultReconnectDelay = TimeSpan.FromMilliseconds(500);
+    public const string ConnectionLostAlarmCode = "CONNECTION_LOST";
 
     private const string VideoLevel = "Video";
     private const string MonitoringLevel = "Monitoring";
@@ -20,6 +22,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
     private readonly IProtocolCodec<VideohubMessage> _codec;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _ackTimeout;
+    private readonly TimeSpan _reconnectDelay;
     private readonly int _maxInFlightCommands;
 
     private readonly object _stateLock = new();
@@ -32,6 +35,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 
     private Device _device;
     private ConnectionState _lastConnectionState;
+    private Alarm? _connectionLostAlarm;
     private CancellationTokenSource? _loopCts;
     private Task? _readLoopTask;
     private int _disposed;
@@ -43,7 +47,8 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         IProtocolCodec<VideohubMessage>? codec = null,
         TimeProvider? timeProvider = null,
         TimeSpan? ackTimeout = null,
-        int maxInFlightCommands = DefaultMaxInFlightCommands)
+        int maxInFlightCommands = DefaultMaxInFlightCommands,
+        TimeSpan? reconnectDelay = null)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(transport);
@@ -56,6 +61,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         _codec = codec ?? new VideohubCodec();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _ackTimeout = ackTimeout ?? DefaultAckTimeout;
+        _reconnectDelay = reconnectDelay ?? DefaultReconnectDelay;
         _maxInFlightCommands = maxInFlightCommands;
         _inFlightSemaphore = new SemaphoreSlim(_maxInFlightCommands, _maxInFlightCommands);
         _lastConnectionState = transport.State;
@@ -63,6 +69,11 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         if (_ackTimeout <= TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(ackTimeout), "ackTimeout must be greater than zero.");
+        }
+
+        if (_reconnectDelay <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(reconnectDelay), "reconnectDelay must be greater than zero.");
         }
 
         _transport.StateChanged += OnTransportStateChanged;
@@ -178,6 +189,13 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
 
         return results[0];
     }
+
+    public Task<Crosspoint> TakeAsync(
+        int destinationIndex,
+        int sourceIndex,
+        string level = VideoLevel,
+        CancellationToken cancellationToken = default) =>
+        RouteAsync(destinationIndex, sourceIndex, level, cancellationToken);
 
     public async Task<IReadOnlyList<Crosspoint>> RouteMultipleAsync(
         IReadOnlyDictionary<int, int> routes,
@@ -427,23 +445,47 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
     private async Task RunReadLoopAsync(CancellationToken cancellationToken)
     {
         var receiveBuffer = new byte[4096];
-        var pending = new MemoryStream();
+        using var pending = new MemoryStream();
 
-        try
+        while (!cancellationToken.IsCancellationRequested)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            int read;
+            try
             {
-                var read = await _transport.ReceiveAsync(receiveBuffer, cancellationToken).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    FailAllPendingAcks(new IOException("Videohub connection closed."));
-                    break;
-                }
+                read = await _transport.ReceiveAsync(receiveBuffer, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (TimeoutException)
+            {
+                // Idle TCP connection with no incoming frames during ReadTimeout is expected.
+                continue;
+            }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                FailAllPendingAcks(ex);
+                pending.SetLength(0);
+                await HandleConnectionDropAndReconnectAsync(ex.Message, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
 
-                pending.Write(receiveBuffer, 0, read);
-                var currentBytes = pending.ToArray();
-                ReadOnlyMemory<byte> slice = currentBytes;
+            if (read == 0)
+            {
+                var closeEx = new IOException("Videohub connection closed by remote host.");
+                FailAllPendingAcks(closeEx);
+                pending.SetLength(0);
+                await HandleConnectionDropAndReconnectAsync(closeEx.Message, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
 
+            pending.Write(receiveBuffer, 0, read);
+            var currentBytes = pending.ToArray();
+            ReadOnlyMemory<byte> slice = currentBytes;
+
+            try
+            {
                 while (_codec.TryDecode(ref slice, out var message))
                 {
                     if (message is not null)
@@ -451,25 +493,121 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
                         await HandleMessageAsync(message, cancellationToken).ConfigureAwait(false);
                     }
                 }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
 
-                pending.SetLength(0);
-                if (!slice.IsEmpty)
+            pending.SetLength(0);
+            if (!slice.IsEmpty)
+            {
+                pending.Write(slice.Span);
+            }
+        }
+    }
+
+    private async Task HandleConnectionDropAndReconnectAsync(string reason, CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        await RaiseConnectionLostAlarmAsync(reason, cancellationToken).ConfigureAwait(false);
+
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await _transport.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+                await Task.Delay(_reconnectDelay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                await _transport.ConnectAsync(cancellationToken).ConfigureAwait(false);
+                await ClearConnectionLostAlarmAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch
+            {
+                try
                 {
-                    pending.Write(slice.Span);
+                    await Task.Delay(_reconnectDelay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    }
+
+    private async Task RaiseConnectionLostAlarmAsync(string reason, CancellationToken cancellationToken)
+    {
+        Alarm alarm;
+        string deviceId;
+        var now = _timeProvider.GetUtcNow();
+
+        lock (_stateLock)
         {
-            // Expected on stop/dispose.
+            if (_connectionLostAlarm is not null)
+            {
+                return;
+            }
+
+            deviceId = _device.Id;
+            alarm = Alarm.Raise(
+                id: $"{deviceId}:connection_lost",
+                deviceId: deviceId,
+                code: ConnectionLostAlarmCode,
+                severity: AlarmSeverity.Critical,
+                message: $"Videohub TCP connection lost: {reason}",
+                raisedAt: now);
+            _connectionLostAlarm = alarm;
         }
-        catch (Exception ex)
+
+        try
         {
-            FailAllPendingAcks(ex);
+            await _eventBus.PublishAsync(new AlarmRaisedEvent(deviceId, alarm, now), cancellationToken)
+                .ConfigureAwait(false);
         }
-        finally
+        catch (ObjectDisposedException)
         {
-            pending.Dispose();
+            // Event bus disposed during shutdown.
+        }
+    }
+
+    private async Task ClearConnectionLostAlarmAsync(CancellationToken cancellationToken)
+    {
+        Alarm? cleared = null;
+        string deviceId;
+        var now = _timeProvider.GetUtcNow();
+
+        lock (_stateLock)
+        {
+            deviceId = _device.Id;
+            if (_connectionLostAlarm is not null)
+            {
+                cleared = _connectionLostAlarm.Clear(now);
+                _connectionLostAlarm = null;
+            }
+        }
+
+        if (cleared is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _eventBus.PublishAsync(new AlarmClearedEvent(deviceId, cleared, now), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Event bus disposed during shutdown.
         }
     }
 

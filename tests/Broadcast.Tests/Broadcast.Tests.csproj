@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\Broadcast.Drivers\Broadcast.Drivers.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Infrastructure\Broadcast.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Broadcast.Api\Broadcast.Api.csproj" />
+    <ProjectReference Include="..\..\tools\Broadcast.Simulators\Broadcast.Simulators.csproj" />
   </ItemGroup>
 
   <ItemGroup>

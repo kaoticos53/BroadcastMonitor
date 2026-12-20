@@ -14,7 +14,7 @@
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
   - `Snmp/`: `SnmpProfileModels`, `SnmpProfileParser` (`IProtocolCodec<SnmpProfile>`), `SnmpProfileMapper` (`get`/`walk`, `scale`, `offset`, `enumMap`, `alarmRule`).
 - **`src/Broadcast.Drivers`**:
-  - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl`. Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, `RouteMultipleAsync`, eventos de estado/dispositivo/bloqueo.
+  - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl` (`TakeAsync` → `RouteAsync`). Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, `RouteMultipleAsync`, tolerancia a `TimeoutException` en lectura ociosa, reconexión automática y alarma `CONNECTION_LOST` (`AlarmRaisedEvent` / `AlarmClearedEvent`).
   - `Snmp/SnmpDeviceDriver` y `Snmp/SnmpGenericDriver`: `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`. Cargan perfiles JSON sin OIDs en C#.
   - `Simulation/SimulatedRouterDriver` (8×8, AUX 6 bloqueada) y `Simulation/SimulatedTelemetryDriver` (`cpu_temp` 58–82 °C, alarma `TEMP_HIGH` ≥ 75 °C).
 - **`src/Broadcast.Infrastructure`**:
@@ -26,6 +26,7 @@
 - **`src/Broadcast.Api`**: `Program.cs` (DI, CORS `FrontendDev` `localhost:5173`, `JsonStringEnumConverter`, copia `profiles/*.json`), `Hubs/MonitoringHub` (`/hubs/monitoring`), `Services/EventBusBridgeService`, `Services/DeviceManagerService`, `Services/DevelopmentSimulationHostedService`, `Endpoints/MonitoringEndpoints`, `Endpoints/ConfigEndpoints`, `Models/ApiDtos`. Sin sockets ni `ITransport`.
 - **`profiles/`**: `generic-mib2.json` (RFC 1213), `windows-lhm.json` (ejemplo PEN documentación RFC 5612 `32473`).
 - **`web/`**: React 19 + TypeScript + Vite + `@microsoft/signalr`. Proxy `/api` y `/hubs` → `localhost:5000`.
+- **`tools/Broadcast.Simulators`**: consola `VideohubTcpSimulator` (TCP `9990` o `0` efímero reutilizable, volcado inicial `\n\n`, difusión multi-cliente, teclas `[D]`/`[R]`/`[S]`/`[Q]`). Referencia solo `Broadcast.Protocols`.
 - **`tests/Broadcast.Tests`**: xUnit + `Microsoft.AspNetCore.Mvc.Testing` (`10.0.*`) + `Microsoft.AspNetCore.SignalR.Client` (`10.0.*`). Fakes en `Fakes/`.
 - **Raíz**: `BroadcastMonitor.sln`, `AGENTS.md`, `SPEC_CORE.md`, `run.ps1` (`.\run.ps1` / `.\run.ps1 -stop`).
 
@@ -37,6 +38,7 @@
 - **ADR-04 (API desacoplada)**: `EventBusBridgeService` suscrito a `IEventBus.SubscribeAllAsync` actualiza `IMonitoringStateStore`, persiste alarmas/estados en SQLite y difunde vía SignalR.
 - **ADR-05 (Endpoints y simulación)**: `/api/devices/{id}/take` y `/api/alarms/{id}/ack` expuestos junto a `/crosspoints/route` y `/acknowledge`. Simulación dev activa en `Development` salvo `Simulation:Enabled=false`.
 - **ADR-06 (Configuración real y hot-reload)**: `AppDbContext` gestiona `DeviceConfigurations`. `DriverFactory` registra tipos dinámicamente (sin hardcodear en `Program.cs`) y valida `ProfilePath` contra path traversal. `DeviceManagerService` auto-arranca habilitados al iniciar y aplica CRUD en caliente sin reiniciar la API.
+- **ADR-07 (Reconexión Videohub y simulador TCP)**: `VideohubDriver` ignora `TimeoutException` en lectura ociosa, levanta alarma `CONNECTION_LOST` (`Critical`) al caer el socket, reintenta `ConnectAsync` con `_reconnectDelay` + backoff del transporte y la limpia (`AlarmClearedEvent`) al reconectar. Validado contra `tools/Broadcast.Simulators`.
 
 ## Pitfalls Conocidos
 
