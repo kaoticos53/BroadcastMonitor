@@ -194,6 +194,10 @@ public sealed class DriverFactory : IDriverFactory
             Metadata: settings);
 
         var transport = new HttpRestTransport(transportOptions, timeProvider: _timeProvider);
+        var enableWebSocketRaw = GetOptionalSetting(settings, "enableWebSocket");
+        var enableWebSocket = !string.Equals(enableWebSocketRaw, "false", StringComparison.OrdinalIgnoreCase) &&
+                              !string.Equals(enableWebSocketRaw, "0", StringComparison.OrdinalIgnoreCase);
+
         return new NmosRouterDriver(
             device,
             transport,
@@ -202,7 +206,9 @@ public sealed class DriverFactory : IDriverFactory
             timeProvider: _timeProvider,
             queryApiVersion: queryApiVersion,
             connectionApiVersion: connectionApiVersion,
-            pollInterval: TimeSpan.FromSeconds(pollIntervalSeconds));
+            pollInterval: TimeSpan.FromSeconds(pollIntervalSeconds),
+            webSocketClientFactory: new WebSocketClientFactory(TimeSpan.FromSeconds(timeoutSeconds)),
+            enableWebSocketSubscriptions: enableWebSocket);
     }
 
     private IDeviceDriver CreateTslUmdDriver(DeviceConfiguration config)

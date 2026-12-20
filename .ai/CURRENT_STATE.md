@@ -3,24 +3,24 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-20
-- **Rama / HEAD base**: `master` (`9cfb5d6` + Fase 3 `IRouterLockControl` y *Salvos* MCR sin commit todavía)
-- **Estado general**: **Fase 2** confirmada (`9cfb5d6`) y **Fase 3** (Lock/Unlock vía `IRouterLockControl` + *Salvos* multi-crosspoint en SQLite + UI `SalvoPanel`) completada y verificada con **0 advertencias**, **122/122 tests en verde** y `npm run build` en verde.
+- **Rama / HEAD base**: `master` (`73ddc43` + Fase 4 NMOS avanzado sin commit todavía)
+- **Estado general**: **Fase 3** confirmada (`73ddc43`) y **Fase 4** (desconexión IS-05 + suscripciones WebSocket IS-04 v1.3 con fallback automático a polling) completada y verificada con **0 advertencias** y **127/127 tests en verde**, con **0 cambios** en `Broadcast.Api` y `web/`.
 
 ## Última Verificación Conocida
 - `dotnet build BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test BroadcastMonitor.sln --no-build`: **122/122 superadas** (0 fallidas, 0 omitidas, 4 s).
-- `npm run build --prefix web`: **exit 0** (`tsc -b && vite build`, solo 2 avisos benignos `/*#__PURE__*/` de Rollup en `@microsoft/signalr`).
-- Auditoría `Broadcast.Api`: 0 referencias a `VideohubDriver`/`ITransport`/`Socket` (solo el simulador dev en `DevelopmentSimulationHostedService.cs:39`).
+- `dotnet test BroadcastMonitor.sln --no-build`: **127/127 superadas** (0 fallidas, 0 omitidas, 4 s).
+- Auditoría: 0 cambios en `Broadcast.Api` y `web/`; 0 referencias a `Broadcast.Transports` en `Broadcast.Drivers.csproj`.
 
 ## Capacidades Implementadas
 - Dominio (`Broadcast.Core`): incluye `RoutingSalvo`, `SalvoEntry`, `SalvoExecutionResult`.
-- Contratos ISP (`Broadcast.Contracts`): `IHttpRestTransport`, `ITallyDisplay`, `IRouterControl`, `IRouterLockControl`, `ISalvoRepository`, `RouterInventoryChangedEvent`.
-- Transportes (`Tcp`, `Udp`, `Serial`, `Snmp`, `HttpRest`), codecs puros (`Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosJsonCodec`) y drivers dinámicos en `DriverFactory`.
-- API + SignalR (`Broadcast.Api`): `/take`, `/outputs/{idx}/lock|unlock`, `/salvos`, `/ack`, `/tallies`, `/history`, `/topology`, `/config`.
-- Frontend (`web/`): Matriz XY con candados (`RouterLockControl`), `SalvoPanel`, `TallyDisplayPanel`, `DeviceDetailPanel` (`recharts`), `TopologyView` (`@xyflow/react`) y `DeviceConfigModal`.
-- Simuladores (`tools/Broadcast.Simulators`): `Videohub`, `Swp08`, `TslUmd` y `NmosHttpSimulator` (`8010`), `studio-a.json` (4 equipos) y Docker Compose (`--profile simulators`).
+- Contratos ISP (`Broadcast.Contracts`): `IHttpRestTransport` (incl. `PostAsync`), `IWebSocketConnection`/`IWebSocketClientFactory`, `ITallyDisplay`, `IRouterControl`, `IRouterLockControl`, `ISalvoRepository`, `RouterInventoryChangedEvent`.
+- Transportes (`Tcp`, `Udp`, `Serial`, `Snmp`, `HttpRest`, `WebSocketClientFactory`).
+- Codecs puros (`Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosJsonCodec` con disconnect, suscripciones y *grains*).
+- Drivers (`Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosRouterDriver` con WS + fallback + disconnect, simuladores).
+- API + SignalR (`Broadcast.Api`), Frontend (`web/`: Matriz XY+Lock, `SalvoPanel`, `TallyDisplayPanel`, `DeviceDetailPanel`, `TopologyView`, `DeviceConfigModal`).
+- Simuladores (`tools/Broadcast.Simulators`: Videohub, SW-P-08, TSL UMD y `NmosHttpSimulator` `8010`).
 
 ## Próximos Pasos Candidatos
-1. Hacer commit de la **Fase 3** si el usuario lo confirma.
-2. Continuar con **Fase 4** (NMOS WebSocket IS-04 + disconnect) o adelantar **Fase 6** (CI GitHub Actions + perfiles SNMP).
-3. Continuar con **Fase 5** (Auth/RBAC + `AuditLog`).
+1. Hacer commit de la **Fase 4** si el usuario lo confirma.
+2. Continuar con **Fase 5** (seguridad/RBAC ligero + `AuditLog` en SQLite).
+3. Continuar con **Fase 6** (CI GitHub Actions + perfiles SNMP estándar adicionales).

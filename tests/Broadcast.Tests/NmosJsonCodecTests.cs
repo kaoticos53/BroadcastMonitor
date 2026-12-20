@@ -233,4 +233,81 @@ public sealed class NmosJsonCodecTests
         Assert.Throws<FormatException>(() => codec.DeserializeReceivers("[{\"id\":\"\"}]"));
         Assert.Throws<FormatException>(() => codec.DeserializeReceiverConnectionState("{bad"));
     }
+
+    [Fact]
+    public void CreateDisconnectRequest_SerializesNullSenderMasterDisableImmediate()
+    {
+        var codec = new NmosJsonCodec();
+        var request = codec.CreateDisconnectRequest();
+        var json = codec.SerializeReceiverStageRequest(request);
+
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("sender_id").ValueKind);
+        Assert.False(root.GetProperty("master_enable").GetBoolean());
+        Assert.Equal("activate_immediate", root.GetProperty("activation").GetProperty("mode").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("transport_file").GetProperty("data").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("transport_file").GetProperty("type").ValueKind);
+    }
+
+    [Fact]
+    public void SubscriptionAndGrainCodec_ParsesIs04v13Payloads()
+    {
+        var codec = new NmosJsonCodec();
+
+        var subJson = codec.SerializeSubscriptionRequest(new NmosSubscriptionRequest("/senders", 100));
+        using (var doc = JsonDocument.Parse(subJson))
+        {
+            Assert.Equal("/senders", doc.RootElement.GetProperty("resource_path").GetString());
+            Assert.Equal(100, doc.RootElement.GetProperty("max_update_rate_ms").GetInt32());
+            Assert.Equal(JsonValueKind.Object, doc.RootElement.GetProperty("params").ValueKind);
+            Assert.False(doc.RootElement.GetProperty("persist").GetBoolean());
+        }
+
+        const string subResponseJson = """
+            {
+              "id": "sub-1",
+              "ws_href": "ws://10.0.0.5:8080/x-nmos/query/v1.3/subscriptions/sub-1",
+              "max_update_rate_ms": 100,
+              "resource_path": "/senders",
+              "persist": false,
+              "secure": false
+            }
+            """;
+        var subResponse = codec.DeserializeSubscriptionResponse(subResponseJson);
+        Assert.Equal("sub-1", subResponse.Id);
+        Assert.StartsWith("ws://", subResponse.WsHref);
+
+        const string grainJson = """
+            {
+              "grain_type": "event",
+              "source_id": "reg-1",
+              "flow_id": "flow-1",
+              "grain": {
+                "type": "urn:x-nmos:format:data.event",
+                "topic": "/senders/",
+                "data": [
+                  {
+                    "path": "tx-3",
+                    "post": {
+                      "id": "tx-3",
+                      "label": "LIVE CAM 3",
+                      "device_id": "dev-1"
+                    }
+                  }
+                ]
+              }
+            }
+            """;
+        var envelope = codec.DeserializeGrainEnvelope(grainJson);
+        Assert.Equal("/senders/", envelope.Grain!.Topic);
+        Assert.Single(envelope.Grain.Data!);
+        var sender = codec.DeserializeElement<NmosSender>(envelope.Grain.Data![0].Post!.Value);
+        Assert.Equal("tx-3", sender.Id);
+        Assert.Equal("LIVE CAM 3", sender.Label);
+
+        Assert.Throws<FormatException>(() => codec.DeserializeSubscriptionResponse("{\"id\":\"sub-1\"}"));
+        Assert.Throws<FormatException>(() => codec.DeserializeGrainEnvelope("{\"grain_type\":\"event\"}"));
+    }
 }

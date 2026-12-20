@@ -38,6 +38,14 @@ public interface IHttpRestTransport : ITransport
         IReadOnlyDictionary<string, string>? headers = null,
         CancellationToken cancellationToken = default);
 
+    Task<HttpRestResponse> PostAsync(
+        string requestUri,
+        string content,
+        string mediaType = "application/json",
+        IReadOnlyDictionary<string, string>? headers = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync("POST", requestUri, content, mediaType, headers, cancellationToken);
+
     Task<HttpRestResponse> SendAsync(
         string method,
         string requestUri,

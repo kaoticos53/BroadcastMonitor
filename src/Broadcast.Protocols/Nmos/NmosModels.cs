@@ -112,3 +112,37 @@ public sealed record NmosReceiverConnectionState(
     [property: JsonPropertyName("activation")] NmosActivationResponse? Activation = null,
     [property: JsonPropertyName("transport_file")] NmosTransportFile? TransportFile = null,
     [property: JsonPropertyName("transport_params")] IReadOnlyList<JsonElement>? TransportParams = null);
+
+public sealed record NmosSubscriptionRequest(
+    [property: JsonPropertyName("resource_path")] string ResourcePath,
+    [property: JsonPropertyName("max_update_rate_ms")] int MaxUpdateRateMs = 100,
+    [property: JsonPropertyName("params")] IReadOnlyDictionary<string, string>? Params = null,
+    [property: JsonPropertyName("persist")] bool Persist = false,
+    [property: JsonPropertyName("secure")] bool Secure = false);
+
+public sealed record NmosSubscriptionResponse(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("ws_href")] string WsHref,
+    [property: JsonPropertyName("max_update_rate_ms")] int MaxUpdateRateMs = 100,
+    [property: JsonPropertyName("resource_path")] string? ResourcePath = null,
+    [property: JsonPropertyName("persist")] bool Persist = false,
+    [property: JsonPropertyName("secure")] bool Secure = false);
+
+public sealed record NmosGrainChange(
+    [property: JsonPropertyName("path")] string? Path = null,
+    [property: JsonPropertyName("pre")] JsonElement? Pre = null,
+    [property: JsonPropertyName("post")] JsonElement? Post = null);
+
+public sealed record NmosGrainPayload(
+    [property: JsonPropertyName("type")] string? Type = null,
+    [property: JsonPropertyName("topic")] string? Topic = null,
+    [property: JsonPropertyName("data")] IReadOnlyList<NmosGrainChange>? Data = null);
+
+public sealed record NmosGrainEnvelope(
+    [property: JsonPropertyName("grain_type")] string? GrainType = null,
+    [property: JsonPropertyName("source_id")] string? SourceId = null,
+    [property: JsonPropertyName("flow_id")] string? FlowId = null,
+    [property: JsonPropertyName("origin_timestamp")] string? OriginTimestamp = null,
+    [property: JsonPropertyName("sync_timestamp")] string? SyncTimestamp = null,
+    [property: JsonPropertyName("creation_timestamp")] string? CreationTimestamp = null,
+    [property: JsonPropertyName("grain")] NmosGrainPayload? Grain = null);

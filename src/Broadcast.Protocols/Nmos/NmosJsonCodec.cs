@@ -107,6 +107,87 @@ public sealed class NmosJsonCodec : IProtocolCodec<NmosReceiverStageRequest>
             TransportFile: transportFile);
     }
 
+    public NmosReceiverStageRequest CreateDisconnectRequest() =>
+        new(
+            SenderId: null,
+            MasterEnable: false,
+            Activation: new NmosActivationRequest(NmosConstants.ActivationModeImmediate, RequestedTime: null),
+            TransportFile: new NmosTransportFile(Data: null, Type: null));
+
+    public string SerializeSubscriptionRequest(NmosSubscriptionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var normalized = request.Params is null
+            ? request with { Params = new Dictionary<string, string>() }
+            : request;
+        return JsonSerializer.Serialize(normalized, SerializerOptions);
+    }
+
+    public NmosSubscriptionResponse DeserializeSubscriptionResponse(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new FormatException("NMOS subscription response JSON cannot be empty.");
+        }
+
+        NmosSubscriptionResponse? response;
+        try
+        {
+            response = JsonSerializer.Deserialize<NmosSubscriptionResponse>(json, SerializerOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"Invalid NMOS subscription response JSON: {ex.Message}", ex);
+        }
+
+        if (response is null || string.IsNullOrWhiteSpace(response.Id) || string.IsNullOrWhiteSpace(response.WsHref))
+        {
+            throw new FormatException("NMOS subscription response is missing required 'id' or 'ws_href'.");
+        }
+
+        return response;
+    }
+
+    public NmosGrainEnvelope DeserializeGrainEnvelope(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new FormatException("NMOS grain envelope JSON cannot be empty.");
+        }
+
+        NmosGrainEnvelope? envelope;
+        try
+        {
+            envelope = JsonSerializer.Deserialize<NmosGrainEnvelope>(json, SerializerOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"Invalid NMOS grain envelope JSON: {ex.Message}", ex);
+        }
+
+        if (envelope?.Grain is null ||
+            string.IsNullOrWhiteSpace(envelope.Grain.Topic) ||
+            envelope.Grain.Data is null)
+        {
+            throw new FormatException("NMOS grain envelope is missing required 'grain.topic' or 'grain.data'.");
+        }
+
+        return envelope;
+    }
+
+    public T DeserializeElement<T>(JsonElement element)
+    {
+        try
+        {
+            return element.Deserialize<T>(SerializerOptions)
+                ?? throw new FormatException($"NMOS grain element deserialized to null for type '{typeof(T).Name}'.");
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"Invalid NMOS grain element JSON for type '{typeof(T).Name}': {ex.Message}", ex);
+        }
+    }
+
     public string SerializeReceiverStageRequest(NmosReceiverStageRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
