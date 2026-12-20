@@ -1,3 +1,4 @@
+using System.Net;
 using Broadcast.Core;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
@@ -14,6 +15,7 @@ var inputs = 8;
 var outputs = 8;
 var tslVersion = TslUmdVersion.V50;
 var tslTransport = "udp";
+var bindArg = Environment.GetEnvironmentVariable("SIMULATOR_BIND_ADDRESS");
 
 for (var i = 0; i < args.Length - 1; i++)
 {
@@ -23,6 +25,10 @@ for (var i = 0; i < args.Length - 1; i++)
     if (string.Equals(flag, "--profile", StringComparison.OrdinalIgnoreCase))
     {
         profilePath = value.Trim();
+    }
+    else if (string.Equals(flag, "--bind", StringComparison.OrdinalIgnoreCase))
+    {
+        bindArg = value.Trim();
     }
     else if (string.Equals(flag, "--preset", StringComparison.OrdinalIgnoreCase))
     {
@@ -60,16 +66,20 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
+var bindAddress = string.IsNullOrWhiteSpace(bindArg)
+    ? IPAddress.Loopback
+    : IPAddress.Parse(bindArg.Trim());
+
 if (!string.IsNullOrWhiteSpace(scenarioPath))
 {
     var scenario = SimulatorScenarioLoader.LoadFromFile(scenarioPath);
-    await using var manager = SimulatorHostManager.FromScenario(scenario);
+    await using var manager = SimulatorHostManager.FromScenario(scenario, bindAddress);
     await manager.StartAllAsync();
 
     Console.WriteLine($"Scenario '{scenario.Name}' ({manager.Instances.Count} devices) started:");
     foreach (var inst in manager.Instances)
     {
-        Console.WriteLine($"  [{inst.Id}] {inst.Protocol} listening on 127.0.0.1:{inst.Port}");
+        Console.WriteLine($"  [{inst.Id}] {inst.Protocol} listening on {bindAddress}:{inst.Port}");
     }
     Console.WriteLine("Controls: [D] Drop all | [R] Resume all | [F] Toggle SDI loss | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
@@ -114,22 +124,22 @@ if (!string.IsNullOrWhiteSpace(profilePath) || !string.IsNullOrWhiteSpace(preset
         case SimulatorProtocol.Videohub:
         {
             var opts = profile.Videohub ?? new VideohubProfileOptions();
-            await using var sim = new VideohubTcpSimulator(opts, effectivePort > 0 ? effectivePort : VideohubConstants.DefaultPort, faults: profile.Faults);
-            await RunVideohubInstanceAsync(sim, opts.VideoInputs, opts.VideoOutputs, profile.Name);
+            await using var sim = new VideohubTcpSimulator(opts, effectivePort > 0 ? effectivePort : VideohubConstants.DefaultPort, bindAddress, profile.Faults);
+            await RunVideohubInstanceAsync(sim, opts.VideoInputs, opts.VideoOutputs, bindAddress, profile.Name);
             break;
         }
         case SimulatorProtocol.Swp08:
         {
             var opts = profile.Swp08 ?? new Swp08ProfileOptions();
-            await using var sim = new Swp08TcpSimulator(opts, effectivePort > 0 ? effectivePort : Swp08Constants.DefaultPort, faults: profile.Faults);
-            await RunSwp08InstanceAsync(sim, opts.InputCount, opts.OutputCount, profile.Name);
+            await using var sim = new Swp08TcpSimulator(opts, effectivePort > 0 ? effectivePort : Swp08Constants.DefaultPort, bindAddress, profile.Faults);
+            await RunSwp08InstanceAsync(sim, opts.InputCount, opts.OutputCount, bindAddress, profile.Name);
             break;
         }
         case SimulatorProtocol.TslUmd:
         {
             var opts = profile.TslUmd ?? new TslUmdProfileOptions();
-            await using var sim = new TslUmdSimulator(opts, effectivePort > 0 ? effectivePort : TslUmdConstants.DefaultPort, faults: profile.Faults);
-            await RunTslUmdInstanceAsync(sim, opts.ParsedVersion, opts.UseTcp, profile.Name);
+            await using var sim = new TslUmdSimulator(opts, effectivePort > 0 ? effectivePort : TslUmdConstants.DefaultPort, bindAddress, profile.Faults);
+            await RunTslUmdInstanceAsync(sim, opts.ParsedVersion, opts.UseTcp, bindAddress, profile.Name);
             break;
         }
     }
@@ -139,15 +149,15 @@ if (!string.IsNullOrWhiteSpace(profilePath) || !string.IsNullOrWhiteSpace(preset
 switch (protocol)
 {
     case "videohub":
-        await RunVideohubAsync(portArg ?? VideohubConstants.DefaultPort, inputs, outputs);
+        await RunVideohubAsync(portArg ?? VideohubConstants.DefaultPort, inputs, outputs, bindAddress);
         break;
 
     case "swp08":
-        await RunSwp08Async(portArg ?? Swp08Constants.DefaultPort, inputs, outputs);
+        await RunSwp08Async(portArg ?? Swp08Constants.DefaultPort, inputs, outputs, bindAddress);
         break;
 
     case "tslumd":
-        await RunTslUmdAsync(portArg ?? TslUmdConstants.DefaultPort, tslVersion, useTcp: tslTransport == "tcp");
+        await RunTslUmdAsync(portArg ?? TslUmdConstants.DefaultPort, tslVersion, useTcp: tslTransport == "tcp", bindAddress);
         break;
 
     default:
@@ -156,18 +166,18 @@ switch (protocol)
         break;
 }
 
-static async Task RunVideohubAsync(int port, int inputs, int outputs)
+static async Task RunVideohubAsync(int port, int inputs, int outputs, IPAddress bindAddress)
 {
-    await using var simulator = new VideohubTcpSimulator(port: port, inputCount: inputs, outputCount: outputs);
-    await RunVideohubInstanceAsync(simulator, inputs, outputs);
+    await using var simulator = new VideohubTcpSimulator(port: port, inputCount: inputs, outputCount: outputs, bindAddress: bindAddress);
+    await RunVideohubInstanceAsync(simulator, inputs, outputs, bindAddress);
 }
 
-static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int inputs, int outputs, string? label = null)
+static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int inputs, int outputs, IPAddress bindAddress, string? label = null)
 {
     await simulator.StartListeningAsync();
 
     var title = string.IsNullOrWhiteSpace(label) ? $"Blackmagic Videohub TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
-    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
+    Console.WriteLine($"{title} listening on {bindAddress}:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [F] Toggle SDI loss | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
@@ -193,18 +203,18 @@ static async Task RunVideohubInstanceAsync(VideohubTcpSimulator simulator, int i
         });
 }
 
-static async Task RunSwp08Async(int port, int inputs, int outputs)
+static async Task RunSwp08Async(int port, int inputs, int outputs, IPAddress bindAddress)
 {
-    await using var simulator = new Swp08TcpSimulator(port: port, inputCount: inputs, outputCount: outputs);
-    await RunSwp08InstanceAsync(simulator, inputs, outputs);
+    await using var simulator = new Swp08TcpSimulator(port: port, inputCount: inputs, outputCount: outputs, bindAddress: bindAddress);
+    await RunSwp08InstanceAsync(simulator, inputs, outputs, bindAddress);
 }
 
-static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs, int outputs, string? label = null)
+static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs, int outputs, IPAddress bindAddress, string? label = null)
 {
     await simulator.StartListeningAsync();
 
     var title = string.IsNullOrWhiteSpace(label) ? $"Pro-Bel SW-P-08 TCP Simulator ({inputs}x{outputs})" : $"{label} ({inputs}x{outputs})";
-    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
+    Console.WriteLine($"{title} listening on {bindAddress}:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     await RunInteractiveLoopAsync(
@@ -229,20 +239,20 @@ static async Task RunSwp08InstanceAsync(Swp08TcpSimulator simulator, int inputs,
         });
 }
 
-static async Task RunTslUmdAsync(int port, TslUmdVersion version, bool useTcp)
+static async Task RunTslUmdAsync(int port, TslUmdVersion version, bool useTcp, IPAddress bindAddress)
 {
     var useDleStx = version == TslUmdVersion.V50 && useTcp;
-    await using var simulator = new TslUmdSimulator(port: port, useTcp: useTcp, version: version, useDleStx: useDleStx);
-    await RunTslUmdInstanceAsync(simulator, version, useTcp);
+    await using var simulator = new TslUmdSimulator(port: port, useTcp: useTcp, version: version, useDleStx: useDleStx, bindAddress: bindAddress);
+    await RunTslUmdInstanceAsync(simulator, version, useTcp, bindAddress);
 }
 
-static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersion version, bool useTcp, string? label = null)
+static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersion version, bool useTcp, IPAddress bindAddress, string? label = null)
 {
     await simulator.StartListeningAsync();
 
     var transportName = useTcp ? "TCP" : "UDP";
     var title = string.IsNullOrWhiteSpace(label) ? $"TSL UMD {version} {transportName} Simulator" : $"{label} ({version} {transportName})";
-    Console.WriteLine($"{title} listening on 127.0.0.1:{simulator.Port}");
+    Console.WriteLine($"{title} listening on {bindAddress}:{simulator.Port}");
     Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [T] Send test UMD | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 
     var testCounter = 0;

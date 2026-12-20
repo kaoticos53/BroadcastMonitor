@@ -1,3 +1,4 @@
+using System.Net;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -16,14 +17,14 @@ public sealed class SimulatorHostManager : IAsyncDisposable
 
     public IReadOnlyList<IManagedSimulator> Instances => _instances;
 
-    public static SimulatorHostManager FromScenario(SimulatorScenario scenario)
+    public static SimulatorHostManager FromScenario(SimulatorScenario scenario, IPAddress? bindAddress = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
 
         var instances = new List<ManagedInstance>(scenario.Devices.Count);
         foreach (var device in scenario.Devices)
         {
-            instances.Add(CreateManagedInstance(device));
+            instances.Add(CreateManagedInstance(device, bindAddress));
         }
 
         return new SimulatorHostManager(instances);
@@ -81,7 +82,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         }
     }
 
-    private static ManagedInstance CreateManagedInstance(ResolvedScenarioDevice device)
+    private static ManagedInstance CreateManagedInstance(ResolvedScenarioDevice device, IPAddress? bindAddress)
     {
         var profile = device.Profile;
         switch (profile.Protocol)
@@ -90,7 +91,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
             {
                 var opts = profile.Videohub ?? new VideohubProfileOptions();
                 var port = device.Port >= 0 ? device.Port : VideohubConstants.DefaultPort;
-                var sim = new VideohubTcpSimulator(opts, port, faults: profile.Faults);
+                var sim = new VideohubTcpSimulator(opts, port, bindAddress, profile.Faults);
                 return new ManagedInstance(
                     id: device.Id,
                     protocol: SimulatorProtocol.Videohub,
@@ -110,7 +111,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
             {
                 var opts = profile.Swp08 ?? new Swp08ProfileOptions();
                 var port = device.Port >= 0 ? device.Port : Swp08Constants.DefaultPort;
-                var sim = new Swp08TcpSimulator(opts, port, faults: profile.Faults);
+                var sim = new Swp08TcpSimulator(opts, port, bindAddress, profile.Faults);
                 return new ManagedInstance(
                     id: device.Id,
                     protocol: SimulatorProtocol.Swp08,
@@ -130,7 +131,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
             {
                 var opts = profile.TslUmd ?? new TslUmdProfileOptions();
                 var port = device.Port >= 0 ? device.Port : TslUmdConstants.DefaultPort;
-                var sim = new TslUmdSimulator(opts, port, faults: profile.Faults);
+                var sim = new TslUmdSimulator(opts, port, bindAddress, profile.Faults);
                 return new ManagedInstance(
                     id: device.Id,
                     protocol: SimulatorProtocol.TslUmd,

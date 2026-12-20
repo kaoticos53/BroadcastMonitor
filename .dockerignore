@@ -4,7 +4,6 @@
 _ref
 data
 logs
-tools
 tests
 **/bin
 **/obj

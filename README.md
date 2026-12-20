@@ -9,9 +9,11 @@ Construida con **Clean Architecture estricta** en 7 proyectos (.NET 10 / C#, Min
 ## Características Principales
 
 - **Matrices de vídeo (genéricas vía `IRouterControl`)**:
-  - **Blackmagic Videohub** (TCP `9990`, ventana FIFO, bloqueos, reconexión automática y alarma `CONNECTION_LOST`).
+  - **Blackmagic Videohub** (TCP `9990`, autodetección de tamaño/etiquetas/bloqueos, ventana FIFO, reconexión automática y alarma `CONNECTION_LOST`).
   - **Pro-Bel SW-P-08** (TCP `8910`, protocolo binario con `DLE STX`/`ETX`, *byte stuffing* y checksum C2 mod 256).
   - **Matriz XY interactiva** con etiquetas reales, filtros rápidos, resaltado de crosspoint activo y *Take* con un clic.
+- **Tally / UMD (`ITallyDisplay`)**:
+  - **TSL UMD v3.1 y v5.0** sobre UDP o TCP (`DLE/STX` `0xFE 0x02`), puerto `40001`, difundiendo `TallyChanged` en tiempo real por SignalR.
 - **Monitorización SNMP declarativa**: perfiles JSON en `profiles/` (`generic-mib2.json`, `windows-lhm.json`), sin OIDs literales en C#.
 - **Histórico y retención automática**: `TelemetrySamples` y `AlarmHistory` en SQLite escritos en lote sin bloquear `IEventBus`, limpieza configurable (`Retention:Days`, default `30`) y gráficas `recharts` (`15m`/`1h`/`24h`).
 - **Sinóptico / Flujo de señal**: diagrama interactivo con `@xyflow/react`, nodos coloreados en tiempo real vía SignalR y disposición persistida en SQLite (`GET/PUT /api/topology`).
@@ -53,44 +55,70 @@ npm run dev --prefix web
 > En `Development` se activan equipos simulados (`sim-router-1` y `sim-server-1`). Para desactivarlos:
 > `dotnet run --project src/Broadcast.Api --launch-profile http -- --Simulation:Enabled=false`
 
-### Simuladores de Equipos (`tools/Broadcast.Simulators`)
+---
+
+## Simuladores de Equipos (`tools/Broadcast.Simulators`)
+
+Permite emular modelos concretos de hardware con perfiles JSON (`simulators/`), presets rápidos, escenarios multi-equipo e inyección de fallos/latencia:
+
 ```powershell
-# Blackmagic Videohub TCP (por defecto 9990, tamaño configurable, p. ej. 40x40)
-dotnet run --project tools/Broadcast.Simulators -- --protocol videohub --port 9990 --inputs 40 --outputs 40
+# Escenario multi-equipo completo (Videohub 40x40 + Sirius 32x32 + TSL v5 TCP)
+dotnet run --project tools/Broadcast.Simulators -- --scenario simulators/studio-a.json
 
-# Pro-Bel SW-P-08 TCP (por defecto 8910)
+# Perfil JSON por modelo (incluyendo modo chaos/QA)
+dotnet run --project tools/Broadcast.Simulators -- --profile simulators/bmd-videohub-40x40.json
+dotnet run --project tools/Broadcast.Simulators -- --profile simulators/bmd-videohub-chaos.json
+
+# Presets rápidos integrados (videohub-40x40 | swp08-32x32 | tsl-v5-multiviewer)
+dotnet run --project tools/Broadcast.Simulators -- --preset videohub-40x40
+
+# Modo manual por protocolo y dirección de escucha (--bind / SIMULATOR_BIND_ADDRESS)
+dotnet run --project tools/Broadcast.Simulators -- --protocol videohub --port 9990 --inputs 40 --outputs 40 --bind 127.0.0.1
 dotnet run --project tools/Broadcast.Simulators -- --protocol swp08 --port 8910 --inputs 16 --outputs 16
-
-# TSL UMD v3.1/v5.0 UDP o TCP (por defecto 40001)
 dotnet run --project tools/Broadcast.Simulators -- --protocol tslumd --version 5.0 --transport tcp --port 40001
 ```
-Teclas en consola: `[D]` simular caída, `[R]` volver a escuchar, `[T]` emitir UMD de prueba (en TSL UMD), `[S]` estado, `[Q]` salir.
+
+**Controles interactivos en consola:**
+- **`[D]`**: simular caída de conexión y detener listeners.
+- **`[R]`**: reanudar escucha.
+- **`[F]`**: alternar pérdida de señal SDI en Input 1 (Videohub).
+- **`[L]`**: alternar latencia artificial alta (`+400 ms`).
+- **`[T]`**: emitir UMD de prueba (TSL UMD).
+- **`[S]`**: mostrar estado actual.
+- **`[Q]`**: salir.
 
 ---
 
 ## Despliegue con Docker Compose
 
-### Levantar el stack
+### Solo aplicación (`http://localhost:8080`)
 ```bash
 docker compose up -d --build
 ```
-La aplicación completa (API + SignalR + SPA React compilada en `wwwroot`) quedará disponible en **`http://localhost:8080`**.
+
+### Laboratorio completo con simuladores (`broadcast-monitor` + `broadcast-simulators`)
+```bash
+docker compose --profile simulators up -d --build
+```
+> Al añadir equipos desde la UI dentro de Docker, usa `broadcast-simulators` como **Host** con los puertos `9990` (Videohub 40×40), `8910` (SW-P-08 32×32) y `40001` (TSL UMD v5.0 TCP). Los perfiles y escenarios de `./simulators` están montados en solo lectura (`/app/simulators:ro`) para editarlos sin reconstruir la imagen.
 
 ### Comandos útiles
 ```bash
 # Ver logs
 docker compose logs -f
 
-# Detener y eliminar contenedor (los datos en ./data se conservan)
-docker compose down
+# Detener y eliminar contenedores (los datos en ./data se conservan)
+docker compose --profile simulators down
 ```
 
 ### Volúmenes y variables de entorno
 - **`./data:/app/data`**: persistencia de la base de datos SQLite (`broadcast.db`).
-- **`./profiles:/app/profiles:ro`**: perfiles SNMP JSON montados en solo lectura; permite añadir o editar perfiles sin reconstruir la imagen.
+- **`./profiles:/app/profiles:ro`**: perfiles SNMP JSON en solo lectura.
+- **`./simulators:/app/simulators:ro`**: perfiles y escenarios JSON de simuladores (solo perfil `simulators`).
 - **`ConnectionStrings__BroadcastDb`**: por defecto `Data Source=/app/data/broadcast.db`.
 - **`Retention__Days`**: días de retención del histórico (por defecto `30`).
 - **`Broadcast__ProfilesDirectory`**: por defecto `/app/profiles`.
+- **`SIMULATOR_BIND_ADDRESS`**: por defecto `127.0.0.1` en local y `0.0.0.0` en el contenedor de simuladores.
 
 ---
 

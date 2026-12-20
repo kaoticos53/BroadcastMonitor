@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Broadcast.Contracts;
 using Broadcast.Core;
 using Broadcast.Drivers.Swp08;
@@ -128,5 +130,36 @@ public sealed class SimulatorScenariosTests
         Assert.All(manager.Instances, inst => Assert.True(inst.IsListening));
 
         await Task.WhenAll(vhDriver.StopAsync(), swpDriver.StopAsync(), tslDriver.StopAsync());
+    }
+
+    [Fact]
+    public async Task SimulatorHostManager_SupportsAnyBindAddress_ForContainerNetworking()
+    {
+        var scenario = SimulatorScenarioLoader.ParseJson(
+            """
+            {
+              "id": "docker-lab",
+              "name": "Docker Bind Lab",
+              "devices": [
+                { "id": "vh-any", "preset": "videohub-40x40", "port": 0 },
+                { "id": "swp-any", "preset": "swp08-32x32", "port": 0 },
+                { "id": "tsl-any", "preset": "tsl-v5-multiviewer", "port": 0 }
+              ]
+            }
+            """,
+            SimulatorsDir);
+
+        await using var manager = SimulatorHostManager.FromScenario(scenario, IPAddress.Any);
+        await manager.StartAllAsync();
+
+        foreach (var inst in manager.Instances)
+        {
+            Assert.True(inst.IsListening);
+            Assert.True(inst.Port > 0);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, inst.Port);
+            Assert.True(client.Connected);
+        }
     }
 }

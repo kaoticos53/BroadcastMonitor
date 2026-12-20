@@ -13,3 +13,19 @@ services:
     volumes:
       - ./data:/app/data
       - ./profiles:/app/profiles:ro
+
+  broadcast-simulators:
+    profiles: ["simulators"]
+    build:
+      context: .
+      dockerfile: tools/Broadcast.Simulators/Dockerfile
+    restart: unless-stopped
+    environment:
+      SIMULATOR_BIND_ADDRESS: "0.0.0.0"
+    ports:
+      - "9990:9990"
+      - "8910:8910"
+      - "40001:40001/tcp"
+      - "40001:40001/udp"
+    volumes:
+      - ./simulators:/app/simulators:ro
