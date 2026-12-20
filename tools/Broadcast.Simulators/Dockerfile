@@ -25,7 +25,7 @@ COPY --from=build /app/publish ./
 
 ENV SIMULATOR_BIND_ADDRESS=0.0.0.0
 
-EXPOSE 9990 8910 40001/tcp 40001/udp
+EXPOSE 9990 8910 8010 40001/tcp 40001/udp
 
 ENTRYPOINT ["dotnet", "Broadcast.Simulators.dll"]
 CMD ["--scenario", "/app/simulators/studio-a.json"]

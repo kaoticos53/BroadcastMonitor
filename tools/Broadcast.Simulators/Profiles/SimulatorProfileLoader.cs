@@ -144,6 +144,16 @@ public static class SimulatorProfileLoader
                 break;
             }
 
+            case SimulatorProtocol.Nmos:
+            {
+                var opts = profile.Nmos ?? new NmosProfileOptions();
+                if (opts.SenderCount <= 0 || opts.ReceiverCount <= 0)
+                {
+                    throw new FormatException("NMOS profile 'senderCount' and 'receiverCount' must be greater than zero.");
+                }
+                break;
+            }
+
             default:
                 throw new FormatException($"Unsupported simulator protocol '{profile.Protocol}'.");
         }

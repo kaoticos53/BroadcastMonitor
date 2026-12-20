@@ -1,6 +1,6 @@
 {
   "id": "studio-a",
-  "name": "Studio A MCR Lab (Videohub 40x40 + Sirius 32x32 + TSL v5)",
+  "name": "Studio A MCR Lab (Videohub 40x40 + Sirius 32x32 + TSL v5 + NMOS ST 2110)",
   "devices": [
     {
       "id": "vh-40x40",
@@ -16,6 +16,11 @@
       "id": "tsl-mv-v5",
       "profilePath": "tsl-multiviewer-v5.json",
       "port": 40001
+    },
+    {
+      "id": "nmos-ip",
+      "profilePath": "nmos-studio-ip.json",
+      "port": 8010
     }
   ]
 }

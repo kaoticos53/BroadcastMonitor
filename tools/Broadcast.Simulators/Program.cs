@@ -142,6 +142,13 @@ if (!string.IsNullOrWhiteSpace(profilePath) || !string.IsNullOrWhiteSpace(preset
             await RunTslUmdInstanceAsync(sim, opts.ParsedVersion, opts.UseTcp, bindAddress, profile.Name);
             break;
         }
+        case SimulatorProtocol.Nmos:
+        {
+            var opts = profile.Nmos ?? new NmosProfileOptions();
+            await using var sim = new NmosHttpSimulator(opts, effectivePort > 0 ? effectivePort : NmosHttpSimulator.DefaultPort, bindAddress, profile.Faults);
+            await RunNmosInstanceAsync(sim, opts.SenderCount, opts.ReceiverCount, bindAddress, profile.Name);
+            break;
+        }
     }
     return;
 }
@@ -160,8 +167,12 @@ switch (protocol)
         await RunTslUmdAsync(portArg ?? TslUmdConstants.DefaultPort, tslVersion, useTcp: tslTransport == "tcp", bindAddress);
         break;
 
+    case "nmos":
+        await RunNmosAsync(portArg ?? NmosHttpSimulator.DefaultPort, inputs, outputs, bindAddress);
+        break;
+
     default:
-        Console.Error.WriteLine($"Unknown protocol '{protocol}'. Supported: videohub, swp08, tslumd.");
+        Console.Error.WriteLine($"Unknown protocol '{protocol}'. Supported: videohub, swp08, tslumd, nmos.");
         Environment.ExitCode = 1;
         break;
 }
@@ -244,6 +255,48 @@ static async Task RunTslUmdAsync(int port, TslUmdVersion version, bool useTcp, I
     var useDleStx = version == TslUmdVersion.V50 && useTcp;
     await using var simulator = new TslUmdSimulator(port: port, useTcp: useTcp, version: version, useDleStx: useDleStx, bindAddress: bindAddress);
     await RunTslUmdInstanceAsync(simulator, version, useTcp, bindAddress);
+}
+
+static async Task RunNmosAsync(int port, int senders, int receivers, IPAddress bindAddress)
+{
+    await using var simulator = new NmosHttpSimulator(port: port, senderCount: senders, receiverCount: receivers, bindAddress: bindAddress);
+    await RunNmosInstanceAsync(simulator, senders, receivers, bindAddress);
+}
+
+static async Task RunNmosInstanceAsync(NmosHttpSimulator simulator, int senders, int receivers, IPAddress bindAddress, string? label = null)
+{
+    await simulator.StartListeningAsync();
+
+    var title = string.IsNullOrWhiteSpace(label) ? $"AMWA NMOS HTTP Simulator ({senders}x{receivers})" : $"{label} ({senders}x{receivers})";
+    Console.WriteLine($"{title} listening on http://{bindAddress}:{simulator.Port}/x-nmos/query/{simulator.QueryApiVersion}/");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [A] Add dynamic sender | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
+
+    var dynamicCounter = senders + 1;
+    await RunInteractiveLoopAsync(
+        onDrop: ct => simulator.StopListeningAndDropClientsAsync(ct),
+        onResume: ct => simulator.StartListeningAsync(ct),
+        onStatus: () =>
+        {
+            var routes = string.Join(", ", simulator.GetRoutingSnapshot()
+                .OrderBy(r => r.Key)
+                .Select(r => $"RX{r.Key + 1}<-TX{r.Value + 1}"));
+            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} ExtraDelay={simulator.Faults.ExtraLatencyMs}ms Routes=[{routes}]");
+        },
+        onExtraKey: key =>
+        {
+            if (key == ConsoleKey.A)
+            {
+                var added = simulator.AddDynamicSender($"DYN CAM {dynamicCounter++}");
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Added dynamic sender '{added.Label}' ({added.Id}).");
+            }
+            else if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
+
+            return Task.CompletedTask;
+        });
 }
 
 static async Task RunTslUmdInstanceAsync(TslUmdSimulator simulator, TslUmdVersion version, bool useTcp, IPAddress bindAddress, string? label = null)

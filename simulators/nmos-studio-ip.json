@@ -1,0 +1,46 @@
+{
+  "id": "nmos-studio-ip",
+  "name": "Studio A NMOS ST 2110 IP Lab (8x8)",
+  "protocol": "Nmos",
+  "port": 8010,
+  "nmos": {
+    "nodeLabel": "Studio A ST 2110 Node",
+    "deviceLabel": "Studio A IP Gateway",
+    "queryApiVersion": "v1.3",
+    "connectionApiVersion": "v1.1",
+    "senderCount": 8,
+    "receiverCount": 8,
+    "senderLabels": {
+      "0": "CAM 1 UHD",
+      "1": "CAM 2 UHD",
+      "2": "CAM 3 UHD",
+      "3": "GFX 1",
+      "4": "PLAYOUT A",
+      "5": "PLAYOUT B",
+      "6": "PGM AUDIO 1",
+      "7": "PGM AUDIO 2"
+    },
+    "receiverLabels": {
+      "0": "MV PIP 1",
+      "1": "MV PIP 2",
+      "2": "PGM MONITOR",
+      "3": "PVW MONITOR",
+      "4": "RECORDER 1",
+      "5": "RECORDER 2",
+      "6": "MIXER IN 1",
+      "7": "MIXER IN 2"
+    },
+    "receiverFormats": {
+      "6": "urn:x-nmos:format:audio",
+      "7": "urn:x-nmos:format:audio"
+    },
+    "initialRoutes": {
+      "0": 0,
+      "1": 1,
+      "2": 4,
+      "3": 2,
+      "6": 6,
+      "7": 7
+    }
+  }
+}

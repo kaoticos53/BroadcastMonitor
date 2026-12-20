@@ -53,6 +53,57 @@ public static class SimulatorPresetCatalog
                         new TslUmdDisplayEntry(0, 1, "CAM 1", TallyState.Red, TallyState.Off, TallyState.Red),
                         new TslUmdDisplayEntry(0, 2, "CAM 2", TallyState.Green, TallyState.Off, TallyState.Off)
                     ]
+                }),
+
+            ["nmos-st2110"] = new SimulatorProfile(
+                Id: "nmos-st2110",
+                Name: "AMWA NMOS ST 2110 IP Lab (8x8)",
+                Protocol: SimulatorProtocol.Nmos,
+                Port: 8010,
+                Nmos: new NmosProfileOptions
+                {
+                    NodeLabel = "Studio A ST 2110 Node",
+                    DeviceLabel = "Studio A IP Gateway",
+                    QueryApiVersion = "v1.3",
+                    ConnectionApiVersion = "v1.1",
+                    SenderCount = 8,
+                    ReceiverCount = 8,
+                    SenderLabels = new Dictionary<int, string>
+                    {
+                        [0] = "CAM 1 UHD",
+                        [1] = "CAM 2 UHD",
+                        [2] = "CAM 3 UHD",
+                        [3] = "GFX 1",
+                        [4] = "PLAYOUT A",
+                        [5] = "PLAYOUT B",
+                        [6] = "PGM AUDIO 1",
+                        [7] = "PGM AUDIO 2"
+                    },
+                    ReceiverLabels = new Dictionary<int, string>
+                    {
+                        [0] = "MV PIP 1",
+                        [1] = "MV PIP 2",
+                        [2] = "PGM MONITOR",
+                        [3] = "PVW MONITOR",
+                        [4] = "RECORDER 1",
+                        [5] = "RECORDER 2",
+                        [6] = "MIXER IN 1",
+                        [7] = "MIXER IN 2"
+                    },
+                    ReceiverFormats = new Dictionary<int, string>
+                    {
+                        [6] = "urn:x-nmos:format:audio",
+                        [7] = "urn:x-nmos:format:audio"
+                    },
+                    InitialRoutes = new Dictionary<int, int>
+                    {
+                        [0] = 0,
+                        [1] = 1,
+                        [2] = 4,
+                        [3] = 2,
+                        [6] = 6,
+                        [7] = 7
+                    }
                 })
         };
 

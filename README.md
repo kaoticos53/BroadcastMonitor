@@ -62,20 +62,22 @@ npm run dev --prefix web
 Permite emular modelos concretos de hardware con perfiles JSON (`simulators/`), presets rápidos, escenarios multi-equipo e inyección de fallos/latencia:
 
 ```powershell
-# Escenario multi-equipo completo (Videohub 40x40 + Sirius 32x32 + TSL v5 TCP)
+# Escenario multi-equipo completo (Videohub 40x40 + Sirius 32x32 + TSL v5 TCP + NMOS ST 2110)
 dotnet run --project tools/Broadcast.Simulators -- --scenario simulators/studio-a.json
 
-# Perfil JSON por modelo (incluyendo modo chaos/QA)
+# Perfil JSON por modelo (incluyendo NMOS y modo chaos/QA)
 dotnet run --project tools/Broadcast.Simulators -- --profile simulators/bmd-videohub-40x40.json
+dotnet run --project tools/Broadcast.Simulators -- --profile simulators/nmos-studio-ip.json
 dotnet run --project tools/Broadcast.Simulators -- --profile simulators/bmd-videohub-chaos.json
 
-# Presets rápidos integrados (videohub-40x40 | swp08-32x32 | tsl-v5-multiviewer)
+# Presets rápidos integrados (videohub-40x40 | swp08-32x32 | tsl-v5-multiviewer | nmos-st2110)
 dotnet run --project tools/Broadcast.Simulators -- --preset videohub-40x40
 
 # Modo manual por protocolo y dirección de escucha (--bind / SIMULATOR_BIND_ADDRESS)
 dotnet run --project tools/Broadcast.Simulators -- --protocol videohub --port 9990 --inputs 40 --outputs 40 --bind 127.0.0.1
 dotnet run --project tools/Broadcast.Simulators -- --protocol swp08 --port 8910 --inputs 16 --outputs 16
 dotnet run --project tools/Broadcast.Simulators -- --protocol tslumd --version 5.0 --transport tcp --port 40001
+dotnet run --project tools/Broadcast.Simulators -- --protocol nmos --port 8010 --inputs 8 --outputs 8
 ```
 
 **Controles interactivos en consola:**
@@ -84,6 +86,7 @@ dotnet run --project tools/Broadcast.Simulators -- --protocol tslumd --version 5
 - **`[F]`**: alternar pérdida de señal SDI en Input 1 (Videohub).
 - **`[L]`**: alternar latencia artificial alta (`+400 ms`).
 - **`[T]`**: emitir UMD de prueba (TSL UMD).
+- **`[A]`**: añadir un *sender* dinámico (NMOS).
 - **`[S]`**: mostrar estado actual.
 - **`[Q]`**: salir.
 
@@ -100,7 +103,7 @@ docker compose up -d --build
 ```bash
 docker compose --profile simulators up -d --build
 ```
-> Al añadir equipos desde la UI dentro de Docker, usa `broadcast-simulators` como **Host** con los puertos `9990` (Videohub 40×40), `8910` (SW-P-08 32×32) y `40001` (TSL UMD v5.0 TCP). Los perfiles y escenarios de `./simulators` están montados en solo lectura (`/app/simulators:ro`) para editarlos sin reconstruir la imagen.
+> Al añadir equipos desde la UI dentro de Docker, usa `broadcast-simulators` como **Host** con los puertos `9990` (Videohub 40×40), `8910` (SW-P-08 32×32), `8010` (NMOS ST 2110 IS-04/IS-05) y `40001` (TSL UMD v5.0 TCP). Los perfiles y escenarios de `./simulators` están montados en solo lectura (`/app/simulators:ro`) para editarlos sin reconstruir la imagen.
 
 ### Comandos útiles
 ```bash

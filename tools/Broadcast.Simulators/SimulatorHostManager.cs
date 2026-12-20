@@ -147,6 +147,26 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     disposeAsync: () => sim.DisposeAsync());
             }
 
+            case SimulatorProtocol.Nmos:
+            {
+                var opts = profile.Nmos ?? new NmosProfileOptions();
+                var port = device.Port >= 0 ? device.Port : NmosHttpSimulator.DefaultPort;
+                var sim = new NmosHttpSimulator(opts, port, bindAddress, profile.Faults);
+                return new ManagedInstance(
+                    id: device.Id,
+                    protocol: SimulatorProtocol.Nmos,
+                    getPort: () => sim.Port,
+                    getIsListening: () => sim.IsListening,
+                    getClients: () => sim.ConnectedClientCount,
+                    getStatusSummary: () =>
+                        $"Routes={sim.GetRoutingSnapshot().Count}, Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    startAsync: ct => sim.StartListeningAsync(ct),
+                    dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
+                    toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    toggleSignalLossAsync: null,
+                    disposeAsync: () => sim.DisposeAsync());
+            }
+
             default:
                 throw new NotSupportedException($"Unsupported protocol '{profile.Protocol}'.");
         }

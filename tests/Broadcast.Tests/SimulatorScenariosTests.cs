@@ -23,6 +23,7 @@ public sealed class SimulatorScenariosTests
         Assert.Contains("videohub-40x40", SimulatorPresetCatalog.PresetNames);
         Assert.Contains("swp08-32x32", SimulatorPresetCatalog.PresetNames);
         Assert.Contains("tsl-v5-multiviewer", SimulatorPresetCatalog.PresetNames);
+        Assert.Contains("nmos-st2110", SimulatorPresetCatalog.PresetNames);
 
         var vh = SimulatorPresetCatalog.Get("videohub-40x40");
         Assert.Equal(SimulatorProtocol.Videohub, vh.Protocol);
@@ -37,6 +38,11 @@ public sealed class SimulatorScenariosTests
         Assert.Equal(SimulatorProtocol.TslUmd, tsl.Protocol);
         Assert.True(tsl.TslUmd!.DleStx);
 
+        var nmos = SimulatorPresetCatalog.Get("nmos-st2110");
+        Assert.Equal(SimulatorProtocol.Nmos, nmos.Protocol);
+        Assert.Equal(8, nmos.Nmos!.SenderCount);
+        Assert.Equal(8, nmos.Nmos.ReceiverCount);
+
         Assert.Throws<KeyNotFoundException>(() => SimulatorPresetCatalog.Get("non-existent-preset"));
     }
 
@@ -45,13 +51,15 @@ public sealed class SimulatorScenariosTests
     {
         var scenario = SimulatorScenarioLoader.LoadFromFile(Path.Combine(SimulatorsDir, "studio-a.json"));
         Assert.Equal("studio-a", scenario.Id);
-        Assert.Equal(3, scenario.Devices.Count);
+        Assert.Equal(4, scenario.Devices.Count);
         Assert.Equal("vh-40x40", scenario.Devices[0].Id);
         Assert.Equal(SimulatorProtocol.Videohub, scenario.Devices[0].Profile.Protocol);
         Assert.Equal("swp-32x32", scenario.Devices[1].Id);
         Assert.Equal(SimulatorProtocol.Swp08, scenario.Devices[1].Profile.Protocol);
         Assert.Equal("tsl-mv-v5", scenario.Devices[2].Id);
         Assert.Equal(SimulatorProtocol.TslUmd, scenario.Devices[2].Profile.Protocol);
+        Assert.Equal("nmos-ip", scenario.Devices[3].Id);
+        Assert.Equal(SimulatorProtocol.Nmos, scenario.Devices[3].Profile.Protocol);
 
         // Duplicate non-zero port rejected
         Assert.Throws<FormatException>(() =>
@@ -143,7 +151,8 @@ public sealed class SimulatorScenariosTests
               "devices": [
                 { "id": "vh-any", "preset": "videohub-40x40", "port": 0 },
                 { "id": "swp-any", "preset": "swp08-32x32", "port": 0 },
-                { "id": "tsl-any", "preset": "tsl-v5-multiviewer", "port": 0 }
+                { "id": "tsl-any", "preset": "tsl-v5-multiviewer", "port": 0 },
+                { "id": "nmos-any", "preset": "nmos-st2110", "port": 0 }
               ]
             }
             """,

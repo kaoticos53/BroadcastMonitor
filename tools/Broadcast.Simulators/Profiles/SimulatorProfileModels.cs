@@ -8,7 +8,8 @@ public enum SimulatorProtocol
 {
     Videohub,
     Swp08,
-    TslUmd
+    TslUmd,
+    Nmos
 }
 
 public sealed record SimulatorProfile(
@@ -19,6 +20,7 @@ public sealed record SimulatorProfile(
     VideohubProfileOptions? Videohub = null,
     Swp08ProfileOptions? Swp08 = null,
     TslUmdProfileOptions? TslUmd = null,
+    NmosProfileOptions? Nmos = null,
     FaultInjectionOptions? Faults = null);
 
 public sealed record VideohubProfileOptions
@@ -67,4 +69,18 @@ public sealed record TslUmdProfileOptions
 
     public bool UseTcp =>
         string.Equals(Transport?.Trim(), "tcp", StringComparison.OrdinalIgnoreCase);
+}
+
+public sealed record NmosProfileOptions
+{
+    public string NodeLabel { get; init; } = "Simulated NMOS Node";
+    public string DeviceLabel { get; init; } = "Simulated ST 2110 Device";
+    public string QueryApiVersion { get; init; } = "v1.3";
+    public string ConnectionApiVersion { get; init; } = "v1.1";
+    public int SenderCount { get; init; } = 8;
+    public int ReceiverCount { get; init; } = 8;
+    public IReadOnlyDictionary<int, string>? SenderLabels { get; init; }
+    public IReadOnlyDictionary<int, string>? ReceiverLabels { get; init; }
+    public IReadOnlyDictionary<int, string>? ReceiverFormats { get; init; }
+    public IReadOnlyDictionary<int, int>? InitialRoutes { get; init; }
 }
