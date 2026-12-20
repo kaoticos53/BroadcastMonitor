@@ -108,4 +108,59 @@ public sealed class SnmpProfileTests
         Assert.Equal(AlarmSeverity.Warning, alarm.Severity);
         Assert.Equal(AlarmState.Active, alarm.State);
     }
+
+    [Fact]
+    public void AllBuiltInProfiles_ParseRoundTripAndEvaluateStandardRfcAlarms()
+    {
+        var profilesDir = Path.Combine(AppContext.BaseDirectory, "profiles");
+        var files = Directory.GetFiles(profilesDir, "*.json", SearchOption.TopDirectoryOnly)
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        Assert.True(files.Length >= 5);
+
+        var parser = new SnmpProfileParser();
+        var loadedById = new Dictionary<string, SnmpProfile>(StringComparer.Ordinal);
+
+        foreach (var file in files)
+        {
+            var json = File.ReadAllText(file);
+            var profile = SnmpProfileParser.Parse(json);
+            var encoded = parser.Encode(profile);
+            ReadOnlyMemory<byte> buffer = encoded;
+
+            Assert.True(parser.TryDecode(ref buffer, out var roundTripped));
+            Assert.NotNull(roundTripped);
+            Assert.Equal(profile.ProfileId, roundTripped!.ProfileId);
+
+            loadedById[profile.ProfileId] = profile;
+        }
+
+        Assert.Contains("ups-rfc1628", loadedById.Keys);
+        Assert.Contains("switch-ifmib", loadedById.Keys);
+        Assert.Contains("host-resources-rfc2790", loadedById.Keys);
+
+        // Evaluate UPS RFC 1628 alarm rules using OIDs loaded from JSON (no literal OIDs in C#).
+        var ups = loadedById["ups-rfc1628"];
+        var upsMetrics = ups.EffectiveMetrics.ToDictionary(m => m.Id, StringComparer.Ordinal);
+        var values = new Dictionary<string, object?>
+        {
+            [upsMetrics["ups_battery_status"].Oid] = 2,
+            [upsMetrics["ups_charge_remaining"].Oid] = 25,
+            [upsMetrics["ups_battery_temp"].Oid] = 32,
+            [upsMetrics["ups_output_source"].Oid] = 5,
+            [upsMetrics["ups_alarms_present"].Oid] = 1
+        };
+
+        var mapped = SnmpProfileMapper.Map(ups, "ups-1", values, DateTimeOffset.UtcNow);
+        var paramsById = mapped.Parameters.ToDictionary(p => p.Id, StringComparer.Ordinal);
+        Assert.Equal("batteryNormal", paramsById["ups_battery_status"].Value);
+        Assert.Equal("battery", paramsById["ups_output_source"].Value);
+
+        var codes = mapped.ActiveAlarms.Select(a => a.Code).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("UPS_CHARGE_LOW", codes);
+        Assert.Contains("UPS_ON_BATTERY", codes);
+        Assert.Contains("UPS_ACTIVE_ALARM", codes);
+        Assert.DoesNotContain("UPS_BATTERY_LOW", codes);
+    }
 }

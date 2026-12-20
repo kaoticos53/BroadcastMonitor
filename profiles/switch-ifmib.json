@@ -1,0 +1,92 @@
+{
+  "profileId": "switch-ifmib",
+  "name": "Network Switch (RFC 2863 IF-MIB)",
+  "vendor": "IETF Standard",
+  "deviceType": "NetworkSwitch",
+  "version": "v2c",
+  "defaultPort": 161,
+  "pollIntervalSeconds": 10,
+  "metrics": [
+    {
+      "id": "sys_name",
+      "name": "System Name",
+      "oid": "1.3.6.1.2.1.1.5.0",
+      "mode": "get",
+      "dataType": "string"
+    },
+    {
+      "id": "sys_uptime",
+      "name": "System Uptime",
+      "oid": "1.3.6.1.2.1.1.3.0",
+      "mode": "get",
+      "dataType": "double",
+      "scale": 0.01,
+      "offset": 0,
+      "unit": "s"
+    },
+    {
+      "id": "if_number",
+      "name": "Interface Count",
+      "oid": "1.3.6.1.2.1.2.1.0",
+      "mode": "get",
+      "dataType": "integer",
+      "scale": 1.0,
+      "offset": 0
+    },
+    {
+      "id": "if_oper_status",
+      "name": "Interface Operational Status",
+      "oid": "1.3.6.1.2.1.2.2.1.8",
+      "mode": "walk",
+      "dataType": "enum",
+      "enumMap": {
+        "1": "up",
+        "2": "down",
+        "3": "testing",
+        "4": "unknown",
+        "5": "dormant",
+        "6": "notPresent",
+        "7": "lowerLayerDown"
+      },
+      "alarmRule": {
+        "condition": "equals",
+        "threshold": "2",
+        "severity": "warning",
+        "code": "PORT_LINK_DOWN",
+        "message": "Switch interface link is down."
+      }
+    },
+    {
+      "id": "if_in_errors",
+      "name": "Interface Inbound Errors",
+      "oid": "1.3.6.1.2.1.2.2.1.14",
+      "mode": "walk",
+      "dataType": "integer",
+      "scale": 1.0,
+      "offset": 0,
+      "alarmRule": {
+        "condition": "greaterThan",
+        "threshold": "0",
+        "severity": "warning",
+        "code": "PORT_IN_ERRORS",
+        "message": "Switch interface reports inbound packet errors."
+      }
+    },
+    {
+      "id": "if_out_errors",
+      "name": "Interface Outbound Errors",
+      "oid": "1.3.6.1.2.1.2.2.1.20",
+      "mode": "walk",
+      "dataType": "integer",
+      "scale": 1.0,
+      "offset": 0,
+      "alarmRule": {
+        "condition": "greaterThan",
+        "threshold": "0",
+        "severity": "warning",
+        "code": "PORT_OUT_ERRORS",
+        "message": "Switch interface reports outbound packet errors."
+      }
+    }
+  ]
+}

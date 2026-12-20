@@ -8,13 +8,16 @@ Construida con **Clean Architecture estricta** en 7 proyectos (.NET 10 / C#, Min
 
 ## Características Principales
 
-- **Matrices de vídeo (genéricas vía `IRouterControl`)**:
-  - **Blackmagic Videohub** (TCP `9990`, autodetección de tamaño/etiquetas/bloqueos, ventana FIFO, reconexión automática y alarma `CONNECTION_LOST`).
+- **Matrices de vídeo e IP (genéricas vía `IRouterControl` / `IRouterLockControl`)**:
+  - **Blackmagic Videohub** (TCP `9990`, autodetección de tamaño/etiquetas/bloqueos, *Lock/Unlock*, ventana FIFO, reconexión automática y alarma `CONNECTION_LOST`).
   - **Pro-Bel SW-P-08** (TCP `8910`, protocolo binario con `DLE STX`/`ETX`, *byte stuffing* y checksum C2 mod 256).
-  - **Matriz XY interactiva** con etiquetas reales, filtros rápidos, resaltado de crosspoint activo y *Take* con un clic.
+  - **AMWA NMOS IS-04 v1.3 + IS-05 v1.1** (HTTP/REST + suscripciones WebSocket IS-04 con fallback automático a polling, SDP, `PATCH /staged` inmediato y desconexión de *receivers*).
+  - **Matriz XY interactiva** con etiquetas reales, filtros rápidos, *Lock/Unlock* por capacidad, *Take* con un clic y **Salvos multi-crosspoint** persistidos en SQLite.
 - **Tally / UMD (`ITallyDisplay`)**:
-  - **TSL UMD v3.1 y v5.0** sobre UDP o TCP (`DLE/STX` `0xFE 0x02`), puerto `40001`, difundiendo `TallyChanged` en tiempo real por SignalR.
-- **Monitorización SNMP declarativa**: perfiles JSON en `profiles/` (`generic-mib2.json`, `windows-lhm.json`), sin OIDs literales en C#.
+  - **TSL UMD v3.1 y v5.0** sobre UDP o TCP (`DLE/STX` `0xFE 0x02`), puerto `40001`, API `/api/devices/{id}/tallies`, panel UI y difusión `TallyChanged` en tiempo real por SignalR.
+- **Monitorización SNMP declarativa**: perfiles JSON en `profiles/` (`generic-mib2.json`, `windows-lhm.json`, `ups-rfc1628.json`, `switch-ifmib.json`, `host-resources-rfc2790.json`), sin OIDs literales en C#.
+- **Seguridad y auditoría (opcional)**: autenticación JWT HS256 / `X-Api-Key` configurable (`Auth:Enabled=false` por defecto), roles `Viewer`/`Operator`/`Admin`, modal de login y pestaña `Audit Log` (`AuditLogs` en SQLite con purga por retención).
+- **CI/CD**: workflow de GitHub Actions en `.github/workflows/ci.yml` (`dotnet build`, `dotnet test`, `npm run build` y build Docker de ambas imágenes).
 - **Histórico y retención automática**: `TelemetrySamples` y `AlarmHistory` en SQLite escritos en lote sin bloquear `IEventBus`, limpieza configurable (`Retention:Days`, default `30`) y gráficas `recharts` (`15m`/`1h`/`24h`).
 - **Sinóptico / Flujo de señal**: diagrama interactivo con `@xyflow/react`, nodos coloreados en tiempo real vía SignalR y disposición persistida en SQLite (`GET/PUT /api/topology`).
 - **Configuración en caliente**: CRUD de dispositivos en SQLite (`/api/config/devices`) y auto-arranque dinámico con `IDriverFactory`.
