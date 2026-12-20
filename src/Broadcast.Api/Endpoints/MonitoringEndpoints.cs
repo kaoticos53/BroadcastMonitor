@@ -25,10 +25,12 @@ public static class MonitoringEndpoints
         api.MapGet("/devices/{deviceId}/ports", GetPortsAsync);
         api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync);
         api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync);
+        api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync);
         api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync);
 
         api.MapGet("/alarms", GetAlarmsAsync);
         api.MapPost("/alarms/{alarmId}/acknowledge", AcknowledgeAlarmAsync);
+        api.MapPost("/alarms/{alarmId}/ack", AcknowledgeAlarmAsync);
 
         return app;
     }

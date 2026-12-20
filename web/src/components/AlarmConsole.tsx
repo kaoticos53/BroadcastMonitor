@@ -134,7 +134,7 @@ export function AlarmConsole({
                         disabled={ackingId === alarm.id}
                         onClick={() => void handleAck(alarm.id)}
                       >
-                        {ackingId === alarm.id ? 'Acking…' : 'Acknowledge'}
+                        {ackingId === alarm.id ? 'ACK…' : 'ACK'}
                       </button>
                     ) : (
                       <span className="muted">—</span>

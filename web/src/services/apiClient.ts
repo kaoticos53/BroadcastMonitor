@@ -91,7 +91,7 @@ export const apiClient = {
     sourceIndex: number,
     level = 'Video',
   ): Promise<Crosspoint> {
-    return request(`/api/devices/${encodeURIComponent(deviceId)}/crosspoints/route`, {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/take`, {
       method: 'POST',
       body: JSON.stringify({ destinationIndex, sourceIndex, level }),
     });
@@ -121,7 +121,7 @@ export const apiClient = {
   },
 
   acknowledgeAlarm(alarmId: string, acknowledgedBy?: string): Promise<Alarm> {
-    return request(`/api/alarms/${encodeURIComponent(alarmId)}/acknowledge`, {
+    return request(`/api/alarms/${encodeURIComponent(alarmId)}/ack`, {
       method: 'POST',
       body: JSON.stringify({ acknowledgedBy: acknowledgedBy ?? 'operator' }),
     });

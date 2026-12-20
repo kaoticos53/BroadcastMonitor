@@ -54,6 +54,11 @@ builder.Services.AddScoped<IAlarmRepository, SqliteAlarmRepository>();
 
 builder.Services.AddHostedService<EventBusBridgeService>();
 
+if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue("Simulation:Enabled", true))
+{
+    builder.Services.AddHostedService<DevelopmentSimulationHostedService>();
+}
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())

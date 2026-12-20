@@ -24,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Broadcast.Tests;
 
-public sealed class BroadcastApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+public sealed class BroadcastApiFactory(bool enableSimulation = false) : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private readonly string _connectionString = $"Data Source=broadcast_test_{Guid.NewGuid():N};Mode=Memory;Cache=Shared";
     private SqliteConnection? _keepAliveConnection;
@@ -37,6 +37,9 @@ public sealed class BroadcastApiFactory : WebApplicationFactory<Program>, IAsync
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("Simulation:Enabled", enableSimulation ? "true" : "false");
+
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<DbContextOptions<BroadcastDbContext>>();
@@ -285,6 +288,84 @@ public sealed class ApiIntegrationTests
         Assert.Equal(AlarmState.Cleared, (await alarmClearedTcs.Task).Alarm.State);
         Assert.Equal(2, (await xptTcs.Task).Crosspoint.SourceIndex);
         Assert.Equal(ConnectionState.Connected, (await stateTcs.Task).CurrentState);
+    }
+
+    [Fact]
+    public async Task TakeAndAckEndpoints_AndSimulatedDrivers_WorkEndToEnd()
+    {
+        await using var factory = new BroadcastApiFactory(enableSimulation: true);
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        // Wait until both simulated devices are registered and connected.
+        List<DeviceSummaryDto>? devices = null;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            devices = await client.GetFromJsonAsync<List<DeviceSummaryDto>>("/api/devices", JsonOptions);
+            if (devices is not null &&
+                devices.Any(d => d.Id == "sim-router-1" && d.ConnectionState == ConnectionState.Connected) &&
+                devices.Any(d => d.Id == "sim-server-1" && d.ConnectionState == ConnectionState.Connected))
+            {
+                break;
+            }
+            await Task.Delay(25);
+        }
+
+        Assert.NotNull(devices);
+        var router = devices!.Single(d => d.Id == "sim-router-1");
+        var server = devices.Single(d => d.Id == "sim-server-1");
+        Assert.Equal(["RouterControl"], router.Capabilities);
+        Assert.Equal(["TelemetryProvider", "AlarmSource"], server.Capabilities);
+
+        // POST /api/devices/{id}/take succeeds on unlocked destination.
+        var takeOk = await client.PostAsJsonAsync(
+            "/api/devices/sim-router-1/take",
+            new RouteCrosspointRequest(DestinationIndex: 0, SourceIndex: 3, Level: "Video"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, takeOk.StatusCode);
+        var routed = await takeOk.Content.ReadFromJsonAsync<Crosspoint>(JsonOptions);
+        Assert.NotNull(routed);
+        Assert.Equal(3, routed!.SourceIndex);
+
+        // AUX 6 (index 7) starts locked -> 409 Conflict.
+        var takeLocked = await client.PostAsJsonAsync(
+            "/api/devices/sim-router-1/take",
+            new RouteCrosspointRequest(DestinationIndex: 7, SourceIndex: 1, Level: "Video"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, takeLocked.StatusCode);
+
+        // Simulated telemetry device publishes parameters immediately.
+        List<Parameter>? parameters = null;
+        deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            parameters = await client.GetFromJsonAsync<List<Parameter>>("/api/devices/sim-server-1/parameters", JsonOptions);
+            if (parameters is { Count: >= 3 })
+            {
+                break;
+            }
+            await Task.Delay(25);
+        }
+        Assert.NotNull(parameters);
+        Assert.Contains(parameters!, p => p.Id == "cpu_temp");
+
+        // POST /api/alarms/{id}/ack works on active alarms.
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+        var now = DateTimeOffset.UtcNow;
+        var alarm = Alarm.Raise("alm-ack-alias", "sim-server-1", "TEST_ALARM", AlarmSeverity.Warning, "Ack alias test", now);
+        await eventBus.PublishAsync(new AlarmRaisedEvent("sim-server-1", alarm, now));
+        await WaitForAlarmsAsync(client, "/api/alarms?deviceId=sim-server-1&state=Active", expectedCount: 1);
+
+        var ackResponse = await client.PostAsJsonAsync(
+            "/api/alarms/alm-ack-alias/ack",
+            new AcknowledgeAlarmRequest("mcr-op"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, ackResponse.StatusCode);
+        var acked = await ackResponse.Content.ReadFromJsonAsync<Alarm>(JsonOptions);
+        Assert.NotNull(acked);
+        Assert.Equal(AlarmState.Acked, acked!.State);
+        Assert.Equal("mcr-op", acked.AckedBy);
     }
 
     private static async Task<List<Alarm>> WaitForAlarmsAsync(HttpClient client, string url, int expectedCount)
