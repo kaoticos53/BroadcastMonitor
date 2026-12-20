@@ -1,5 +1,6 @@
 using Broadcast.Contracts;
 using Broadcast.Core;
+using Broadcast.Drivers.Nmos;
 using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.TslUmd;
@@ -117,6 +118,33 @@ public sealed class DriverFactoryTests
         Assert.False(tcpDriver is IRouterControl);
         Assert.False(tcpDriver is ITelemetryProvider);
         Assert.False(tcpDriver is IAlarmSource);
+    }
+
+    [Fact]
+    public void Create_Nmos_ReturnsRouterDriverOnly()
+    {
+        using var bus = new InMemoryEventBus();
+        var scheduler = new PollingScheduler();
+        var factory = CreateFactory(bus, scheduler);
+
+        Assert.Contains("Nmos", factory.SupportedDriverTypes);
+
+        var config = new DeviceConfiguration(
+            Id: "nmos-1",
+            Name: "NMOS Registry",
+            DriverType: "Nmos",
+            Host: "127.0.0.1",
+            Port: 8080,
+            Enabled: true,
+            SettingsJson: "{\"scheme\":\"http\",\"apiVersion\":\"v1.3\",\"connectionApiVersion\":\"v1.1\",\"pollIntervalSeconds\":10}");
+
+        IDeviceDriver driver = factory.Create(config);
+
+        Assert.IsType<NmosRouterDriver>(driver);
+        Assert.IsAssignableFrom<IRouterControl>(driver);
+        Assert.False(driver is ITelemetryProvider);
+        Assert.False(driver is IAlarmSource);
+        Assert.False(driver is ITallyDisplay);
     }
 
     [Fact]

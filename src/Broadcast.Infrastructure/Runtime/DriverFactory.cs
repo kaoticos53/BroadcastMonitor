@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Broadcast.Contracts;
 using Broadcast.Core;
+using Broadcast.Drivers.Nmos;
 using Broadcast.Drivers.Simulation;
 using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.TslUmd;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Profiles;
+using Broadcast.Protocols.Nmos;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -53,6 +55,7 @@ public sealed class DriverFactory : IDriverFactory
 
         Register("Videohub", CreateVideohubDriver);
         Register("Swp08", CreateSwp08Driver);
+        Register("Nmos", CreateNmosDriver);
         Register("TslUmd", CreateTslUmdDriver);
         Register("SnmpGeneric", CreateSnmpGenericDriver);
         Register("SimulatedRouter", CreateSimulatedRouterDriver);
@@ -143,6 +146,63 @@ public sealed class DriverFactory : IDriverFactory
             defaultLevel: level,
             inputCount: inputCount,
             outputCount: outputCount);
+    }
+
+    private IDeviceDriver CreateNmosDriver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : NmosConstants.DefaultPort;
+        var settings = ParseStringDictionary(config.SettingsJson);
+
+        var scheme = GetOptionalSetting(settings, "scheme") ?? "http";
+        var queryApiVersion = GetOptionalSetting(settings, "apiVersion")
+            ?? GetOptionalSetting(settings, "queryApiVersion")
+            ?? NmosConstants.DefaultQueryApiVersion;
+        var connectionApiVersion = GetOptionalSetting(settings, "connectionApiVersion")
+            ?? NmosConstants.DefaultConnectionApiVersion;
+        var pollIntervalSeconds = ParseIntSetting(settings, "pollIntervalSeconds", 1, 3600, defaultValue: 5);
+        var timeoutSeconds = ParseIntSetting(settings, "timeoutSeconds", 1, 120, defaultValue: 5);
+
+        Dictionary<string, string>? defaultHeaders = null;
+        var authorization = GetOptionalSetting(settings, "authorization");
+        if (!string.IsNullOrWhiteSpace(authorization))
+        {
+            defaultHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Authorization"] = authorization
+            };
+        }
+
+        var transportOptions = HttpRestTransportOptions.FromHostPort(
+            config.Host,
+            port,
+            scheme,
+            defaultHeaders) with
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(timeoutSeconds),
+            ReadTimeout = TimeSpan.FromSeconds(timeoutSeconds),
+            WriteTimeout = TimeSpan.FromSeconds(timeoutSeconds)
+        };
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "VideoRouter",
+            Protocol: "Nmos",
+            Endpoint: transportOptions.BaseUri.ToString().TrimEnd('/'),
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: settings);
+
+        var transport = new HttpRestTransport(transportOptions, timeProvider: _timeProvider);
+        return new NmosRouterDriver(
+            device,
+            transport,
+            _eventBus,
+            pollingScheduler: _pollingScheduler,
+            timeProvider: _timeProvider,
+            queryApiVersion: queryApiVersion,
+            connectionApiVersion: connectionApiVersion,
+            pollInterval: TimeSpan.FromSeconds(pollIntervalSeconds));
     }
 
     private IDeviceDriver CreateTslUmdDriver(DeviceConfiguration config)
@@ -300,6 +360,11 @@ public sealed class DriverFactory : IDriverFactory
 
         return candidate;
     }
+
+    private static string? GetOptionalSetting(IReadOnlyDictionary<string, string>? settings, string key) =>
+        settings is not null && settings.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : null;
 
     private static byte ParseByteSetting(
         IReadOnlyDictionary<string, string>? settings,

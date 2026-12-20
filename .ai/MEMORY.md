@@ -6,18 +6,20 @@
 
 - **`src/Broadcast.Core`**: enums y records inmutables sin dependencias (`ConnectionState`, `AlarmSeverity`, `AlarmState`, `RouterPortDirection`, `TallyState`, `UmdUpdate`, `Device`, `DeviceConfiguration`, `Parameter`, `Alarm`, `TelemetrySample`, `AlarmHistoryEntry`, `Topology*`, `RouterPort`, `Crosspoint`, `Command`, `CommandResult`).
 - **`src/Broadcast.Contracts`**:
-  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `ITallyDisplay`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
-  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmAcknowledgedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `ConnectionStateChangedEvent`, `TallyChangedEvent`.
+  - Capacidades/ISP: `ITransport`, `ISnmpTransport`, `IHttpRestTransport`, `HttpRestResponse`, `SnmpVariable`, `IProtocolCodec<TMessage>`, `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`, `IRouterControl`, `ITallyDisplay`, `IEventBus`, `IPollingScheduler`, `IDeviceRegistry`, `IMonitoringStateStore`, `IDriverFactory`, `IDeviceManager`.
+  - Eventos (`Events/`): `IDomainEvent`, `ParameterChangedEvent`, `AlarmRaisedEvent`, `AlarmAcknowledgedEvent`, `AlarmClearedEvent`, `CrosspointChangedEvent`, `RouterInventoryChangedEvent`, `ConnectionStateChangedEvent`, `TallyChangedEvent`.
   - Persistencia (`Persistence/`): `IDeviceRepository`, `IAlarmRepository`, `IDeviceConfigurationRepository`, `ITelemetryHistoryRepository`, `IAlarmHistoryRepository`, `ITopologyRepository`.
-- **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport` (sin `Connect`, escucha abierta en `LocalPort` + `BoundLocalPort`), `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
+- **`src/Broadcast.Transports`**: `ExponentialBackoffPolicy`, `TransportOptions`, `TransportBase`, `TcpTransport`, `UdpTransport` (sin `Connect`, escucha abierta en `LocalPort` + `BoundLocalPort`), `SerialTransport` (`System.IO.Ports`), `SnmpTransport` (`Lextm.SharpSnmpLib`), `HttpRestTransport` (`HttpClient`, timeouts explícitos, `HttpMessageHandler` inyectable). **Único proyecto** con `Lextm.SharpSnmpLib` y `System.IO.Ports`.
 - **`src/Broadcast.Protocols`**:
   - `Videohub/`: `VideohubModels`, `VideohubCodec` (puro, framing `\n\n` / `\r\n\r\n`, puerto 9990).
   - `Swp08/`: `Swp08Models`, `Swp08Codec` (puro, binario `DLE STX`/`DLE ETX`, byte stuffing `0x10`, `BYTE_COUNT`, checksum C2 mod 256, buffer interno `Feed`).
   - `TslUmd/`: `TslUmdModels`, `TslUmdCodec` (puro, v3.1 18B ASCII y v5.0 LE ASCII/UTF-16LE + `DLE/STX` `0xFE 0x02`, buffer interno `Feed`, puerto 40001).
+  - `Nmos/`: `NmosModels` (IS-04 v1.3 / IS-05 v1.1), `NmosJsonCodec` (`IProtocolCodec<NmosReceiverStageRequest>`, puro, resolución `sr-ctrl` y fallback `/transportfile`).
   - `Snmp/`: `SnmpProfileModels`, `SnmpProfileParser` (`IProtocolCodec<SnmpProfile>`), `SnmpProfileMapper` (`get`/`walk`, `scale`, `offset`, `enumMap`, `alarmRule`).
 - **`src/Broadcast.Drivers`**:
   - `Videohub/VideohubDriver`: `IDeviceDriver`, `IRouterControl` (`TakeAsync` → `RouteAsync`). Ventana FIFO `MAX_IN_FLIGHT = 4`, `ACK_TIMEOUT = 2s`, reconexión y `CONNECTION_LOST`.
   - `Swp08/Swp08Driver`: `IDeviceDriver`, `IRouterControl` (reutiliza `TcpTransport`, `Swp08Codec.Feed`, reconexión/`CONNECTION_LOST`).
+  - `Nmos/NmosRouterDriver`: `IDeviceDriver`, `IRouterControl` (reutiliza `IHttpRestTransport`, `NmosJsonCodec`, `IPollingScheduler`, `CONNECTION_LOST`, `NMOS_ROUTE_FAILED`).
   - `TslUmd/TslUmdDriver`: `IDeviceDriver`, `ITallyDisplay` (reutiliza `UdpTransport`/`TcpTransport`, `TslUmdCodec.Feed`, `TallyChangedEvent`, `CONNECTION_LOST`).
   - `Snmp/SnmpDeviceDriver` y `Snmp/SnmpGenericDriver`: `IDeviceDriver`, `ITelemetryProvider`, `IAlarmSource`. Cargan perfiles JSON sin OIDs en C#.
   - `Simulation/SimulatedRouterDriver` (8×8, AUX 6 bloqueada) y `Simulation/SimulatedTelemetryDriver` (`cpu_temp` 58–82 °C, alarma `TEMP_HIGH` ≥ 75 °C).
@@ -51,6 +53,7 @@
 - **ADR-11 (Contenedorización single-container)**: En producción, `Broadcast.Api` sirve el `dist` de React desde `wwwroot` (con `Map("/api/{**slug}", 404)` antes de `MapFallbackToFile("index.html")`) y crea el directorio padre del archivo SQLite si no existe. `docker-compose.yml` monta `./data:/app/data` y `./profiles:/app/profiles:ro`.
 - **ADR-12 (Capacidad `ITallyDisplay` y TSL UMD v3.1/v5.0)**: `TslUmdCodec` (puerto `40001`, basado en `_ref/tsl-umd`, eliminado tras verificar) soporta v3.1 (18B fijos, `0x80+addr`, brillo bits 4..5, tallies 0..3, ASCII `0x20..0x7E`) y v5.0 (LE 12B+texto, máx. 2048B pre-DLE/STX, ASCII/UTF-16LE, `DLE/STX` `0xFE 0x02`). `UdpTransport` opera sin `Connect` para escuchar cualquier remitente en `LocalPort`. `TslUmdDriver` se registra dinámicamente en `DriverFactory` y difunde `TallyChangedEvent` por SignalR sin acoplar `Broadcast.Api`.
 - **ADR-13 (Simuladores configurables y perfil Docker Compose)**: Las 4 fases de simuladores (`simulators/*.json`, `--preset`/`--scenario`, `FaultInjector` y `tools/Broadcast.Simulators/Dockerfile`) viven aisladas en `tools/` sin tocar `src/`. `broadcast-simulators` se activa solo con `--profile simulators` y usa `SIMULATOR_BIND_ADDRESS=0.0.0.0` (manteniendo `127.0.0.1` en local).
+- **ADR-14 (AMWA NMOS IS-04 v1.3 + IS-05 v1.1 como `IRouterControl`)**: `IHttpRestTransport` + `HttpRestTransport` abstraen REST con timeouts explícitos e inyección de `HttpMessageHandler`. `NmosRouterDriver` mantiene índices estables para senders/receivers descubiertos, descarga SDP (`manifest_href` o fallback `/transportfile`), activa inmediatamente vía `PATCH /staged` y emite `RouterInventoryChangedEvent`, `CrosspointChangedEvent`, `CONNECTION_LOST` y `NMOS_ROUTE_FAILED` con **0 cambios** en `Broadcast.Api` y `web/`. Registrado dinámicamente en `DriverFactory` como `"Nmos"`; listado en `docs/DRIVERS_BACKLOG.md`.
 
 ## Pitfalls Conocidos
 

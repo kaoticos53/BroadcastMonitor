@@ -3,22 +3,25 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-20
-- **Rama / HEAD base**: `master` (`87ade30` + Fase 4 Docker Compose de simuladores y `--bind`, sin commit todavía)
-- **Estado general**: Las **4 fases** de simuladores configurables están completas: perfiles JSON, presets, escenarios multi-equipo, inyección de fallos/latencia/fragmentación TCP y despliegue opcional en Docker Compose (`--profile simulators`). **101/101 tests en verde**.
+- **Rama / HEAD base**: `master` (`8ef61c0` + soporte AMWA NMOS IS-04 v1.3 / IS-05 v1.1 sin commit todavía)
+- **Estado general**: Soporte **AMWA NMOS (IS-04 v1.3 Query API + IS-05 v1.1 Connection API)** implementado y verificado siguiendo SDD + TDD, con **0 cambios** en `Broadcast.Api` y `web/`. **114/114 tests en verde**.
 
 ## Última Verificación Conocida
 - `dotnet build BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test BroadcastMonitor.sln --no-build`: **101/101 superadas** (0 fallidas, 0 omitidas, 4 s).
-- `npm run build --prefix web`: **exit 0** (`tsc -b && vite build`, solo 2 avisos benignos `/*#__PURE__*/` de Rollup en `@microsoft/signalr`).
-- Nota: `docker compose --profile simulators build` no se ejecutó en este entorno sin daemon Docker.
+- `dotnet test BroadcastMonitor.sln --no-build`: **114/114 superadas** (0 fallidas, 0 omitidas, 5 s).
+- Auditoría `AGENTS.md`: 0 referencias a `NmosRouterDriver`/`HttpRestTransport`/`ITransport` en `Broadcast.Api`; 0 referencias a `Broadcast.Transports` en `Drivers`/`Protocols`; no existen `_ref/is-04` ni `_ref/is-05`.
+- Nota: `web/` no se modificó en esta sesión (último `npm run build` OK en `8ef61c0`).
 
 ## Capacidades Implementadas
-- Dominio (`Broadcast.Core`), contratos ISP (`Broadcast.Contracts`), transportes (`Broadcast.Transports`), codecs (`Videohub`, `Swp08`, `TslUmd`, `Snmp`), drivers e infraestructura SQLite.
-- API + SignalR (`Broadcast.Api`), Frontend React (`web/` con `recharts`, Matriz XY y `@xyflow/react`).
-- Simuladores (`tools/Broadcast.Simulators`): perfiles JSON (`simulators/*.json`), `--preset`, `--scenario`, `--bind` / `SIMULATOR_BIND_ADDRESS`, `FaultInjector` (`[F]` pérdida SDI, `[L]` latencia alta) y `Dockerfile` multi-stage (`dotnet/runtime:10.0`).
-- Docker (`Dockerfile`, `tools/Broadcast.Simulators/Dockerfile`, `docker-compose.yml` con perfil opcional `simulators`, `.dockerignore`, `README.md`).
+- Dominio (`Broadcast.Core`), contratos ISP (`Broadcast.Contracts`, incluye `IHttpRestTransport` y `RouterInventoryChangedEvent`).
+- Transportes (`Broadcast.Transports`: `Tcp`, `Udp`, `Serial`, `Snmp`, `HttpRest`).
+- Codecs puros (`Broadcast.Protocols`: `Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosJsonCodec`).
+- Drivers (`Broadcast.Drivers`: `Videohub`, `Swp08`, `TslUmd`, `Snmp`, `NmosRouterDriver`, simuladores).
+- Infraestructura SQLite + `DriverFactory` dinámico (`"Nmos"` registrado), API + SignalR (`Broadcast.Api`), Frontend React (`web/`).
+- Simuladores configurables (`tools/Broadcast.Simulators`, `simulators/*.json`) y Docker Compose (`--profile simulators`).
+- Backlog de drivers en `docs/DRIVERS_BACKLOG.md` (`nmos-is04-is05`: `done`).
 
 ## Próximos Pasos Candidatos
-1. Hacer commit de la **Fase 4** si el usuario lo confirma.
-2. Probar `docker compose --profile simulators up -d --build` en un host con Docker.
-3. Añadir vista/panel de tallies UMD (`ITallyDisplay`) en `web/` o nuevos protocolos tras aportar su especificación oficial.
+1. Hacer commit del soporte AMWA NMOS si el usuario lo confirma.
+2. Probar `NmosRouterDriver` contra un registry real o el contenedor `rhastie/nmos-cpp`.
+3. Añadir vista/panel de tallies UMD (`ITallyDisplay`) en `web/` o soporte de suscripciones WebSocket IS-04.
