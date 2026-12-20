@@ -63,3 +63,13 @@ public sealed record SnmpProfileSummaryDto(
 public sealed record SaveTopologyRequest(
     IReadOnlyList<TopologyNodePosition>? Nodes,
     IReadOnlyList<TopologyEdge>? Edges);
+
+public sealed record SetOutputLockRequest(
+    string Level = "Video",
+    bool ForceUnlock = false);
+
+public sealed record UpsertSalvoRequest(
+    string? Id,
+    string Name,
+    IReadOnlyList<SalvoEntry> Entries,
+    string? Description = null);

@@ -101,7 +101,7 @@ public sealed class ApiIntegrationTests
         var fetched = await client.GetFromJsonAsync<DeviceSummaryDto>("/api/devices/vh-api-1", JsonOptions);
         Assert.NotNull(fetched);
         Assert.Equal("API Videohub", fetched!.Name);
-        Assert.Equal(["RouterControl"], fetched.Capabilities);
+        Assert.Equal(["RouterControl", "RouterLockControl"], fetched.Capabilities);
 
         var all = await client.GetFromJsonAsync<List<DeviceSummaryDto>>("/api/devices", JsonOptions);
         Assert.NotNull(all);
@@ -317,7 +317,7 @@ public sealed class ApiIntegrationTests
         Assert.NotNull(devices);
         var router = devices!.Single(d => d.Id == "sim-router-1");
         var server = devices.Single(d => d.Id == "sim-server-1");
-        Assert.Equal(["RouterControl"], router.Capabilities);
+        Assert.Equal(["RouterControl", "RouterLockControl"], router.Capabilities);
         Assert.Equal(["TelemetryProvider", "AlarmSource"], server.Capabilities);
 
         // POST /api/devices/{id}/take succeeds on unlocked destination.

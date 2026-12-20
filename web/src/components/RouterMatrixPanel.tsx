@@ -7,6 +7,7 @@ interface RouterMatrixPanelProps {
   crosspoints: Crosspoint[];
   error: string | null;
   onRoute: (destinationIndex: number, sourceIndex: number, level: string) => Promise<void>;
+  onToggleLock?: (destinationIndex: number, isLocked: boolean, level: string) => Promise<void>;
 }
 
 type MatrixViewMode = 'xy' | 'table';
@@ -17,6 +18,7 @@ export function RouterMatrixPanel({
   crosspoints,
   error,
   onRoute,
+  onToggleLock,
 }: RouterMatrixPanelProps) {
   const levels = useMemo(() => {
     const set = new Set<string>();
@@ -34,7 +36,9 @@ export function RouterMatrixPanel({
   const [outputFilter, setOutputFilter] = useState('');
   const [pendingSources, setPendingSources] = useState<Record<number, number>>({});
   const [routingCell, setRoutingCell] = useState<string | null>(null);
+  const [lockingDest, setLockingDest] = useState<number | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const canLock = device.capabilities.includes('RouterLockControl') && Boolean(onToggleLock);
 
   useEffect(() => {
     if (!levels.includes(selectedLevel)) {
@@ -169,6 +173,19 @@ export function RouterMatrixPanel({
     }
   };
 
+  const executeToggleLock = async (destIndex: number, nextLocked: boolean) => {
+    if (!onToggleLock) return;
+    setRouteError(null);
+    setLockingDest(destIndex);
+    try {
+      await onToggleLock(destIndex, nextLocked, selectedLevel);
+    } catch (err) {
+      setRouteError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLockingDest(null);
+    }
+  };
+
   const hasFilters = inputFilter.length > 0 || outputFilter.length > 0;
 
   return (
@@ -294,7 +311,19 @@ export function RouterMatrixPanel({
                         <span className="xy-port-index mono">{output.index + 1}</span>
                         <span className="xy-port-label">{output.label}</span>
                       </div>
-                      {isLocked && <span className="badge badge-critical">Locked</span>}
+                      {canLock ? (
+                        <button
+                          type="button"
+                          className={`btn btn-sm lock-toggle-btn ${isLocked ? 'badge-critical' : 'btn-secondary'}`}
+                          disabled={lockingDest === output.index}
+                          title={isLocked ? `Unlock ${output.label}` : `Lock ${output.label}`}
+                          onClick={() => void executeToggleLock(output.index, !isLocked)}
+                        >
+                          {lockingDest === output.index ? '…' : isLocked ? 'Unlock' : 'Lock'}
+                        </button>
+                      ) : (
+                        isLocked && <span className="badge badge-critical">Locked</span>
+                      )}
                     </th>
                     {filteredInputs.map((input) => {
                       const isActive = activeSource === input.index;
@@ -363,9 +392,20 @@ export function RouterMatrixPanel({
                     </td>
                     <td className="mono">{xpt ? sourceLabel(xpt.sourceIndex) : '—'}</td>
                     <td>
-                      <span className={`badge ${isLocked ? 'badge-critical' : 'badge-connected'}`}>
-                        {isLocked ? 'Locked' : 'Unlocked'}
-                      </span>
+                      {canLock ? (
+                        <button
+                          type="button"
+                          className={`btn btn-sm lock-toggle-btn ${isLocked ? 'badge-critical' : 'btn-secondary'}`}
+                          disabled={lockingDest === output.index}
+                          onClick={() => void executeToggleLock(output.index, !isLocked)}
+                        >
+                          {lockingDest === output.index ? '…' : isLocked ? 'Locked (Unlock)' : 'Unlocked (Lock)'}
+                        </button>
+                      ) : (
+                        <span className={`badge ${isLocked ? 'badge-critical' : 'badge-connected'}`}>
+                          {isLocked ? 'Locked' : 'Unlocked'}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <select

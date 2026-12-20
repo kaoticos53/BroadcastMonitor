@@ -925,3 +925,53 @@ th {
   color: #f0c259;
   border-color: rgba(210, 153, 34, 0.45);
 }
+
+/* Router Lock & Salvos */
+.lock-toggle-btn {
+  padding: 0.14rem 0.45rem;
+  font-size: 0.68rem;
+}
+
+.salvo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.salvo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.salvo-item.selected {
+  border-color: var(--primary);
+}
+
+.salvo-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.salvo-entry-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.5fr) 68px 68px 78px 34px;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.salvo-result-banner {
+  margin-bottom: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+}

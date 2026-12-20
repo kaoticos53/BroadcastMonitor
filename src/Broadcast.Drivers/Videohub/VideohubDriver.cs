@@ -6,7 +6,7 @@ using Broadcast.Protocols.Videohub;
 
 namespace Broadcast.Drivers.Videohub;
 
-public sealed class VideohubDriver : IDeviceDriver, IRouterControl
+public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockControl
 {
     public const int DefaultMaxInFlightCommands = 4;
     public static readonly TimeSpan DefaultAckTimeout = TimeSpan.FromSeconds(2);
@@ -196,6 +196,49 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl
         string level = VideoLevel,
         CancellationToken cancellationToken = default) =>
         RouteAsync(destinationIndex, sourceIndex, level, cancellationToken);
+
+    public async Task<Crosspoint> SetOutputLockAsync(
+        int destinationIndex,
+        bool isLocked,
+        string level = VideoLevel,
+        bool forceUnlock = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(destinationIndex);
+
+        var normalizedLevel = NormalizeLevel(level);
+        var lockState = isLocked
+            ? VideohubLockState.Owned
+            : forceUnlock
+                ? VideohubLockState.ForceUnlock
+                : VideohubLockState.Unlocked;
+
+        var lockMessage = new VideohubLocksMessage(
+            MapLockSection(normalizedLevel),
+            new Dictionary<int, VideohubLockState> { [destinationIndex] = lockState });
+
+        await SendCommandAndWaitAckAsync(lockMessage, cancellationToken).ConfigureAwait(false);
+
+        var key = new CrosspointKey(normalizedLevel, destinationIndex);
+        lock (_stateLock)
+        {
+            if (_crosspoints.TryGetValue(key, out var current))
+            {
+                return current.IsLocked == isLocked
+                    ? current
+                    : current with { IsLocked = isLocked, UpdatedAt = _timeProvider.GetUtcNow() };
+            }
+
+            return new Crosspoint(
+                DeviceId: _device.Id,
+                DestinationIndex: destinationIndex,
+                SourceIndex: 0,
+                Level: normalizedLevel,
+                IsLocked: isLocked,
+                UpdatedAt: _timeProvider.GetUtcNow());
+        }
+    }
 
     public async Task<IReadOnlyList<Crosspoint>> RouteMultipleAsync(
         IReadOnlyDictionary<int, int> routes,

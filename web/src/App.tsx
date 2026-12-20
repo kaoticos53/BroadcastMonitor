@@ -5,6 +5,7 @@ import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
+import { SalvoPanel } from './components/SalvoPanel';
 import { StatusBar } from './components/StatusBar';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TopologyView } from './components/TopologyView';
@@ -17,9 +18,11 @@ import type {
   Parameter,
   ParameterChangedEvent,
   RouterPort,
+  RoutingSalvo,
   SendUmdRequest,
   UmdUpdate,
   UpsertDeviceRequest,
+  UpsertSalvoRequest,
 } from './types/broadcast';
 
 function upsertAlarmList(current: Alarm[], incoming: Alarm): Alarm[] {
@@ -45,6 +48,7 @@ export function App() {
   const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
   const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
+  const [salvos, setSalvos] = useState<RoutingSalvo[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [loading, setLoading] = useState(false);
   const [polling, setPolling] = useState(false);
@@ -59,12 +63,14 @@ export function App() {
     setLoading(true);
     setGlobalError(null);
     try {
-      const [fetchedDevices, fetchedAlarms] = await Promise.all([
+      const [fetchedDevices, fetchedAlarms, fetchedSalvos] = await Promise.all([
         apiClient.getDevices(),
         apiClient.getAlarms(),
+        apiClient.getSalvos(),
       ]);
       setDevices(fetchedDevices);
       setAlarms(fetchedAlarms);
+      setSalvos(fetchedSalvos);
       setSelectedDeviceId((prev) => {
         if (prev && fetchedDevices.some((d) => d.id === prev)) {
           return prev;
@@ -243,6 +249,69 @@ export function App() {
     });
   };
 
+  const handleToggleLock = async (
+    destinationIndex: number,
+    isLocked: boolean,
+    level: string,
+  ) => {
+    if (!selectedDevice) return;
+    const updated = await apiClient.setOutputLock(
+      selectedDevice.id,
+      destinationIndex,
+      isLocked,
+      level,
+    );
+    setCrosspointsByDevice((prev) => {
+      const current = prev[selectedDevice.id] ?? [];
+      const next = current.filter(
+        (c) =>
+          !(
+            c.level.toLowerCase() === updated.level.toLowerCase() &&
+            c.destinationIndex === updated.destinationIndex
+          ),
+      );
+      next.push(updated);
+      next.sort((a, b) => a.destinationIndex - b.destinationIndex);
+      return { ...prev, [selectedDevice.id]: next };
+    });
+    setPortsByDevice((prev) => ({
+      ...prev,
+      [selectedDevice.id]: (prev[selectedDevice.id] ?? []).map((p) =>
+        p.direction === 'Output' &&
+        p.index === destinationIndex &&
+        (!p.level || p.level.toLowerCase() === level.toLowerCase())
+          ? { ...p, isLocked: updated.isLocked }
+          : p,
+      ),
+    }));
+  };
+
+  const handleSaveSalvo = async (id: string | null, payload: UpsertSalvoRequest) => {
+    const saved = id
+      ? await apiClient.updateSalvo(id, payload)
+      : await apiClient.createSalvo(payload);
+    setSalvos((prev) => {
+      const next = prev.filter((s) => s.id !== saved.id);
+      next.push(saved);
+      next.sort((a, b) => a.name.localeCompare(b.name));
+      return next;
+    });
+  };
+
+  const handleDeleteSalvo = async (salvoId: string) => {
+    await apiClient.deleteSalvo(salvoId);
+    setSalvos((prev) => prev.filter((s) => s.id !== salvoId));
+  };
+
+  const handleExecuteSalvo = async (salvoId: string) => {
+    const result = await apiClient.executeSalvo(salvoId);
+    if (selectedDevice?.capabilities.includes('RouterControl')) {
+      const crosspoints = await apiClient.getCrosspoints(selectedDevice.id);
+      setCrosspointsByDevice((prev) => ({ ...prev, [selectedDevice.id]: crosspoints }));
+    }
+    return result;
+  };
+
   const handleSendTally = async (payload: SendUmdRequest) => {
     if (!selectedDevice) return;
     const sent = await apiClient.sendTally(selectedDevice.id, payload);
@@ -338,8 +407,19 @@ export function App() {
                 crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
                 error={panelError}
                 onRoute={handleRoute}
+                onToggleLock={handleToggleLock}
               />
             )}
+
+            <SalvoPanel
+              devices={devices}
+              selectedDevice={selectedDevice}
+              selectedCrosspoints={selectedDevice ? crosspointsByDevice[selectedDevice.id] ?? [] : []}
+              salvos={salvos}
+              onSave={handleSaveSalvo}
+              onDelete={handleDeleteSalvo}
+              onExecute={handleExecuteSalvo}
+            />
 
             {selectedDevice?.capabilities.includes('TallyDisplay') && (
               <TallyDisplayPanel

@@ -21,6 +21,7 @@ public class AppDbContext : DbContext
     public DbSet<TelemetrySampleEntity> TelemetrySamples => Set<TelemetrySampleEntity>();
     public DbSet<AlarmHistoryEntity> AlarmHistory => Set<AlarmHistoryEntity>();
     public DbSet<TopologyLayoutEntity> TopologyLayouts => Set<TopologyLayoutEntity>();
+    public DbSet<SalvoEntity> Salvos => Set<SalvoEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -113,6 +114,17 @@ public class AppDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasMaxLength(64).IsRequired();
             entity.Property(e => e.LayoutJson).IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+        });
+
+        modelBuilder.Entity<SalvoEntity>(entity =>
+        {
+            entity.ToTable("Salvos");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(1024);
+            entity.Property(e => e.EntriesJson).IsRequired();
             entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
         });
     }

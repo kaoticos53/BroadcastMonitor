@@ -75,6 +75,7 @@ builder.Services.AddScoped<IDeviceConfigurationRepository, SqliteDeviceConfigura
 builder.Services.AddScoped<ITelemetryHistoryRepository, SqliteTelemetryHistoryRepository>();
 builder.Services.AddScoped<IAlarmHistoryRepository, SqliteAlarmHistoryRepository>();
 builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
+builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
@@ -136,6 +137,14 @@ using (var scope = app.Services.CreateScope())
         CREATE TABLE IF NOT EXISTS "TopologyLayouts" (
             "Id" TEXT NOT NULL CONSTRAINT "PK_TopologyLayouts" PRIMARY KEY,
             "LayoutJson" TEXT NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS "Salvos" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_Salvos" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "Description" TEXT NULL,
+            "EntriesJson" TEXT NOT NULL,
             "UpdatedAt" INTEGER NOT NULL
         );
         """);

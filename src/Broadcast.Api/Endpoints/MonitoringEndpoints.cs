@@ -28,6 +28,8 @@ public static class MonitoringEndpoints
         api.MapGet("/devices/{deviceId}/crosspoints", GetCrosspointsAsync);
         api.MapPost("/devices/{deviceId}/crosspoints/route", RouteCrosspointAsync);
         api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync);
+        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/lock", LockOutputAsync);
+        api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync);
         api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync);
         api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync);
         api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync);
@@ -39,6 +41,12 @@ public static class MonitoringEndpoints
 
         api.MapGet("/topology", GetTopologyAsync);
         api.MapPut("/topology", SaveTopologyAsync);
+
+        api.MapGet("/salvos", GetSalvosAsync);
+        api.MapPost("/salvos", CreateSalvoAsync);
+        api.MapPut("/salvos/{salvoId}", UpdateSalvoAsync);
+        api.MapDelete("/salvos/{salvoId}", DeleteSalvoAsync);
+        api.MapPost("/salvos/{salvoId}/execute", ExecuteSalvoAsync);
 
         return app;
     }
@@ -271,6 +279,261 @@ public static class MonitoringEndpoints
         {
             return Results.Conflict(new { error = ex.Message });
         }
+    }
+
+    private static Task<IResult> LockOutputAsync(
+        string deviceId,
+        int destinationIndex,
+        SetOutputLockRequest? request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken) =>
+        SetOutputLockCoreAsync(
+            deviceId,
+            destinationIndex,
+            isLocked: true,
+            level: request?.Level ?? "Video",
+            forceUnlock: false,
+            deviceRepository,
+            deviceRegistry,
+            cancellationToken);
+
+    private static Task<IResult> UnlockOutputAsync(
+        string deviceId,
+        int destinationIndex,
+        SetOutputLockRequest? request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken) =>
+        SetOutputLockCoreAsync(
+            deviceId,
+            destinationIndex,
+            isLocked: false,
+            level: request?.Level ?? "Video",
+            forceUnlock: request?.ForceUnlock ?? false,
+            deviceRepository,
+            deviceRegistry,
+            cancellationToken);
+
+    private static async Task<IResult> SetOutputLockCoreAsync(
+        string deviceId,
+        int destinationIndex,
+        bool isLocked,
+        string level,
+        bool forceUnlock,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active RouterLockControl driver." });
+        }
+
+        if (driver is not IRouterLockControl lockControl)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterLockControl." });
+        }
+
+        try
+        {
+            var crosspoint = await lockControl.SetOutputLockAsync(
+                    destinationIndex,
+                    isLocked,
+                    level,
+                    forceUnlock,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(crosspoint);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> GetSalvosAsync(
+        ISalvoRepository salvoRepository,
+        CancellationToken cancellationToken)
+    {
+        var salvos = await salvoRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(salvos);
+    }
+
+    private static async Task<IResult> CreateSalvoAsync(
+        UpsertSalvoRequest request,
+        ISalvoRepository salvoRepository,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Id))
+        {
+            return Results.BadRequest(new { error = "Salvo Id is required." });
+        }
+
+        var validationError = ValidateSalvoRequest(request);
+        if (validationError is not null)
+        {
+            return Results.BadRequest(new { error = validationError });
+        }
+
+        var salvo = new RoutingSalvo(
+            Id: request.Id.Trim(),
+            Name: request.Name.Trim(),
+            Entries: request.Entries,
+            Description: string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            UpdatedAt: timeProvider.GetUtcNow());
+
+        var saved = await salvoRepository.UpsertAsync(salvo, cancellationToken).ConfigureAwait(false);
+        return Results.Created($"/api/salvos/{saved.Id}", saved);
+    }
+
+    private static async Task<IResult> UpdateSalvoAsync(
+        string salvoId,
+        UpsertSalvoRequest request,
+        ISalvoRepository salvoRepository,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var validationError = ValidateSalvoRequest(request);
+        if (validationError is not null)
+        {
+            return Results.BadRequest(new { error = validationError });
+        }
+
+        var salvo = new RoutingSalvo(
+            Id: salvoId.Trim(),
+            Name: request.Name.Trim(),
+            Entries: request.Entries,
+            Description: string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            UpdatedAt: timeProvider.GetUtcNow());
+
+        var saved = await salvoRepository.UpsertAsync(salvo, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(saved);
+    }
+
+    private static async Task<IResult> DeleteSalvoAsync(
+        string salvoId,
+        ISalvoRepository salvoRepository,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await salvoRepository.DeleteAsync(salvoId, cancellationToken).ConfigureAwait(false);
+        return deleted
+            ? Results.NoContent()
+            : Results.NotFound(new { error = $"Salvo '{salvoId}' was not found." });
+    }
+
+    private static async Task<IResult> ExecuteSalvoAsync(
+        string salvoId,
+        ISalvoRepository salvoRepository,
+        IDeviceRegistry deviceRegistry,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var salvo = await salvoRepository.GetByIdAsync(salvoId, cancellationToken).ConfigureAwait(false);
+        if (salvo is null)
+        {
+            return Results.NotFound(new { error = $"Salvo '{salvoId}' was not found." });
+        }
+
+        var results = new List<SalvoEntryExecutionResult>(salvo.Entries.Count);
+        var succeededCount = 0;
+        var failedCount = 0;
+
+        foreach (var entry in salvo.Entries)
+        {
+            var level = string.IsNullOrWhiteSpace(entry.Level) ? "Video" : entry.Level;
+            var driver = deviceRegistry.GetDriver(entry.DeviceId);
+            if (driver is not IRouterControl routerControl)
+            {
+                failedCount++;
+                results.Add(new SalvoEntryExecutionResult(
+                    entry.DeviceId,
+                    entry.DestinationIndex,
+                    entry.SourceIndex,
+                    level,
+                    Succeeded: false,
+                    Error: driver is null
+                        ? $"Device '{entry.DeviceId}' is not active."
+                        : $"Device '{entry.DeviceId}' does not support RouterControl."));
+                continue;
+            }
+
+            try
+            {
+                await routerControl.TakeAsync(entry.DestinationIndex, entry.SourceIndex, level, cancellationToken)
+                    .ConfigureAwait(false);
+                succeededCount++;
+                results.Add(new SalvoEntryExecutionResult(
+                    entry.DeviceId,
+                    entry.DestinationIndex,
+                    entry.SourceIndex,
+                    level,
+                    Succeeded: true));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                failedCount++;
+                results.Add(new SalvoEntryExecutionResult(
+                    entry.DeviceId,
+                    entry.DestinationIndex,
+                    entry.SourceIndex,
+                    level,
+                    Succeeded: false,
+                    Error: ex.Message));
+            }
+        }
+
+        var executionResult = new SalvoExecutionResult(
+            SalvoId: salvo.Id,
+            SalvoName: salvo.Name,
+            AllSucceeded: failedCount == 0,
+            SucceededCount: succeededCount,
+            FailedCount: failedCount,
+            Results: results,
+            ExecutedAt: timeProvider.GetUtcNow());
+
+        return Results.Ok(executionResult);
+    }
+
+    private static string? ValidateSalvoRequest(UpsertSalvoRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            return "Salvo Name is required.";
+        }
+
+        if (request.Entries is null || request.Entries.Count == 0)
+        {
+            return "Salvo must contain at least one crosspoint entry.";
+        }
+
+        foreach (var entry in request.Entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.DeviceId))
+            {
+                return "Every salvo entry must have a non-empty DeviceId.";
+            }
+
+            if (entry.DestinationIndex < 0 || entry.SourceIndex < 0)
+            {
+                return "Salvo entry DestinationIndex and SourceIndex must be non-negative.";
+            }
+        }
+
+        return null;
     }
 
     private static async Task<IResult> GetTalliesAsync(

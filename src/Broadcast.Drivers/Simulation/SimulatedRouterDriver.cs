@@ -5,7 +5,7 @@ using Broadcast.Core;
 
 namespace Broadcast.Drivers.Simulation;
 
-public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl
+public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRouterLockControl
 {
     private const string DefaultLevel = "Video";
 
@@ -165,6 +165,24 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl
             .ConfigureAwait(false);
 
         return updated;
+    }
+
+    public Task<Crosspoint> SetOutputLockAsync(
+        int destinationIndex,
+        bool isLocked,
+        string level = DefaultLevel,
+        bool forceUnlock = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!string.Equals(level, DefaultLevel, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentOutOfRangeException(nameof(level), level, "Simulated router supports only 'Video' level.");
+        }
+
+        return SetLockAsync(destinationIndex, isLocked, cancellationToken);
     }
 
     public async Task<CommandResult> ExecuteCommandAsync(

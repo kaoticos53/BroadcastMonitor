@@ -217,3 +217,44 @@ export interface SaveTopologyRequest {
   nodes: TopologyNodePosition[];
   edges: TopologyEdge[];
 }
+
+export interface SalvoEntry {
+  deviceId: string;
+  destinationIndex: number;
+  sourceIndex: number;
+  level: string;
+}
+
+export interface RoutingSalvo {
+  id: string;
+  name: string;
+  entries: SalvoEntry[];
+  description?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface UpsertSalvoRequest {
+  id?: string | null;
+  name: string;
+  entries: SalvoEntry[];
+  description?: string | null;
+}
+
+export interface SalvoEntryExecutionResult {
+  deviceId: string;
+  destinationIndex: number;
+  sourceIndex: number;
+  level: string;
+  succeeded: boolean;
+  error?: string | null;
+}
+
+export interface SalvoExecutionResult {
+  salvoId: string;
+  salvoName: string;
+  allSucceeded: boolean;
+  succeededCount: number;
+  failedCount: number;
+  results: SalvoEntryExecutionResult[];
+  executedAt: string;
+}

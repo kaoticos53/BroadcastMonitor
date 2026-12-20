@@ -8,6 +8,8 @@ import type {
   DeviceSummary,
   Parameter,
   RouterPort,
+  RoutingSalvo,
+  SalvoExecutionResult,
   SaveTopologyRequest,
   SendUmdRequest,
   SnmpProfileSummary,
@@ -15,6 +17,7 @@ import type {
   TopologyLayout,
   UmdUpdate,
   UpsertDeviceRequest,
+  UpsertSalvoRequest,
 } from '../types/broadcast';
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
@@ -129,6 +132,53 @@ export const apiClient = {
     return request(`/api/devices/${encodeURIComponent(deviceId)}/take`, {
       method: 'POST',
       body: JSON.stringify({ destinationIndex, sourceIndex, level }),
+    });
+  },
+
+  setOutputLock(
+    deviceId: string,
+    destinationIndex: number,
+    isLocked: boolean,
+    level = 'Video',
+    forceUnlock = false,
+  ): Promise<Crosspoint> {
+    const action = isLocked ? 'lock' : 'unlock';
+    return request(
+      `/api/devices/${encodeURIComponent(deviceId)}/outputs/${destinationIndex}/${action}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ level, forceUnlock }),
+      },
+    );
+  },
+
+  getSalvos(): Promise<RoutingSalvo[]> {
+    return request('/api/salvos');
+  },
+
+  createSalvo(payload: UpsertSalvoRequest): Promise<RoutingSalvo> {
+    return request('/api/salvos', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSalvo(salvoId: string, payload: UpsertSalvoRequest): Promise<RoutingSalvo> {
+    return request(`/api/salvos/${encodeURIComponent(salvoId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteSalvo(salvoId: string): Promise<void> {
+    return request(`/api/salvos/${encodeURIComponent(salvoId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  executeSalvo(salvoId: string): Promise<SalvoExecutionResult> {
+    return request(`/api/salvos/${encodeURIComponent(salvoId)}/execute`, {
+      method: 'POST',
     });
   },
 
