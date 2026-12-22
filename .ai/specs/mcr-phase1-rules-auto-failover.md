@@ -1,7 +1,7 @@
 # Spec: Fase A1 — Motor de Reglas y Auto-Failover (`Trigger → Action`)
 
 - **Slug**: `mcr-phase1-rules-auto-failover`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -34,16 +34,16 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `AutomationRuleEvaluatorTests` (puro): valida `AlarmActive`, `ConnectionLost`, `SignalLos`, `ParameterThreshold`, *hold-off* (no dispara antes de N s), cancelación si se limpia antes de expirar y *cooldown* (anti-rebote).
   - `SqliteAutomationRuleRepositoryTests` (SQLite in-memory): CRUD de reglas e historial de ejecuciones.
   - `AutomationEngineServiceTests` (con `FakeTimeProvider` + `InMemoryEventBus` + fakes ISP): simula `SIGNAL_LOS` durante 4 s → dispara `ExecuteSalvo` + `SendTally(Amber)` y publica `AutomationRuleTriggeredEvent`.
   - `AutomationApiIntegrationTests`: CRUD, *dry-run*, RBAC (`Viewer` lee, solo `Admin` edita/prueba), `AuditLogs` y recepción SignalR.
-- [ ] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
+- [x] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
 
 ## 5. Criterios de Aceptación
-- [ ] Una regla `SIGNAL_LOS` / `CONNECTION_LOST` respeta `HoldOffSeconds` y `CooldownSeconds` sin disparos espurios.
-- [ ] Las ejecuciones se persisten en SQLite, se auditan en `AuditLogs` y se notifican en vivo vía SignalR.
-- [ ] `AutomationRulesPanel` permite crear, activar/desactivar, probar en *dry-run* y revisar el historial respetando RBAC.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] Una regla `SIGNAL_LOS` / `CONNECTION_LOST` respeta `HoldOffSeconds` y `CooldownSeconds` sin disparos espurios.
+- [x] Las ejecuciones se persisten en SQLite, se auditan en `AuditLogs` y se notifican en vivo vía SignalR.
+- [x] `AutomationRulesPanel` permite crear, activar/desactivar, probar en *dry-run* y revisar el historial respetando RBAC.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
