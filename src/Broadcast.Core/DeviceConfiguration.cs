@@ -8,4 +8,5 @@ public sealed record DeviceConfiguration(
     int Port,
     bool Enabled = true,
     string? ProfilePath = null,
-    string? SettingsJson = null);
+    string? SettingsJson = null,
+    string? BlueprintId = null);

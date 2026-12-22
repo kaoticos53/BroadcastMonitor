@@ -60,6 +60,8 @@ public sealed class DriverFactory : IDriverFactory
         Register("SnmpGeneric", CreateSnmpGenericDriver);
         Register("SimulatedRouter", CreateSimulatedRouterDriver);
         Register("SimulatedTelemetry", CreateSimulatedTelemetryDriver);
+        Register("SimulatedSwitcher", CreateSimulatedSwitcherDriver);
+        Register("SimulatedSignalSource", CreateSimulatedSignalSourceDriver);
 
         if (additionalRegistrations is not null)
         {
@@ -329,6 +331,38 @@ public sealed class DriverFactory : IDriverFactory
             Metadata: metadata);
 
         return new SimulatedTelemetryDriver(device, _eventBus, _pollingScheduler, _timeProvider);
+    }
+
+    private IDeviceDriver CreateSimulatedSwitcherDriver(DeviceConfiguration config)
+    {
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "VisionMixer",
+            Protocol: "Simulated",
+            Endpoint: $"{config.Host}:{config.Port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        return new SimulatedSwitcherDriver(device, _eventBus, _timeProvider);
+    }
+
+    private IDeviceDriver CreateSimulatedSignalSourceDriver(DeviceConfiguration config)
+    {
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "SignalSource",
+            Protocol: "Simulated",
+            Endpoint: $"{config.Host}:{config.Port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        return new SimulatedSignalSourceDriver(device, _eventBus, _timeProvider);
     }
 
     private string ResolveProfilePath(string? profilePath)

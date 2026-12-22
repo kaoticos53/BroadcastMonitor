@@ -1,6 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { apiClient } from '../services/apiClient';
-import type { DeviceConfiguration, SnmpProfileSummary } from '../types/broadcast';
+import type {
+  DeviceBlueprint,
+  DeviceConfiguration,
+  DeviceRole,
+  SnmpProfileSummary,
+} from '../types/broadcast';
+import { formatPortMediaLabel } from '../utils/portMedia';
 
 interface DeviceConfigModalProps {
   open: boolean;
@@ -16,6 +22,8 @@ const DEFAULT_PORTS: Record<string, number> = {
   SnmpGeneric: 161,
   SimulatedRouter: 0,
   SimulatedTelemetry: 0,
+  SimulatedSwitcher: 0,
+  SimulatedSignalSource: 0,
 };
 
 const SETTINGS_PLACEHOLDERS: Record<string, string> = {
@@ -23,6 +31,8 @@ const SETTINGS_PLACEHOLDERS: Record<string, string> = {
   Swp08: '{"matrix":0,"level":0,"inputCount":16,"outputCount":16}',
   TslUmd: '{"version":"5.0","transport":"udp","dleStx":"false"}',
   Nmos: '{"scheme":"http","apiVersion":"v1.3","connectionApiVersion":"v1.1","pollIntervalSeconds":5}',
+  SimulatedSwitcher: '{"linkedTallyDeviceId":"tsl-mv-v5","tallyScreen":"0"}',
+  SimulatedSignalSource: '{"signalName":"CAM 1","videoFormat":"1080p50","mediaLabel":"3G-SDI"}',
 };
 
 const FALLBACK_DRIVERS = [
@@ -33,6 +43,8 @@ const FALLBACK_DRIVERS = [
   'SnmpGeneric',
   'SimulatedRouter',
   'SimulatedTelemetry',
+  'SimulatedSwitcher',
+  'SimulatedSignalSource',
 ];
 
 function createEmptyForm(defaultDriver: string): DeviceConfiguration {
@@ -45,13 +57,25 @@ function createEmptyForm(defaultDriver: string): DeviceConfiguration {
     enabled: true,
     profilePath: '',
     settingsJson: '',
+    blueprintId: '',
   };
+}
+
+function summarizeBlueprintPorts(bp: DeviceBlueprint): string {
+  const ports = bp.ports ?? [];
+  const inCount = ports.filter((p) => p.direction === 'Input').length;
+  const outCount = ports.filter((p) => p.direction === 'Output').length;
+  const mediaSet = Array.from(
+    new Set(ports.map((p) => formatPortMediaLabel(p.mediaType)).filter(Boolean)),
+  );
+  return `${inCount} IN / ${outCount} OUT${mediaSet.length > 0 ? ` · ${mediaSet.join(', ')}` : ''}`;
 }
 
 export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModalProps) {
   const [configs, setConfigs] = useState<DeviceConfiguration[]>([]);
   const [drivers, setDrivers] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<SnmpProfileSummary[]>([]);
+  const [catalog, setCatalog] = useState<DeviceBlueprint[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<DeviceConfiguration>(createEmptyForm('Videohub'));
   const [loading, setLoading] = useState(false);
@@ -62,14 +86,16 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
     setLoading(true);
     setError(null);
     try {
-      const [fetchedConfigs, fetchedDrivers, fetchedProfiles] = await Promise.all([
+      const [fetchedConfigs, fetchedDrivers, fetchedProfiles, fetchedCatalog] = await Promise.all([
         apiClient.getDeviceConfigs(),
         apiClient.getSupportedDrivers(),
         apiClient.getProfiles(),
+        apiClient.getCatalog().catch(() => [] as DeviceBlueprint[]),
       ]);
       setConfigs(fetchedConfigs);
       setDrivers(fetchedDrivers);
       setProfiles(fetchedProfiles);
+      setCatalog(fetchedCatalog);
       if (fetchedDrivers.length > 0 && !editingId) {
         setForm((prev) =>
           fetchedDrivers.includes(prev.driverType)
@@ -83,6 +109,21 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       setLoading(false);
     }
   }, [editingId]);
+
+  const catalogByRole = useMemo(() => {
+    const groups = new Map<DeviceRole, DeviceBlueprint[]>();
+    for (const bp of catalog) {
+      const list = groups.get(bp.role) ?? [];
+      list.push(bp);
+      groups.set(bp.role, list);
+    }
+    return Array.from(groups.entries());
+  }, [catalog]);
+
+  const selectedBlueprint = useMemo(
+    () => (form.blueprintId ? catalog.find((bp) => bp.id === form.blueprintId) ?? null : null),
+    [catalog, form.blueprintId],
+  );
 
   useEffect(() => {
     if (open) {
@@ -106,6 +147,32 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
     }));
   };
 
+  const handleBlueprintChange = (blueprintId: string) => {
+    if (!blueprintId) {
+      setForm((prev) => ({ ...prev, blueprintId: '' }));
+      return;
+    }
+
+    const bp = catalog.find((item) => item.id === blueprintId);
+    if (!bp) return;
+
+    setForm((prev) => ({
+      ...prev,
+      blueprintId: bp.id,
+      name: prev.name.trim().length > 0 ? prev.name : bp.name,
+      driverType: bp.driverType,
+      host:
+        bp.controlTransport === 'Virtual' || bp.driverType.startsWith('Simulated')
+          ? 'simulated'
+          : prev.host === 'simulated'
+            ? ''
+            : prev.host,
+      port: bp.defaultPort,
+      profilePath: bp.snmpProfilePath ?? (bp.driverType.toLowerCase().includes('snmp') ? prev.profilePath : ''),
+      settingsJson: bp.defaultSettingsJson ?? prev.settingsJson,
+    }));
+  };
+
   const handleEdit = (config: DeviceConfiguration) => {
     setEditingId(config.id);
     setError(null);
@@ -113,6 +180,7 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       ...config,
       profilePath: config.profilePath ?? '',
       settingsJson: config.settingsJson ?? '',
+      blueprintId: config.blueprintId ?? '',
     });
   };
 
@@ -136,6 +204,7 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       enabled: form.enabled,
       profilePath: showProfileSelect ? (form.profilePath?.trim() || null) : null,
       settingsJson: form.settingsJson?.trim() || null,
+      blueprintId: form.blueprintId?.trim() || null,
     };
 
     try {
@@ -229,6 +298,54 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
 
           <form className="modal-section device-form" onSubmit={handleSubmit}>
             <h3>{editingId ? `Edit: ${editingId}` : 'New Device Configuration'}</h3>
+
+            {catalog.length > 0 && (
+              <label>
+                Device Catalog Template (optional)
+                <select
+                  value={form.blueprintId ?? ''}
+                  onChange={(e) => handleBlueprintChange(e.target.value)}
+                >
+                  <option value="">— Custom / Manual —</option>
+                  {catalogByRole.map(([role, items]) => (
+                    <optgroup key={role} label={role}>
+                      {items.map((bp) => (
+                        <option key={bp.id} value={bp.id}>
+                          {bp.name} ({bp.controlTransport}:{bp.defaultPort})
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {selectedBlueprint && (
+              <div className="blueprint-card">
+                <div className="blueprint-card-header">
+                  <strong>{selectedBlueprint.controlProtocol}</strong>
+                  <span className="badge badge-info">{selectedBlueprint.role}</span>
+                </div>
+                <p className="blueprint-card-desc">{selectedBlueprint.description}</p>
+                <div className="blueprint-card-meta mono">
+                  {summarizeBlueprintPorts(selectedBlueprint)}
+                </div>
+                {selectedBlueprint.configurationGuide && (
+                  <p className="blueprint-card-guide">
+                    <strong>Config:</strong> {selectedBlueprint.configurationGuide}
+                  </p>
+                )}
+                {selectedBlueprint.operations && selectedBlueprint.operations.length > 0 && (
+                  <ul className="blueprint-ops-list">
+                    {selectedBlueprint.operations.map((op) => (
+                      <li key={op.name}>
+                        <strong>{op.name}:</strong> {op.description}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
 
             <label>
               ID

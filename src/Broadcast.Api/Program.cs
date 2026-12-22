@@ -6,7 +6,9 @@ using Broadcast.Api.Services;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
+using Broadcast.Infrastructure.Catalog;
 using Broadcast.Infrastructure.History;
+using Broadcast.Infrastructure.Lab;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
@@ -54,13 +56,41 @@ var profilesDirectory = !string.IsNullOrWhiteSpace(configuredProfilesDir)
         ? baseProfilesDir
         : contentRootProfilesDir;
 
+var configuredCatalogDir = builder.Configuration["Broadcast:CatalogDirectory"];
+var baseCatalogDir = Path.Combine(AppContext.BaseDirectory, "catalog");
+var contentRootCatalogDir = Path.Combine(builder.Environment.ContentRootPath, "catalog");
+var catalogDirectory = !string.IsNullOrWhiteSpace(configuredCatalogDir)
+    ? configuredCatalogDir
+    : Directory.Exists(baseCatalogDir)
+        ? baseCatalogDir
+        : contentRootCatalogDir;
+
+var configuredLabDir = builder.Configuration["Broadcast:LabScenariosDirectory"];
+var baseLabDir = Path.Combine(AppContext.BaseDirectory, "simulators", "lab");
+var contentRootLabDir = Path.Combine(builder.Environment.ContentRootPath, "simulators", "lab");
+var labScenariosDirectory = !string.IsNullOrWhiteSpace(configuredLabDir)
+    ? configuredLabDir
+    : Directory.Exists(baseLabDir)
+        ? baseLabDir
+        : contentRootLabDir;
+
+var labOptions = new StudioLabOptions();
+builder.Configuration.GetSection(StudioLabOptions.SectionName).Bind(labOptions);
+if (string.IsNullOrWhiteSpace(labOptions.ScenariosDirectory))
+{
+    labOptions.ScenariosDirectory = labScenariosDirectory;
+}
+
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(labOptions);
 builder.Services.AddSingleton<IEventBus, InMemoryEventBus>();
 builder.Services.AddSingleton<PollingScheduler>();
 builder.Services.AddSingleton<IPollingScheduler>(sp => sp.GetRequiredService<PollingScheduler>());
 builder.Services.AddSingleton<IDeviceRegistry, InMemoryDeviceRegistry>();
 builder.Services.AddSingleton<IMonitoringStateStore, InMemoryMonitoringStateStore>();
 builder.Services.AddSingleton<SnmpProfileLoader>();
+builder.Services.AddSingleton(new DeviceCatalogOptions(catalogDirectory));
+builder.Services.AddSingleton<IDeviceCatalogProvider, JsonDeviceCatalogLoader>();
 builder.Services.AddSingleton(new DriverFactoryOptions(profilesDirectory));
 builder.Services.AddSingleton<IDriverFactory, DriverFactory>();
 
@@ -93,11 +123,13 @@ builder.Services.AddScoped<IAlarmHistoryRepository, SqliteAlarmHistoryRepository
 builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
 builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
 builder.Services.AddScoped<IAuditLogRepository, SqliteAuditLogRepository>();
+builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService<EventBusBridgeService>();
+builder.Services.AddHostedService<SwitcherTallyBridgeService>();
 builder.Services.AddHostedService<TelemetryRecorderService>();
 builder.Services.AddHostedService<RetentionCleanupService>();
 
@@ -122,7 +154,8 @@ using (var scope = app.Services.CreateScope())
             "Port" INTEGER NOT NULL,
             "Enabled" INTEGER NOT NULL,
             "ProfilePath" TEXT NULL,
-            "SettingsJson" TEXT NULL
+            "SettingsJson" TEXT NULL,
+            "BlueprintId" TEXT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_DeviceConfigurations_Enabled" ON "DeviceConfigurations" ("Enabled");
 
@@ -178,6 +211,8 @@ using (var scope = app.Services.CreateScope())
         CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Timestamp" ON "AuditLogs" ("Timestamp");
         CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Action" ON "AuditLogs" ("Action");
         """);
+
+    EnsureBlueprintIdColumnExists(dbContext);
 }
 
 if (!app.Environment.IsDevelopment())
@@ -192,6 +227,8 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapMonitoringEndpoints();
 app.MapConfigEndpoints();
+app.MapCatalogEndpoints();
+app.MapStudioLabEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())
@@ -201,6 +238,39 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+static void EnsureBlueprintIdColumnExists(AppDbContext dbContext)
+{
+    var connection = dbContext.Database.GetDbConnection();
+    var shouldClose = connection.State != System.Data.ConnectionState.Open;
+    if (shouldClose)
+    {
+        connection.Open();
+    }
+
+    try
+    {
+        using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText = """PRAGMA table_info("DeviceConfigurations");""";
+        using var reader = checkCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), "BlueprintId", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+    }
+    finally
+    {
+        if (shouldClose)
+        {
+            connection.Close();
+        }
+    }
+
+    dbContext.Database.ExecuteSqlRaw("""ALTER TABLE "DeviceConfigurations" ADD COLUMN "BlueprintId" TEXT NULL;""");
+}
 
 static void EnsureSqliteDirectoryExists(string connectionString)
 {

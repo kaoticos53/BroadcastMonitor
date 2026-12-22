@@ -9,8 +9,10 @@ import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { SalvoPanel } from './components/SalvoPanel';
 import { StatusBar } from './components/StatusBar';
+import { StudioLabDrawer } from './components/StudioLabDrawer';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TopologyView } from './components/TopologyView';
+import { VirtualStudioView } from './components/VirtualStudioView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
 import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
 import type {
@@ -24,6 +26,9 @@ import type {
   RouterPort,
   RoutingSalvo,
   SendUmdRequest,
+  SetSignalStateRequest,
+  SignalEssence,
+  SwitcherState,
   UmdUpdate,
   UpsertDeviceRequest,
   UpsertSalvoRequest,
@@ -52,6 +57,9 @@ export function App() {
   const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
   const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
+  const [switcherByDevice, setSwitcherByDevice] = useState<Record<string, SwitcherState>>({});
+  const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
+  const [signalEssenceSeq, setSignalEssenceSeq] = useState(0);
   const [salvos, setSalvos] = useState<RoutingSalvo[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [loading, setLoading] = useState(false);
@@ -59,12 +67,15 @@ export function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
+  const [labAvailable, setLabAvailable] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'audit'>('operations');
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'audit'>('operations');
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
+  const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -84,6 +95,10 @@ export function App() {
         }
         return fetchedDevices[0]?.id ?? null;
       });
+      void apiClient
+        .getLabScenarios()
+        .then(() => setLabAvailable(true))
+        .catch(() => setLabAvailable(false));
     } catch (err) {
       setGlobalError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -135,6 +150,56 @@ export function App() {
         void loadSnapshot();
       });
   }, [loadSnapshot]);
+
+  const loadTopologyLiveState = useCallback(async () => {
+    try {
+      const live = await apiClient.getTopologyLiveState();
+      setPortsByDevice((prev) => ({ ...prev, ...live.portsByDevice }));
+      setCrosspointsByDevice((prev) => ({ ...prev, ...live.crosspointsByDevice }));
+      setTalliesByDevice((prev) => ({ ...prev, ...live.talliesByDevice }));
+      setParametersByDevice((prev) => ({ ...prev, ...live.parametersByDevice }));
+      return;
+    } catch {
+      // Fall back to per-device REST endpoints (e.g. if an older API instance is running).
+    }
+
+    const routerDevices = devices.filter((d) => d.capabilities.includes('RouterControl'));
+    const tallyDevices = devices.filter((d) => d.capabilities.includes('TallyDisplay'));
+
+    await Promise.allSettled([
+      ...routerDevices.map(async (d) => {
+        const [ports, crosspoints] = await Promise.all([
+          apiClient.getPorts(d.id),
+          apiClient.getCrosspoints(d.id),
+        ]);
+        setPortsByDevice((prev) => ({ ...prev, [d.id]: ports }));
+        setCrosspointsByDevice((prev) => ({ ...prev, [d.id]: crosspoints }));
+      }),
+      ...tallyDevices.map(async (d) => {
+        const displays = await apiClient.getTallies(d.id);
+        setTalliesByDevice((prev) => ({ ...prev, [d.id]: displays }));
+      }),
+    ]);
+  }, [devices]);
+
+  const hydrateStudioState = useCallback(async () => {
+    await loadTopologyLiveState();
+    const switcherDevices = devices.filter((d) => d.capabilities.includes('SwitcherControl'));
+    await Promise.allSettled(
+      switcherDevices.map(async (d) => {
+        const sw = await apiClient.getSwitcherState(d.id);
+        setSwitcherByDevice((prev) => ({ ...prev, [d.id]: sw }));
+      }),
+    );
+  }, [devices, loadTopologyLiveState]);
+
+  useEffect(() => {
+    if (activeView === 'topology' && devices.length > 0) {
+      void loadTopologyLiveState();
+    } else if (activeView === 'studio' && devices.length > 0) {
+      void hydrateStudioState();
+    }
+  }, [activeView, devices.length, loadTopologyLiveState, hydrateStudioState]);
 
   useEffect(() => {
     if (selectedDevice) {
@@ -199,9 +264,29 @@ export function App() {
         ),
       );
     },
+    onTopologyUpdated: () => {
+      setTopologyUpdateSeq((n) => n + 1);
+    },
+    onSwitcherStateChanged: (event) => {
+      setSwitcherByDevice((prev) => ({ ...prev, [event.deviceId]: event.state }));
+    },
+    onSignalEssenceChanged: (event) => {
+      setSignalEssencesByDevice((prev) => {
+        const current = prev[event.deviceId] ?? [];
+        const next = current.filter((e) => e.sourcePortIndex !== event.essence.sourcePortIndex);
+        next.push(event.essence);
+        next.sort((a, b) => a.sourcePortIndex - b.sourcePortIndex);
+        return { ...prev, [event.deviceId]: next };
+      });
+      setSignalEssenceSeq((n) => n + 1);
+    },
     onReconnected: () => {
       void loadSnapshot();
-      if (selectedDevice) {
+      if (activeView === 'topology') {
+        void loadTopologyLiveState();
+      } else if (activeView === 'studio') {
+        void hydrateStudioState();
+      } else if (selectedDevice) {
         void loadDeviceDetails(selectedDevice);
       }
     },
@@ -268,32 +353,84 @@ export function App() {
     }
   };
 
+  const handleRouteForDevice = useCallback(
+    async (
+      deviceId: string,
+      destinationIndex: number,
+      sourceIndex: number,
+      level: string,
+    ) => {
+      const updated = await apiClient.routeCrosspoint(
+        deviceId,
+        destinationIndex,
+        sourceIndex,
+        level,
+      );
+      setCrosspointsByDevice((prev) => {
+        const current = prev[deviceId] ?? [];
+        const next = current.filter(
+          (c) =>
+            !(
+              c.level.toLowerCase() === updated.level.toLowerCase() &&
+              c.destinationIndex === updated.destinationIndex
+            ),
+        );
+        next.push(updated);
+        next.sort((a, b) => a.destinationIndex - b.destinationIndex);
+        return { ...prev, [deviceId]: next };
+      });
+    },
+    [],
+  );
+
   const handleRoute = async (
     destinationIndex: number,
     sourceIndex: number,
     level: string,
   ) => {
     if (!selectedDevice) return;
-    const updated = await apiClient.routeCrosspoint(
-      selectedDevice.id,
-      destinationIndex,
-      sourceIndex,
-      level,
-    );
-    setCrosspointsByDevice((prev) => {
-      const current = prev[selectedDevice.id] ?? [];
-      const next = current.filter(
-        (c) =>
-          !(
-            c.level.toLowerCase() === updated.level.toLowerCase() &&
-            c.destinationIndex === updated.destinationIndex
-          ),
-      );
-      next.push(updated);
-      next.sort((a, b) => a.destinationIndex - b.destinationIndex);
-      return { ...prev, [selectedDevice.id]: next };
-    });
+    await handleRouteForDevice(selectedDevice.id, destinationIndex, sourceIndex, level);
   };
+
+  const handleToggleLockForDevice = useCallback(
+    async (
+      deviceId: string,
+      destinationIndex: number,
+      isLocked: boolean,
+      level: string,
+    ) => {
+      const updated = await apiClient.setOutputLock(
+        deviceId,
+        destinationIndex,
+        isLocked,
+        level,
+      );
+      setCrosspointsByDevice((prev) => {
+        const current = prev[deviceId] ?? [];
+        const next = current.filter(
+          (c) =>
+            !(
+              c.level.toLowerCase() === updated.level.toLowerCase() &&
+              c.destinationIndex === updated.destinationIndex
+            ),
+        );
+        next.push(updated);
+        next.sort((a, b) => a.destinationIndex - b.destinationIndex);
+        return { ...prev, [deviceId]: next };
+      });
+      setPortsByDevice((prev) => ({
+        ...prev,
+        [deviceId]: (prev[deviceId] ?? []).map((p) =>
+          p.direction === 'Output' &&
+          p.index === destinationIndex &&
+          (!p.level || p.level.toLowerCase() === level.toLowerCase())
+            ? { ...p, isLocked: updated.isLocked }
+            : p,
+        ),
+      }));
+    },
+    [],
+  );
 
   const handleToggleLock = async (
     destinationIndex: number,
@@ -301,35 +438,7 @@ export function App() {
     level: string,
   ) => {
     if (!selectedDevice) return;
-    const updated = await apiClient.setOutputLock(
-      selectedDevice.id,
-      destinationIndex,
-      isLocked,
-      level,
-    );
-    setCrosspointsByDevice((prev) => {
-      const current = prev[selectedDevice.id] ?? [];
-      const next = current.filter(
-        (c) =>
-          !(
-            c.level.toLowerCase() === updated.level.toLowerCase() &&
-            c.destinationIndex === updated.destinationIndex
-          ),
-      );
-      next.push(updated);
-      next.sort((a, b) => a.destinationIndex - b.destinationIndex);
-      return { ...prev, [selectedDevice.id]: next };
-    });
-    setPortsByDevice((prev) => ({
-      ...prev,
-      [selectedDevice.id]: (prev[selectedDevice.id] ?? []).map((p) =>
-        p.direction === 'Output' &&
-        p.index === destinationIndex &&
-        (!p.level || p.level.toLowerCase() === level.toLowerCase())
-          ? { ...p, isLocked: updated.isLocked }
-          : p,
-      ),
-    }));
+    await handleToggleLockForDevice(selectedDevice.id, destinationIndex, isLocked, level);
   };
 
   const handleSaveSalvo = async (id: string | null, payload: UpsertSalvoRequest) => {
@@ -358,14 +467,68 @@ export function App() {
     return result;
   };
 
+  const handleSendTallyForDevice = useCallback(
+    async (deviceId: string, payload: SendUmdRequest) => {
+      const sent = await apiClient.sendTally(deviceId, payload);
+      setTalliesByDevice((prev) => ({
+        ...prev,
+        [deviceId]: upsertUmdList(prev[deviceId] ?? [], sent),
+      }));
+    },
+    [],
+  );
+
   const handleSendTally = async (payload: SendUmdRequest) => {
     if (!selectedDevice) return;
-    const sent = await apiClient.sendTally(selectedDevice.id, payload);
-    setTalliesByDevice((prev) => ({
-      ...prev,
-      [selectedDevice.id]: upsertUmdList(prev[selectedDevice.id] ?? [], sent),
-    }));
+    await handleSendTallyForDevice(selectedDevice.id, payload);
   };
+
+  const handleSwitcherPreview = useCallback(async (deviceId: string, sourceIndex: number) => {
+    const updated = await apiClient.selectSwitcherPreview(deviceId, sourceIndex);
+    setSwitcherByDevice((prev) => ({ ...prev, [deviceId]: updated }));
+  }, []);
+
+  const handleSwitcherProgram = useCallback(async (deviceId: string, sourceIndex: number) => {
+    const updated = await apiClient.selectSwitcherProgram(deviceId, sourceIndex);
+    setSwitcherByDevice((prev) => ({ ...prev, [deviceId]: updated }));
+  }, []);
+
+  const handleSwitcherCut = useCallback(async (deviceId: string) => {
+    const updated = await apiClient.cutSwitcher(deviceId);
+    setSwitcherByDevice((prev) => ({ ...prev, [deviceId]: updated }));
+  }, []);
+
+  const handleSetSignalState = useCallback(async (deviceId: string, payload: SetSignalStateRequest) => {
+    const updated = await apiClient.setDeviceSignalState(deviceId, payload);
+    setSignalEssencesByDevice((prev) => {
+      const current = prev[deviceId] ?? [];
+      const next = current.filter((e) => e.sourcePortIndex !== updated.sourcePortIndex);
+      next.push(updated);
+      next.sort((a, b) => a.sourcePortIndex - b.sourcePortIndex);
+      return { ...prev, [deviceId]: next };
+    });
+    setSignalEssenceSeq((n) => n + 1);
+  }, []);
+
+  const handleCreateDemoSwitcher = useCallback(async () => {
+    const firstTally = devices.find((d) => d.capabilities.includes('TallyDisplay'));
+    const settingsJson = firstTally
+      ? JSON.stringify({ linkedTallyDeviceId: firstTally.id, tallyScreen: '0' })
+      : undefined;
+    await apiClient.createDeviceConfig({
+      id: 'sim-mixer-1',
+      name: 'Studio Vision Mixer',
+      driverType: 'SimulatedSwitcher',
+      host: 'simulated',
+      port: 0,
+      enabled: true,
+      settingsJson: settingsJson ?? null,
+      blueprintId: 'virtual-vision-mixer',
+    });
+    await loadSnapshot();
+    const sw = await apiClient.getSwitcherState('sim-mixer-1');
+    setSwitcherByDevice((prev) => ({ ...prev, ['sim-mixer-1']: sw }));
+  }, [devices, loadSnapshot]);
 
   const handleAcknowledge = async (alarmId: string) => {
     const acked = await apiClient.acknowledgeAlarm(alarmId, 'operator');
@@ -387,6 +550,8 @@ export function App() {
         criticalAlarmsCount={criticalAlarmsCount}
         loading={loading}
         authStatus={authStatus}
+        labAvailable={labAvailable}
+        onOpenLab={() => setLabOpen(true)}
         onRefresh={() => void loadSnapshot()}
         onOpenLogin={() => setLoginOpen(true)}
         onLogout={handleLogout}
@@ -411,6 +576,13 @@ export function App() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${activeView === 'studio' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('studio')}
+        >
+          Virtual Studio
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${activeView === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveView('audit')}
         >
@@ -422,15 +594,48 @@ export function App() {
         <main className="topology-main">
           <AuditLogPanel />
         </main>
+      ) : activeView === 'studio' ? (
+        <main className="topology-main">
+          <VirtualStudioView
+            devices={devices}
+            portsByDevice={portsByDevice}
+            crosspointsByDevice={crosspointsByDevice}
+            talliesByDevice={talliesByDevice}
+            switcherByDevice={switcherByDevice}
+            signalEssencesByDevice={signalEssencesByDevice}
+            salvos={salvos}
+            authStatus={authStatus}
+            onHydrate={hydrateStudioState}
+            onRoute={handleRouteForDevice}
+            onToggleLock={handleToggleLockForDevice}
+            onExecuteSalvo={handleExecuteSalvo}
+            onSendTally={handleSendTallyForDevice}
+            onSelectPreview={handleSwitcherPreview}
+            onSelectProgram={handleSwitcherProgram}
+            onCut={handleSwitcherCut}
+            onCreateDemoSwitcher={handleCreateDemoSwitcher}
+          />
+        </main>
       ) : activeView === 'topology' ? (
         <main className="topology-main">
           <TopologyView
             devices={devices}
             alarms={alarms}
+            portsByDevice={portsByDevice}
+            crosspointsByDevice={crosspointsByDevice}
+            talliesByDevice={talliesByDevice}
+            parametersByDevice={parametersByDevice}
+            authStatus={authStatus}
+            topologyUpdateSeq={topologyUpdateSeq}
+            signalEssenceSeq={signalEssenceSeq}
             onInspectDevice={(deviceId) => {
               setSelectedDeviceId(deviceId);
               setActiveView('operations');
             }}
+            onHydrateLiveState={loadTopologyLiveState}
+            onQuickRoute={handleRouteForDevice}
+            onQuickToggleLock={handleToggleLockForDevice}
+            onSetSignalState={handleSetSignalState}
           />
         </main>
       ) : (
@@ -503,6 +708,17 @@ export function App() {
         open={manageOpen}
         onClose={() => setManageOpen(false)}
         onChanged={loadSnapshot}
+      />
+
+      <StudioLabDrawer
+        open={labOpen}
+        devices={devices}
+        authStatus={authStatus}
+        onClose={() => setLabOpen(false)}
+        onScenarioApplied={async () => {
+          await loadSnapshot();
+          await loadTopologyLiveState();
+        }}
       />
 
       <LoginModal

@@ -6,21 +6,34 @@ import type {
   AuthStatus,
   CommandResult,
   Crosspoint,
+  DeviceBlueprint,
   DeviceConfiguration,
   DeviceSummary,
+  LabApplyResult,
+  LabFaultRequest,
+  LabFaultResult,
   LoginResponse,
   Parameter,
+  PortCompatibilityResult,
   RouterPort,
   RoutingSalvo,
   SalvoExecutionResult,
   SaveTopologyRequest,
   SendUmdRequest,
+  SetSignalStateRequest,
+  SignalEssence,
+  SignalProbeResult,
   SnmpProfileSummary,
+  StudioLabScenario,
+  SwitcherState,
   TelemetrySample,
   TopologyLayout,
+  TopologyLiveState,
+  TopologySummary,
   UmdUpdate,
   UpsertDeviceRequest,
   UpsertSalvoRequest,
+  ValidateTopologyLinkRequest,
 } from '../types/broadcast';
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
@@ -290,6 +303,112 @@ export const apiClient = {
   saveTopology(payload: SaveTopologyRequest): Promise<TopologyLayout> {
     return request('/api/topology', {
       method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getTopologies(): Promise<TopologySummary[]> {
+    return request('/api/topologies');
+  },
+
+  getTopologyById(topologyId: string): Promise<TopologyLayout> {
+    return request(`/api/topologies/${encodeURIComponent(topologyId)}`);
+  },
+
+  saveTopologyById(topologyId: string, payload: SaveTopologyRequest): Promise<TopologyLayout> {
+    return request(`/api/topologies/${encodeURIComponent(topologyId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteTopology(topologyId: string): Promise<void> {
+    return request(`/api/topologies/${encodeURIComponent(topologyId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  getTopologyLiveState(): Promise<TopologyLiveState> {
+    return request('/api/topology/live-state');
+  },
+
+  getCatalog(): Promise<DeviceBlueprint[]> {
+    return request('/api/catalog');
+  },
+
+  getCatalogItem(blueprintId: string): Promise<DeviceBlueprint> {
+    return request(`/api/catalog/${encodeURIComponent(blueprintId)}`);
+  },
+
+  validateTopologyLink(payload: ValidateTopologyLinkRequest): Promise<PortCompatibilityResult> {
+    return request('/api/topology/validate-link', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getSwitcherState(deviceId: string): Promise<SwitcherState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/switcher`);
+  },
+
+  selectSwitcherPreview(deviceId: string, sourceIndex: number): Promise<SwitcherState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/switcher/preview`, {
+      method: 'POST',
+      body: JSON.stringify({ sourceIndex }),
+    });
+  },
+
+  selectSwitcherProgram(deviceId: string, sourceIndex: number): Promise<SwitcherState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/switcher/program`, {
+      method: 'POST',
+      body: JSON.stringify({ sourceIndex }),
+    });
+  },
+
+  cutSwitcher(deviceId: string): Promise<SwitcherState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/switcher/cut`, {
+      method: 'POST',
+    });
+  },
+
+  getTopologySignals(topologyId: string): Promise<Record<string, SignalEssence | null>> {
+    return request(`/api/topology/${encodeURIComponent(topologyId)}/signals`);
+  },
+
+  probeTopologyPoint(
+    topologyId: string,
+    options: { nodeId: string; portIndex?: number | null; direction?: 'in' | 'out'; level?: string },
+  ): Promise<SignalProbeResult> {
+    const params = new URLSearchParams();
+    params.set('nodeId', options.nodeId);
+    if (options.portIndex !== null && options.portIndex !== undefined) {
+      params.set('portIndex', String(options.portIndex));
+    }
+    if (options.direction) params.set('direction', options.direction);
+    if (options.level) params.set('level', options.level);
+    return request(`/api/topology/${encodeURIComponent(topologyId)}/probe?${params.toString()}`);
+  },
+
+  setDeviceSignalState(deviceId: string, payload: SetSignalStateRequest): Promise<SignalEssence> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/signal-state`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  getLabScenarios(): Promise<StudioLabScenario[]> {
+    return request('/api/lab/scenarios');
+  },
+
+  applyLabScenario(scenarioId: string): Promise<LabApplyResult> {
+    return request(`/api/lab/scenarios/${encodeURIComponent(scenarioId)}/apply`, {
+      method: 'POST',
+    });
+  },
+
+  injectLabFault(payload: LabFaultRequest): Promise<LabFaultResult> {
+    return request('/api/lab/faults', {
+      method: 'POST',
       body: JSON.stringify(payload),
     });
   },

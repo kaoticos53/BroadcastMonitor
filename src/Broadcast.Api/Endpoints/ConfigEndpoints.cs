@@ -56,7 +56,8 @@ public static class ConfigEndpoints
             Port: request.Port,
             Enabled: request.Enabled,
             ProfilePath: request.ProfilePath,
-            SettingsJson: request.SettingsJson);
+            SettingsJson: request.SettingsJson,
+            BlueprintId: request.BlueprintId);
 
         try
         {
@@ -91,7 +92,8 @@ public static class ConfigEndpoints
             Port: request.Port,
             Enabled: request.Enabled,
             ProfilePath: request.ProfilePath,
-            SettingsJson: request.SettingsJson);
+            SettingsJson: request.SettingsJson,
+            BlueprintId: request.BlueprintId);
 
         try
         {

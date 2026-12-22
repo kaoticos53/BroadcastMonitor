@@ -68,6 +68,16 @@ public sealed class InMemoryDeviceRegistry : IDeviceRegistry
             capabilities.Add("TallyDisplay");
         }
 
+        if (driver is ISwitcherControl)
+        {
+            capabilities.Add("SwitcherControl");
+        }
+
+        if (driver is ISignalSourceProvider)
+        {
+            capabilities.Add("SignalSourceProvider");
+        }
+
         return capabilities;
     }
 }

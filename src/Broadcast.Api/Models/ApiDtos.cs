@@ -50,7 +50,8 @@ public sealed record DeviceConfigurationRequest(
     int Port,
     bool Enabled = true,
     string? ProfilePath = null,
-    string? SettingsJson = null);
+    string? SettingsJson = null,
+    string? BlueprintId = null);
 
 public sealed record SnmpProfileSummaryDto(
     string FileName,
@@ -62,7 +63,37 @@ public sealed record SnmpProfileSummaryDto(
 
 public sealed record SaveTopologyRequest(
     IReadOnlyList<TopologyNodePosition>? Nodes,
-    IReadOnlyList<TopologyEdge>? Edges);
+    IReadOnlyList<TopologyEdge>? Edges,
+    string? Name = null,
+    string? Description = null);
+
+public sealed record TopologyUpdatedNotification(
+    string TopologyId,
+    string Name,
+    bool Deleted,
+    DateTimeOffset UpdatedAt);
+
+public sealed record TopologyLiveStateDto(
+    IReadOnlyDictionary<string, IReadOnlyList<RouterPort>> PortsByDevice,
+    IReadOnlyDictionary<string, IReadOnlyList<Crosspoint>> CrosspointsByDevice,
+    IReadOnlyDictionary<string, IReadOnlyList<UmdUpdate>> TalliesByDevice,
+    IReadOnlyDictionary<string, IReadOnlyList<Parameter>> ParametersByDevice);
+
+public sealed record ValidateTopologyLinkRequest(
+    string? SourceBlueprintId,
+    int? SourcePortIndex,
+    PortMediaType? SourceMediaType,
+    string? TargetBlueprintId,
+    int? TargetPortIndex,
+    PortMediaType? TargetMediaType);
+
+public sealed record SelectSwitcherSourceRequest(
+    int SourceIndex);
+
+public sealed record SetSignalStateRequest(
+    int PortIndex,
+    SignalPresence Presence,
+    bool SyncLocked = true);
 
 public sealed record SetOutputLockRequest(
     string Level = "Video",

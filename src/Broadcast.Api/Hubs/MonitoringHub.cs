@@ -12,6 +12,9 @@ public static class MonitoringHubEvents
     public const string RouterInventoryChanged = "RouterInventoryChanged";
     public const string ConnectionStateChanged = "ConnectionStateChanged";
     public const string TallyChanged = "TallyChanged";
+    public const string TopologyUpdated = "TopologyUpdated";
+    public const string SwitcherStateChanged = "SwitcherStateChanged";
+    public const string SignalEssenceChanged = "SignalEssenceChanged";
 }
 
 public sealed class MonitoringHub : Hub

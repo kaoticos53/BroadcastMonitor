@@ -162,6 +162,214 @@ export interface DeviceConfiguration {
   enabled: boolean;
   profilePath?: string | null;
   settingsJson?: string | null;
+  blueprintId?: string | null;
+}
+
+export type PortMediaType =
+  | 'Generic'
+  | 'Sdi3G'
+  | 'Sdi12G'
+  | 'FiberSt2110'
+  | 'AesAudio'
+  | 'Madi'
+  | 'Dante'
+  | 'TslUmd'
+  | 'Gpi'
+  | 'Genlock'
+  | 'Ptp'
+  | 'EthernetControl'
+  | 'Rs232'
+  | 'Rs422'
+  | 'AcPower';
+
+export type DeviceRole =
+  | 'Ingest'
+  | 'Production'
+  | 'Mcr'
+  | 'Playout'
+  | 'Distribution'
+  | 'Infrastructure';
+
+export type ControlTransportKind =
+  | 'Tcp'
+  | 'Udp'
+  | 'Serial'
+  | 'HttpRest'
+  | 'WebSocket'
+  | 'Snmp'
+  | 'Virtual';
+
+export interface PortBlueprint {
+  index: number;
+  label: string;
+  direction: RouterPortDirection;
+  mediaType: PortMediaType;
+  protocolName?: string | null;
+  description?: string | null;
+}
+
+export interface OperationDescriptor {
+  name: string;
+  description: string;
+  capability?: string | null;
+}
+
+export interface DeviceBlueprint {
+  id: string;
+  name: string;
+  role: DeviceRole;
+  driverType: string;
+  controlTransport: ControlTransportKind;
+  defaultPort: number;
+  controlProtocol: string;
+  description: string;
+  configurationGuide?: string | null;
+  snmpProfilePath?: string | null;
+  defaultSettingsJson?: string | null;
+  ports?: PortBlueprint[] | null;
+  operations?: OperationDescriptor[] | null;
+}
+
+export interface PortCompatibilityResult {
+  isCompatible: boolean;
+  severity: 'Ok' | 'Info' | 'Warning' | 'Error';
+  warningMessage?: string | null;
+  suggestion?: string | null;
+}
+
+export interface ValidateTopologyLinkRequest {
+  sourceBlueprintId?: string | null;
+  sourcePortIndex?: number | null;
+  sourceMediaType?: PortMediaType | null;
+  targetBlueprintId?: string | null;
+  targetPortIndex?: number | null;
+  targetMediaType?: PortMediaType | null;
+}
+
+export type SwitcherBus = 'Program' | 'Preview';
+
+export type SwitcherTransitionType = 'Cut' | 'Auto';
+
+export interface SwitcherSource {
+  index: number;
+  label: string;
+}
+
+export interface SwitcherState {
+  deviceId: string;
+  programSourceIndex: number;
+  previewSourceIndex: number;
+  sources: SwitcherSource[];
+  lastTransition: SwitcherTransitionType;
+  updatedAt?: string | null;
+}
+
+export interface SwitcherStateChangedEvent {
+  deviceId: string;
+  state: SwitcherState;
+  occurredAt: string;
+  previousState?: SwitcherState | null;
+}
+
+export type SignalPresence =
+  | 'Present'
+  | 'Bars'
+  | 'Black'
+  | 'LossOfSignal'
+  | 'Degraded';
+
+export interface SignalEssence {
+  sourceDeviceId: string;
+  sourcePortIndex: number;
+  signalName: string;
+  videoFormat: string;
+  mediaLabel: string;
+  presence: SignalPresence;
+  audioChannels: number;
+  audioLevelDbfs?: number | null;
+  syncLocked: boolean;
+  tallyState: TallyState;
+  updatedAt: string;
+}
+
+export interface SignalEssenceChangedEvent {
+  deviceId: string;
+  essence: SignalEssence;
+  occurredAt: string;
+  previousEssence?: SignalEssence | null;
+}
+
+export interface SignalTraceHopDto {
+  deviceId: string;
+  inputPortIndex?: number | null;
+  outputPortIndex?: number | null;
+  edgeId?: string | null;
+  signalType: SignalType;
+  level?: string | null;
+}
+
+export interface SignalProbeResult {
+  topologyId: string;
+  nodeId: string;
+  portIndex?: number | null;
+  direction: string;
+  essence?: SignalEssence | null;
+  pathHops: SignalTraceHopDto[];
+  isImpacted: boolean;
+  impactReason?: string | null;
+}
+
+export interface SetSignalStateRequest {
+  portIndex: number;
+  presence: SignalPresence;
+  syncLocked?: boolean;
+}
+
+export interface LabSalvoSpec {
+  id: string;
+  name: string;
+  entries: SalvoEntry[];
+  description?: string | null;
+}
+
+export interface StudioLabScenario {
+  id: string;
+  name: string;
+  description: string;
+  mode: string;
+  topologyId: string;
+  topologyName: string;
+  devices: DeviceConfiguration[];
+  topologyNodes: TopologyNodePosition[];
+  topologyEdges: TopologyEdge[];
+  salvos: LabSalvoSpec[];
+  simulatorCommandHint?: string | null;
+}
+
+export interface LabApplyResult {
+  scenarioId: string;
+  topologyId: string;
+  devicesApplied: number;
+  nodesApplied: number;
+  edgesApplied: number;
+  salvosApplied: number;
+  warnings: string[];
+  appliedAt: string;
+}
+
+export interface LabFaultRequest {
+  deviceId: string;
+  faultType: string;
+  latencyMs?: number | null;
+  inputIndex?: number | null;
+}
+
+export interface LabFaultResult {
+  deviceId: string;
+  faultType: string;
+  target: string;
+  succeeded: boolean;
+  message: string;
 }
 
 export interface SnmpProfileSummary {
@@ -194,10 +402,30 @@ export interface AlarmHistoryEntry {
 
 export type TimeRangeKey = '15m' | '1h' | '24h';
 
+export type SignalType =
+  | 'Generic'
+  | 'Sdi'
+  | 'St2110'
+  | 'Audio'
+  | 'Tally'
+  | 'Control'
+  | 'Power'
+  | 'Reference';
+
+export type TopologyNodeKind =
+  | 'Device'
+  | 'VirtualSource'
+  | 'VirtualDestination'
+  | 'Group';
+
 export interface TopologyNodePosition {
   deviceId: string;
   x: number;
   y: number;
+  kind?: TopologyNodeKind;
+  label?: string | null;
+  subtitle?: string | null;
+  groupId?: string | null;
 }
 
 export interface TopologyEdge {
@@ -205,17 +433,49 @@ export interface TopologyEdge {
   sourceDeviceId: string;
   targetDeviceId: string;
   label?: string | null;
+  signalType?: SignalType;
+  sourcePortIndex?: number | null;
+  targetPortIndex?: number | null;
+  level?: string | null;
 }
 
 export interface TopologyLayout {
   nodes: TopologyNodePosition[];
   edges: TopologyEdge[];
   updatedAt: string;
+  id?: string;
+  name?: string;
+  description?: string | null;
+}
+
+export interface TopologySummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  nodeCount: number;
+  edgeCount: number;
+  updatedAt: string;
 }
 
 export interface SaveTopologyRequest {
   nodes: TopologyNodePosition[];
   edges: TopologyEdge[];
+  name?: string | null;
+  description?: string | null;
+}
+
+export interface TopologyUpdatedEvent {
+  topologyId: string;
+  name: string;
+  deleted: boolean;
+  updatedAt: string;
+}
+
+export interface TopologyLiveState {
+  portsByDevice: Record<string, RouterPort[]>;
+  crosspointsByDevice: Record<string, Crosspoint[]>;
+  talliesByDevice: Record<string, UmdUpdate[]>;
+  parametersByDevice: Record<string, Parameter[]>;
 }
 
 export interface SalvoEntry {

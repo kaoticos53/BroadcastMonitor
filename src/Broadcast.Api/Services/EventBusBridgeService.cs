@@ -93,6 +93,8 @@ public sealed class EventBusBridgeService(
             RouterInventoryChangedEvent => MonitoringHubEvents.RouterInventoryChanged,
             ConnectionStateChangedEvent => MonitoringHubEvents.ConnectionStateChanged,
             TallyChangedEvent => MonitoringHubEvents.TallyChanged,
+            SwitcherStateChangedEvent => MonitoringHubEvents.SwitcherStateChanged,
+            SignalEssenceChangedEvent => MonitoringHubEvents.SignalEssenceChanged,
             _ => null
         };
 

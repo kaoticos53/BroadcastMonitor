@@ -41,6 +41,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Port).IsRequired();
             entity.Property(e => e.Enabled).IsRequired();
             entity.Property(e => e.ProfilePath).HasMaxLength(256);
+            entity.Property(e => e.BlueprintId).HasMaxLength(128);
             entity.HasIndex(e => e.Enabled);
         });
 

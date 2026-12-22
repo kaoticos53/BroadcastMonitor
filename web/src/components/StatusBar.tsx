@@ -8,6 +8,8 @@ interface StatusBarProps {
   criticalAlarmsCount: number;
   loading: boolean;
   authStatus?: AuthStatus | null;
+  labAvailable?: boolean;
+  onOpenLab?: () => void;
   onRefresh: () => void;
   onOpenLogin?: () => void;
   onLogout?: () => void;
@@ -34,6 +36,8 @@ export function StatusBar({
   criticalAlarmsCount,
   loading,
   authStatus,
+  labAvailable,
+  onOpenLab,
   onRefresh,
   onOpenLogin,
   onLogout,
@@ -90,6 +94,12 @@ export function StatusBar({
               </button>
             )
           )
+        )}
+
+        {labAvailable && onOpenLab && (
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenLab}>
+            Studio Lab
+          </button>
         )}
 
         <button

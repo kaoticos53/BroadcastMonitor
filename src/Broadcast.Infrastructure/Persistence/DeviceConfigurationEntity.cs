@@ -12,6 +12,7 @@ public sealed class DeviceConfigurationEntity
     public bool Enabled { get; set; } = true;
     public string? ProfilePath { get; set; }
     public string? SettingsJson { get; set; }
+    public string? BlueprintId { get; set; }
 
     public static DeviceConfigurationEntity FromDomain(DeviceConfiguration configuration)
     {
@@ -26,7 +27,8 @@ public sealed class DeviceConfigurationEntity
             Port = configuration.Port,
             Enabled = configuration.Enabled,
             ProfilePath = configuration.ProfilePath,
-            SettingsJson = configuration.SettingsJson
+            SettingsJson = configuration.SettingsJson,
+            BlueprintId = configuration.BlueprintId
         };
     }
 
@@ -41,6 +43,7 @@ public sealed class DeviceConfigurationEntity
         Enabled = configuration.Enabled;
         ProfilePath = configuration.ProfilePath;
         SettingsJson = configuration.SettingsJson;
+        BlueprintId = configuration.BlueprintId;
     }
 
     public DeviceConfiguration ToDomain() => new(
@@ -51,5 +54,6 @@ public sealed class DeviceConfigurationEntity
         Port: Port,
         Enabled: Enabled,
         ProfilePath: ProfilePath,
-        SettingsJson: SettingsJson);
+        SettingsJson: SettingsJson,
+        BlueprintId: BlueprintId);
 }

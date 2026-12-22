@@ -13,8 +13,11 @@ import type {
   CrosspointChangedEvent,
   ParameterChangedEvent,
   RouterInventoryChangedEvent,
+  SignalEssenceChangedEvent,
   SignalRStatus,
+  SwitcherStateChangedEvent,
   TallyChangedEvent,
+  TopologyUpdatedEvent,
 } from '../types/broadcast';
 
 export interface MonitoringHubHandlers {
@@ -26,6 +29,9 @@ export interface MonitoringHubHandlers {
   onRouterInventoryChanged?: (event: RouterInventoryChangedEvent) => void;
   onTallyChanged?: (event: TallyChangedEvent) => void;
   onConnectionStateChanged?: (event: ConnectionStateChangedEvent) => void;
+  onTopologyUpdated?: (event: TopologyUpdatedEvent) => void;
+  onSwitcherStateChanged?: (event: SwitcherStateChangedEvent) => void;
+  onSignalEssenceChanged?: (event: SignalEssenceChangedEvent) => void;
   onReconnected?: () => void;
 }
 
@@ -100,6 +106,21 @@ export function useMonitoringHub(
     connection.on('ConnectionStateChanged', (event: ConnectionStateChangedEvent) => {
       markEvent(event.occurredAt);
       handlersRef.current.onConnectionStateChanged?.(event);
+    });
+
+    connection.on('TopologyUpdated', (event: TopologyUpdatedEvent) => {
+      markEvent(event.updatedAt);
+      handlersRef.current.onTopologyUpdated?.(event);
+    });
+
+    connection.on('SwitcherStateChanged', (event: SwitcherStateChangedEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onSwitcherStateChanged?.(event);
+    });
+
+    connection.on('SignalEssenceChanged', (event: SignalEssenceChangedEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onSignalEssenceChanged?.(event);
     });
 
     connection.onreconnecting((err) => {

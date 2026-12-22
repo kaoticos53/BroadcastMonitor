@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Broadcast.Api.Hubs;
 using Broadcast.Api.Models;
 using Broadcast.Api.Security;
@@ -34,6 +35,10 @@ public static class MonitoringEndpoints
         api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapGet("/devices/{deviceId}/switcher", GetSwitcherStateAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/devices/{deviceId}/switcher/preview", SelectSwitcherPreviewAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/switcher/program", SelectSwitcherProgramAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPost("/devices/{deviceId}/switcher/cut", CutSwitcherAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapPost("/devices/{deviceId}/commands", ExecuteCommandAsync).RequireAuthorization(BroadcastPolicies.Operator);
 
         api.MapGet("/alarms", GetAlarmsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -43,6 +48,14 @@ public static class MonitoringEndpoints
 
         api.MapGet("/topology", GetTopologyAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPut("/topology", SaveTopologyAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapGet("/topology/live-state", GetTopologyLiveStateAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topology/{topologyId}/signals", GetTopologySignalsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topology/{topologyId}/probe", ProbeTopologyPointAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPost("/devices/{deviceId}/signal-state", SetDeviceSignalStateAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapGet("/topologies", ListTopologiesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topologies/{topologyId}", GetTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPut("/topologies/{topologyId}", SaveTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapDelete("/topologies/{topologyId}", DeleteTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
         api.MapGet("/salvos", GetSalvosAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPost("/salvos", CreateSalvoAsync).RequireAuthorization(BroadcastPolicies.Admin);
@@ -712,6 +725,139 @@ public static class MonitoringEndpoints
         }
     }
 
+    private static async Task<IResult> GetSwitcherStateAsync(
+        string deviceId,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active SwitcherControl driver." });
+        }
+
+        if (driver is not ISwitcherControl switcher)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support SwitcherControl." });
+        }
+
+        var state = await switcher.GetStateAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(state);
+    }
+
+    private static Task<IResult> SelectSwitcherPreviewAsync(
+        string deviceId,
+        SelectSwitcherSourceRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken) =>
+        ExecuteSwitcherOperationAsync(
+            deviceId,
+            "SWITCHER_PREVIEW",
+            $"preview={request.SourceIndex}",
+            sw => sw.SelectPreviewAsync(request.SourceIndex, cancellationToken),
+            deviceRepository,
+            deviceRegistry,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
+            cancellationToken);
+
+    private static Task<IResult> SelectSwitcherProgramAsync(
+        string deviceId,
+        SelectSwitcherSourceRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken) =>
+        ExecuteSwitcherOperationAsync(
+            deviceId,
+            "SWITCHER_PROGRAM",
+            $"program={request.SourceIndex}",
+            sw => sw.SelectProgramAsync(request.SourceIndex, cancellationToken),
+            deviceRepository,
+            deviceRegistry,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
+            cancellationToken);
+
+    private static Task<IResult> CutSwitcherAsync(
+        string deviceId,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken) =>
+        ExecuteSwitcherOperationAsync(
+            deviceId,
+            "SWITCHER_CUT",
+            "cut",
+            sw => sw.CutAsync(cancellationToken),
+            deviceRepository,
+            deviceRegistry,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
+            cancellationToken);
+
+    private static async Task<IResult> ExecuteSwitcherOperationAsync(
+        string deviceId,
+        string auditAction,
+        string auditDetails,
+        Func<ISwitcherControl, Task<SwitcherState>> operation,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active SwitcherControl driver." });
+        }
+
+        if (driver is not ISwitcherControl switcher)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support SwitcherControl." });
+        }
+
+        try
+        {
+            var updated = await operation(switcher).ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    auditAction, deviceId,
+                    $"{auditDetails} pgm={updated.ProgramSourceIndex} pvw={updated.PreviewSourceIndex}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(updated);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
     private static async Task<IResult> ExecuteCommandAsync(
         string deviceId,
         ExecuteCommandRequest request,
@@ -880,6 +1026,8 @@ public static class MonitoringEndpoints
         }
     }
 
+    private static readonly Regex TopologySlugRegex = new("^[a-zA-Z0-9_-]{1,64}$", RegexOptions.Compiled);
+
     private static async Task<IResult> GetTopologyAsync(
         ITopologyRepository topologyRepository,
         CancellationToken cancellationToken)
@@ -888,22 +1036,102 @@ public static class MonitoringEndpoints
         return Results.Ok(layout);
     }
 
-    private static async Task<IResult> SaveTopologyAsync(
+    private static Task<IResult> SaveTopologyAsync(
         SaveTopologyRequest request,
         ITopologyRepository topologyRepository,
+        IHubContext<MonitoringHub> hubContext,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken) =>
+        SaveTopologyCoreAsync(
+            "default",
+            request,
+            topologyRepository,
+            hubContext,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
+            cancellationToken);
+
+    private static async Task<IResult> ListTopologiesAsync(
+        ITopologyRepository topologyRepository,
+        CancellationToken cancellationToken)
+    {
+        var summaries = await topologyRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(summaries);
+    }
+
+    private static async Task<IResult> GetTopologyByIdAsync(
+        string topologyId,
+        ITopologyRepository topologyRepository,
+        CancellationToken cancellationToken)
+    {
+        if (!TopologySlugRegex.IsMatch(topologyId))
+        {
+            return Results.BadRequest(new { error = "Topology id must match ^[a-zA-Z0-9_-]{1,64}$." });
+        }
+
+        if (string.Equals(topologyId, "default", StringComparison.Ordinal))
+        {
+            var defaultLayout = await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false);
+            return Results.Ok(defaultLayout);
+        }
+
+        var layout = await topologyRepository.GetByIdAsync(topologyId, cancellationToken).ConfigureAwait(false);
+        return layout is null
+            ? Results.NotFound(new { error = $"Topology '{topologyId}' was not found." })
+            : Results.Ok(layout);
+    }
+
+    private static Task<IResult> SaveTopologyByIdAsync(
+        string topologyId,
+        SaveTopologyRequest request,
+        ITopologyRepository topologyRepository,
+        IHubContext<MonitoringHub> hubContext,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken) =>
+        SaveTopologyCoreAsync(
+            topologyId,
+            request,
+            topologyRepository,
+            hubContext,
+            auditLogRepository,
+            httpContext,
+            timeProvider,
+            cancellationToken);
+
+    private static async Task<IResult> SaveTopologyCoreAsync(
+        string topologyId,
+        SaveTopologyRequest request,
+        ITopologyRepository topologyRepository,
+        IHubContext<MonitoringHub> hubContext,
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (!TopologySlugRegex.IsMatch(topologyId))
+        {
+            return Results.BadRequest(new { error = "Topology id must match ^[a-zA-Z0-9_-]{1,64}$." });
+        }
+
         var nodes = request.Nodes ?? [];
         var edges = request.Edges ?? [];
+        var seenNodeIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var node in nodes)
         {
             if (string.IsNullOrWhiteSpace(node.DeviceId))
             {
                 return Results.BadRequest(new { error = "Every topology node must have a non-empty DeviceId." });
+            }
+
+            if (!seenNodeIds.Add(node.DeviceId))
+            {
+                return Results.BadRequest(new { error = $"Duplicate topology node DeviceId '{node.DeviceId}'." });
             }
 
             if (!double.IsFinite(node.X) || !double.IsFinite(node.Y))
@@ -920,20 +1148,341 @@ public static class MonitoringEndpoints
             {
                 return Results.BadRequest(new { error = "Every topology edge must have non-empty Id, SourceDeviceId, and TargetDeviceId." });
             }
+
+            if (edge.SourcePortIndex is < 0 || edge.TargetPortIndex is < 0)
+            {
+                return Results.BadRequest(new { error = $"Topology edge '{edge.Id}' has negative port index." });
+            }
         }
 
+        var resolvedName = string.IsNullOrWhiteSpace(request.Name)
+            ? (string.Equals(topologyId, "default", StringComparison.Ordinal) ? "Default" : topologyId)
+            : request.Name.Trim();
+
         var saved = await topologyRepository.SaveAsync(
-                new TopologyLayout(nodes, edges, timeProvider.GetUtcNow()),
+                topologyId,
+                new TopologyLayout(nodes, edges, timeProvider.GetUtcNow(), topologyId, resolvedName, request.Description),
                 cancellationToken)
             .ConfigureAwait(false);
 
         await AuditLogHelper.RecordAsync(
                 auditLogRepository, httpContext, timeProvider,
-                "TOPOLOGY_SAVE", "default", $"nodes={nodes.Count} edges={edges.Count}",
+                "TOPOLOGY_SAVE", topologyId, $"name={saved.Name} nodes={nodes.Count} edges={edges.Count}",
                 succeeded: true, cancellationToken)
             .ConfigureAwait(false);
 
+        await hubContext.Clients.All
+            .SendAsync(
+                MonitoringHubEvents.TopologyUpdated,
+                new TopologyUpdatedNotification(saved.Id, saved.Name, Deleted: false, saved.UpdatedAt),
+                cancellationToken)
+            .ConfigureAwait(false);
+
         return Results.Ok(saved);
+    }
+
+    private static async Task<IResult> DeleteTopologyByIdAsync(
+        string topologyId,
+        ITopologyRepository topologyRepository,
+        IHubContext<MonitoringHub> hubContext,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (!TopologySlugRegex.IsMatch(topologyId))
+        {
+            return Results.BadRequest(new { error = "Topology id must match ^[a-zA-Z0-9_-]{1,64}$." });
+        }
+
+        if (string.Equals(topologyId, "default", StringComparison.Ordinal))
+        {
+            return Results.BadRequest(new { error = "The 'default' topology cannot be deleted." });
+        }
+
+        var deleted = await topologyRepository.DeleteAsync(topologyId, cancellationToken).ConfigureAwait(false);
+        if (!deleted)
+        {
+            return Results.NotFound(new { error = $"Topology '{topologyId}' was not found." });
+        }
+
+        var now = timeProvider.GetUtcNow();
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository, httpContext, timeProvider,
+                "TOPOLOGY_DELETE", topologyId, "Deleted topology",
+                succeeded: true, cancellationToken)
+            .ConfigureAwait(false);
+
+        await hubContext.Clients.All
+            .SendAsync(
+                MonitoringHubEvents.TopologyUpdated,
+                new TopologyUpdatedNotification(topologyId, topologyId, Deleted: true, now),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> GetTopologySignalsAsync(
+        string topologyId,
+        ITopologyRepository topologyRepository,
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        IAlarmRepository alarmRepository,
+        CancellationToken cancellationToken)
+    {
+        var layout = await LoadTopologyLayoutForSignalsAsync(topologyId, topologyRepository, cancellationToken)
+            .ConfigureAwait(false);
+        if (layout is null)
+        {
+            return Results.NotFound(new { error = $"Topology '{topologyId}' was not found." });
+        }
+
+        var (deviceStates, sourceEssences) = await BuildSignalResolutionContextAsync(
+                deviceRegistry, stateStore, alarmRepository, cancellationToken)
+            .ConfigureAwait(false);
+
+        var edgeSignals = SignalEssenceResolver.ResolveEdgeSignals(layout, deviceStates, sourceEssences);
+        return Results.Ok(edgeSignals);
+    }
+
+    private static async Task<IResult> ProbeTopologyPointAsync(
+        string topologyId,
+        string? nodeId,
+        int? portIndex,
+        string? direction,
+        string? level,
+        ITopologyRepository topologyRepository,
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        IAlarmRepository alarmRepository,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            return Results.BadRequest(new { error = "'nodeId' query parameter is required." });
+        }
+
+        var layout = await LoadTopologyLayoutForSignalsAsync(topologyId, topologyRepository, cancellationToken)
+            .ConfigureAwait(false);
+        if (layout is null)
+        {
+            return Results.NotFound(new { error = $"Topology '{topologyId}' was not found." });
+        }
+
+        var (deviceStates, sourceEssences) = await BuildSignalResolutionContextAsync(
+                deviceRegistry, stateStore, alarmRepository, cancellationToken)
+            .ConfigureAwait(false);
+
+        var isOutput = string.Equals(direction, "out", StringComparison.OrdinalIgnoreCase);
+        var result = SignalEssenceResolver.ProbePoint(
+            layout,
+            deviceStates,
+            sourceEssences,
+            nodeId.Trim(),
+            portIndex,
+            isOutputPort: isOutput,
+            level: string.IsNullOrWhiteSpace(level) ? "Video" : level.Trim());
+
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> SetDeviceSignalStateAsync(
+        string deviceId,
+        SetSignalStateRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active SignalSourceProvider driver." });
+        }
+
+        if (driver is not ISignalSourceProvider sourceProvider)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support SignalSourceProvider." });
+        }
+
+        try
+        {
+            var updated = await sourceProvider.SetSimulatedSignalStateAsync(
+                    request.PortIndex,
+                    request.Presence,
+                    request.SyncLocked,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "SIGNAL_STATE_SET", deviceId,
+                    $"port={request.PortIndex} presence={request.Presence} sync={request.SyncLocked}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+
+            return Results.Ok(updated);
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<TopologyLayout?> LoadTopologyLayoutForSignalsAsync(
+        string topologyId,
+        ITopologyRepository topologyRepository,
+        CancellationToken cancellationToken)
+    {
+        if (!TopologySlugRegex.IsMatch(topologyId))
+        {
+            return null;
+        }
+
+        return string.Equals(topologyId, "default", StringComparison.Ordinal)
+            ? await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false)
+            : await topologyRepository.GetByIdAsync(topologyId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<(Dictionary<string, SignalDeviceState> DeviceStates, Dictionary<(string DeviceId, int PortIndex), SignalEssence> SourceEssences)>
+        BuildSignalResolutionContextAsync(
+            IDeviceRegistry deviceRegistry,
+            IMonitoringStateStore stateStore,
+            IAlarmRepository alarmRepository,
+            CancellationToken cancellationToken)
+    {
+        var activeAlarms = await alarmRepository.GetAllAsync(state: AlarmState.Active, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        var alarmsByDevice = activeAlarms
+            .GroupBy(a => a.DeviceId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<Alarm>)g.ToArray(), StringComparer.Ordinal);
+
+        var deviceStates = new Dictionary<string, SignalDeviceState>(StringComparer.Ordinal);
+        var sourceEssences = new Dictionary<(string DeviceId, int PortIndex), SignalEssence>(stateStore.GetAllSignalEssences());
+
+        foreach (var driver in deviceRegistry.GetDrivers())
+        {
+            var id = driver.Device.Id;
+            IReadOnlyList<Crosspoint> crosspoints = [];
+            if (driver is IRouterControl routerControl)
+            {
+                try
+                {
+                    crosspoints = await routerControl.GetCrosspointsAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    crosspoints = stateStore.GetCrosspoints(id);
+                }
+            }
+
+            alarmsByDevice.TryGetValue(id, out var devAlarms);
+            deviceStates[id] = new SignalDeviceState(
+                id,
+                driver.ConnectionState,
+                devAlarms ?? [],
+                crosspoints);
+
+            if (driver is ISignalSourceProvider sourceProvider)
+            {
+                try
+                {
+                    var essences = await sourceProvider.GetOutputEssencesAsync(cancellationToken).ConfigureAwait(false);
+                    foreach (var essence in essences)
+                    {
+                        sourceEssences[(id, essence.SourcePortIndex)] = essence;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // Fall back to cached essences.
+                }
+            }
+        }
+
+        return (deviceStates, sourceEssences);
+    }
+
+    private static async Task<IResult> GetTopologyLiveStateAsync(
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        CancellationToken cancellationToken)
+    {
+        var portsByDevice = new Dictionary<string, IReadOnlyList<RouterPort>>(StringComparer.Ordinal);
+        var crosspointsByDevice = new Dictionary<string, IReadOnlyList<Crosspoint>>(StringComparer.Ordinal);
+        var talliesByDevice = new Dictionary<string, IReadOnlyList<UmdUpdate>>(StringComparer.Ordinal);
+        var parametersByDevice = new Dictionary<string, IReadOnlyList<Parameter>>(StringComparer.Ordinal);
+
+        foreach (var driver in deviceRegistry.GetDrivers())
+        {
+            var deviceId = driver.Device.Id;
+            parametersByDevice[deviceId] = stateStore.GetParameters(deviceId);
+
+            if (driver is IRouterControl routerControl)
+            {
+                try
+                {
+                    portsByDevice[deviceId] = await routerControl.GetPortsAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    portsByDevice[deviceId] = [];
+                }
+
+                try
+                {
+                    crosspointsByDevice[deviceId] = await routerControl.GetCrosspointsAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    crosspointsByDevice[deviceId] = stateStore.GetCrosspoints(deviceId);
+                }
+            }
+
+            if (driver is ITallyDisplay tallyDisplay)
+            {
+                try
+                {
+                    talliesByDevice[deviceId] = await tallyDisplay.GetDisplaysAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    talliesByDevice[deviceId] = [];
+                }
+            }
+        }
+
+        return Results.Ok(new TopologyLiveStateDto(
+            portsByDevice,
+            crosspointsByDevice,
+            talliesByDevice,
+            parametersByDevice));
     }
 
     private static async Task<IResult> GetAuditLogsAsync(
