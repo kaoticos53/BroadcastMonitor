@@ -158,6 +158,29 @@ public sealed record RecorderSlotRequest(
 public sealed record RecorderClipRequest(
     int ClipId);
 
+public sealed record NotificationChannelDto(
+    string Id,
+    string Name,
+    NotificationChannelKind Kind,
+    string MaskedTarget,
+    int? Port,
+    AlarmSeverity MinSeverity,
+    bool SuppressDownstream,
+    int CooldownSeconds,
+    bool Enabled,
+    DateTimeOffset UpdatedAt);
+
+public sealed record UpsertNotificationChannelRequest(
+    string? Id,
+    string Name,
+    NotificationChannelKind Kind,
+    string? TargetUrlOrHost,
+    int? Port = null,
+    AlarmSeverity MinSeverity = AlarmSeverity.Warning,
+    bool SuppressDownstream = true,
+    int CooldownSeconds = 30,
+    bool Enabled = true);
+
 public sealed record LoginRequest(
     string Username,
     string Password);

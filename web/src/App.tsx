@@ -7,6 +7,7 @@ import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { LoginModal } from './components/LoginModal';
 import { MediaRecorderPanel } from './components/MediaRecorderPanel';
+import { NotificationsPanel } from './components/NotificationsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { SalvoPanel } from './components/SalvoPanel';
@@ -88,7 +89,7 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'audit'>('operations');
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'notifications' | 'audit'>('operations');
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
   const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
@@ -713,6 +714,13 @@ export function App() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${activeView === 'notifications' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('notifications')}
+        >
+          Notifications
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${activeView === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveView('audit')}
         >
@@ -733,6 +741,10 @@ export function App() {
             onTestRule={handleTestAutomationRule}
             onRefresh={loadAutomationData}
           />
+        </main>
+      ) : activeView === 'notifications' ? (
+        <main className="topology-main">
+          <NotificationsPanel authStatus={authStatus} />
         </main>
       ) : activeView === 'audit' ? (
         <main className="topology-main">

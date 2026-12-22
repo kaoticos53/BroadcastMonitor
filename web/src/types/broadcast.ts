@@ -818,3 +818,42 @@ export interface MediaRecorderStateChangedEvent {
   state: MediaRecorderState;
   occurredAt: string;
 }
+
+export type NotificationChannelKind =
+  | 'WebhookGeneric'
+  | 'Slack'
+  | 'Teams'
+  | 'Discord'
+  | 'SyslogUdp';
+
+export interface NotificationChannelDto {
+  id: string;
+  name: string;
+  kind: NotificationChannelKind;
+  maskedTarget: string;
+  port?: number | null;
+  minSeverity: AlarmSeverity;
+  suppressDownstream: boolean;
+  cooldownSeconds: number;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface UpsertNotificationChannelRequest {
+  id?: string | null;
+  name: string;
+  kind: NotificationChannelKind;
+  targetUrlOrHost?: string | null;
+  port?: number | null;
+  minSeverity: AlarmSeverity;
+  suppressDownstream: boolean;
+  cooldownSeconds: number;
+  enabled: boolean;
+}
+
+export interface NotificationDeliveryResult {
+  channelId: string;
+  succeeded: boolean;
+  message?: string | null;
+  deliveredAt: string;
+}

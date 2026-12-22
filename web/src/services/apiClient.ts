@@ -17,6 +17,8 @@ import type {
   LabFaultResult,
   LoginResponse,
   MediaRecorderState,
+  NotificationChannelDto,
+  NotificationDeliveryResult,
   Parameter,
   PortCompatibilityResult,
   RestoreRouterSnapshotRequest,
@@ -48,6 +50,7 @@ import type {
   UmdUpdate,
   UpsertAutomationRuleRequest,
   UpsertDeviceRequest,
+  UpsertNotificationChannelRequest,
   UpsertSalvoRequest,
   ValidateTopologyLinkRequest,
 } from '../types/broadcast';
@@ -608,6 +611,39 @@ export const apiClient = {
     return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/clip`, {
       method: 'POST',
       body: JSON.stringify({ clipId }),
+    });
+  },
+
+  getNotificationChannels(): Promise<NotificationChannelDto[]> {
+    return request('/api/notifications/channels');
+  },
+
+  createNotificationChannel(payload: UpsertNotificationChannelRequest): Promise<NotificationChannelDto> {
+    return request('/api/notifications/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateNotificationChannel(
+    id: string,
+    payload: UpsertNotificationChannelRequest,
+  ): Promise<NotificationChannelDto> {
+    return request(`/api/notifications/channels/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteNotificationChannel(id: string): Promise<void> {
+    return request(`/api/notifications/channels/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  testNotificationChannel(id: string): Promise<NotificationDeliveryResult> {
+    return request(`/api/notifications/channels/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
     });
   },
 };

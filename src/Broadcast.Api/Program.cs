@@ -11,6 +11,7 @@ using Broadcast.Infrastructure.Catalog;
 using Broadcast.Infrastructure.History;
 using Broadcast.Infrastructure.Lab;
 using Broadcast.Infrastructure.Messaging;
+using Broadcast.Infrastructure.Notifications;
 using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Routing;
@@ -131,7 +132,13 @@ builder.Services.AddScoped<IAutomationRuleRepository, SqliteAutomationRuleReposi
 builder.Services.AddScoped<ITieLineRoutingService, TieLineRoutingService>();
 builder.Services.AddScoped<IRouterSnapshotRepository, SqliteRouterSnapshotRepository>();
 builder.Services.AddScoped<IRouterSnapshotService, RouterSnapshotService>();
+builder.Services.AddScoped<INotificationChannelRepository, SqliteNotificationChannelRepository>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
+
+builder.Services.AddSingleton<INotificationSender, DefaultNotificationSender>();
+builder.Services.AddSingleton<NotificationDispatcherService>();
+builder.Services.AddSingleton<INotificationDispatcher>(sp => sp.GetRequiredService<NotificationDispatcherService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<NotificationDispatcherService>());
 
 builder.Services.AddSingleton<AutomationEngineService>();
 builder.Services.AddSingleton<IAutomationEngine>(sp => sp.GetRequiredService<AutomationEngineService>());
@@ -266,6 +273,19 @@ using (var scope = app.Services.CreateScope())
             "CapturedAt" INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_RouterSnapshots_DeviceId" ON "RouterSnapshots" ("DeviceId");
+
+        CREATE TABLE IF NOT EXISTS "NotificationChannels" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_NotificationChannels" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "Kind" INTEGER NOT NULL,
+            "TargetUrlOrHost" TEXT NOT NULL,
+            "Port" INTEGER NULL,
+            "MinSeverity" INTEGER NOT NULL,
+            "SuppressDownstream" INTEGER NOT NULL,
+            "CooldownSeconds" INTEGER NOT NULL,
+            "Enabled" INTEGER NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
@@ -289,6 +309,7 @@ app.MapAutomationEndpoints();
 app.MapTieLineRoutingEndpoints();
 app.MapRouterSnapshotEndpoints();
 app.MapMediaRecorderEndpoints();
+app.MapNotificationEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())
