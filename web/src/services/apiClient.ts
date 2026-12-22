@@ -33,6 +33,9 @@ import type {
   StudioLabScenario,
   SwitcherState,
   TelemetrySample,
+  TieLineExecutionResult,
+  TieLineRoutePlan,
+  TieLineRouteRequest,
   TopologyLayout,
   TopologyLiveState,
   TopologySummary,
@@ -510,5 +513,19 @@ export const apiClient = {
     if (ruleId) params.set('ruleId', ruleId);
     params.set('limit', String(limit));
     return request(`/api/automation/executions?${params.toString()}`);
+  },
+
+  planTieLineRoute(payload: TieLineRouteRequest): Promise<TieLineRoutePlan> {
+    return request('/api/routing/tieline/plan', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  executeTieLineRoute(payload: TieLineRouteRequest): Promise<TieLineExecutionResult> {
+    return request('/api/routing/tieline/execute', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

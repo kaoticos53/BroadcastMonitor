@@ -13,6 +13,7 @@ using Broadcast.Infrastructure.Lab;
 using Broadcast.Infrastructure.Messaging;
 using Broadcast.Infrastructure.Persistence;
 using Broadcast.Infrastructure.Profiles;
+using Broadcast.Infrastructure.Routing;
 using Broadcast.Infrastructure.Runtime;
 using Broadcast.Infrastructure.Scheduling;
 using Microsoft.AspNetCore.Authentication;
@@ -125,6 +126,7 @@ builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
 builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
 builder.Services.AddScoped<IAuditLogRepository, SqliteAuditLogRepository>();
 builder.Services.AddScoped<IAutomationRuleRepository, SqliteAutomationRuleRepository>();
+builder.Services.AddScoped<ITieLineRoutingService, TieLineRoutingService>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<AutomationEngineService>();
@@ -268,6 +270,7 @@ app.MapConfigEndpoints();
 app.MapCatalogEndpoints();
 app.MapStudioLabEndpoints();
 app.MapAutomationEndpoints();
+app.MapTieLineRoutingEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

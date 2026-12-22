@@ -682,3 +682,47 @@ export interface AutomationRuleTriggeredEvent {
   execution: AutomationExecutionRecord;
   occurredAt: string;
 }
+
+export interface TieLineRouteRequest {
+  topologyId: string;
+  sourceDeviceId: string;
+  sourcePortIndex: number;
+  targetDeviceId: string;
+  targetPortIndex: number;
+  level?: string;
+}
+
+export interface TieLineHopCommand {
+  deviceId: string;
+  sourcePortIndex: number;
+  destinationPortIndex: number;
+  level: string;
+  edgeId?: string | null;
+  nextDeviceId?: string | null;
+  nextInputPortIndex?: number | null;
+}
+
+export interface TieLineRoutePlan {
+  succeeded: boolean;
+  hops: TieLineHopCommand[];
+  totalHops: number;
+  error?: string | null;
+}
+
+export interface TieLineHopExecutionResult {
+  deviceId: string;
+  sourcePortIndex: number;
+  destinationPortIndex: number;
+  level: string;
+  succeeded: boolean;
+  previousSourcePortIndex?: number | null;
+  error?: string | null;
+}
+
+export interface TieLineExecutionResult {
+  allSucceeded: boolean;
+  rolledBack: boolean;
+  hopResults: TieLineHopExecutionResult[];
+  executedAt: string;
+  error?: string | null;
+}

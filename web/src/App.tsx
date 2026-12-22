@@ -12,6 +12,7 @@ import { SalvoPanel } from './components/SalvoPanel';
 import { StatusBar } from './components/StatusBar';
 import { StudioLabDrawer } from './components/StudioLabDrawer';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
+import { TieLineRouterPanel } from './components/TieLineRouterPanel';
 import { TopologyView } from './components/TopologyView';
 import { VideohubSetupPanel } from './components/VideohubSetupPanel';
 import { VirtualStudioView } from './components/VirtualStudioView';
@@ -834,6 +835,13 @@ export function App() {
               onSave={handleSaveSalvo}
               onDelete={handleDeleteSalvo}
               onExecute={handleExecuteSalvo}
+            />
+
+            <TieLineRouterPanel
+              devices={devices}
+              portsByDevice={portsByDevice}
+              authStatus={authStatus}
+              onExecuted={loadTopologyLiveState}
             />
 
             {selectedDevice?.capabilities.includes('TallyDisplay') && (
