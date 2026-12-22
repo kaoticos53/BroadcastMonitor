@@ -6,6 +6,7 @@ import type {
   AuthStatus,
   AutomationExecutionRecord,
   AutomationRule,
+  CaptureRouterSnapshotRequest,
   CommandResult,
   Crosspoint,
   DeviceBlueprint,
@@ -17,8 +18,12 @@ import type {
   LoginResponse,
   Parameter,
   PortCompatibilityResult,
+  RestoreRouterSnapshotRequest,
   RouterConfigurationSnapshot,
   RouterPort,
+  RouterRestoreResult,
+  RouterSnapshot,
+  RouterSnapshotDiff,
   RoutingSalvo,
   SalvoExecutionResult,
   SaveTopologyRequest,
@@ -527,5 +532,43 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  getRouterSnapshots(deviceId: string): Promise<RouterSnapshot[]> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/snapshots`);
+  },
+
+  captureRouterSnapshot(deviceId: string, payload: CaptureRouterSnapshotRequest): Promise<RouterSnapshot> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteRouterSnapshot(deviceId: string, snapshotId: string): Promise<void> {
+    return request(
+      `/api/devices/${encodeURIComponent(deviceId)}/snapshots/${encodeURIComponent(snapshotId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  diffRouterSnapshot(deviceId: string, snapshotId: string): Promise<RouterSnapshotDiff> {
+    return request(
+      `/api/devices/${encodeURIComponent(deviceId)}/snapshots/${encodeURIComponent(snapshotId)}/diff`,
+    );
+  },
+
+  restoreRouterSnapshot(
+    deviceId: string,
+    snapshotId: string,
+    payload: RestoreRouterSnapshotRequest,
+  ): Promise<RouterRestoreResult> {
+    return request(
+      `/api/devices/${encodeURIComponent(deviceId)}/snapshots/${encodeURIComponent(snapshotId)}/restore`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
   },
 };

@@ -138,6 +138,14 @@ public sealed record UpsertAutomationRuleRequest(
 public sealed record TestAutomationRuleRequest(
     bool DryRun = true);
 
+public sealed record CaptureRouterSnapshotRequest(
+    string Name,
+    string? Description = null);
+
+public sealed record RestoreRouterSnapshotRequest(
+    RouterRestoreScope Scope = RouterRestoreScope.All,
+    bool ForceUnlock = false);
+
 public sealed record LoginRequest(
     string Username,
     string Password);

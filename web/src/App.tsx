@@ -824,6 +824,7 @@ export function App() {
                 onSetSerialDirection={handleSetSerialDirection}
                 onSetOutputLock={handleToggleLock}
                 onRefreshConfig={handleRefreshRouterConfig}
+                onSnapshotRestored={() => loadDeviceDetails(selectedDevice)}
               />
             )}
 

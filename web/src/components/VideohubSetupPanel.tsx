@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiClient } from '../services/apiClient';
 import type {
   AuthStatus,
   DeviceSummary,
@@ -7,6 +8,8 @@ import type {
   RouterLockOwnership,
   RouterPort,
   RouterPortDirection,
+  RouterSnapshot,
+  RouterSnapshotDiff,
   SerialPortDirection,
   SetPortLabelRequest,
   SetSerialDirectionRequest,
@@ -28,9 +31,10 @@ interface VideohubSetupPanelProps {
     forceUnlock?: boolean,
   ) => Promise<void>;
   onRefreshConfig: () => Promise<void>;
+  onSnapshotRestored?: () => Promise<void>;
 }
 
-type SetupTab = 'chassis' | 'labels' | 'locks' | 'advanced';
+type SetupTab = 'chassis' | 'labels' | 'locks' | 'advanced' | 'snapshots';
 type LabelSectionKey = 'input-video' | 'output-video' | 'output-monitoring' | 'output-serial';
 
 function inferRackUnits(modelName?: string | null): string {
@@ -144,6 +148,7 @@ export function VideohubSetupPanel({
   onSetSerialDirection,
   onSetOutputLock,
   onRefreshConfig,
+  onSnapshotRestored,
 }: VideohubSetupPanelProps) {
   const [tab, setTab] = useState<SetupTab>('chassis');
   const [labelSection, setLabelSection] = useState<LabelSectionKey>('input-video');
@@ -154,6 +159,18 @@ export function VideohubSetupPanel({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [outputTakeIdx, setOutputTakeIdx] = useState<number>(0);
+  const [snapshots, setSnapshots] = useState<RouterSnapshot[]>([]);
+  const [snapName, setSnapName] = useState('');
+  const [snapDesc, setSnapDesc] = useState('');
+  const [activeDiff, setActiveDiff] = useState<RouterSnapshotDiff | null>(null);
+  const [restoreScope, setRestoreScope] = useState<Record<string, boolean>>({
+    Labels: true,
+    Crosspoints: true,
+    Locks: true,
+    TakeMode: true,
+    SerialDirections: true,
+  });
+  const [restoreForceUnlock, setRestoreForceUnlock] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const authActive = Boolean(authStatus?.authEnabled);
@@ -165,6 +182,96 @@ export function VideohubSetupPanel({
     setFeedback(null);
     setError(null);
   }, [device.id, labelSection]);
+
+  useEffect(() => {
+    if (tab !== 'snapshots') return;
+    void apiClient
+      .getRouterSnapshots(device.id)
+      .then(setSnapshots)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  }, [device.id, tab]);
+
+  const loadSnapshots = async () => {
+    try {
+      setSnapshots(await apiClient.getRouterSnapshots(device.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCaptureSnapshot = async () => {
+    if (!isAdmin || !snapName.trim()) return;
+    setBusyKey('snap:capture');
+    setError(null);
+    setFeedback(null);
+    try {
+      const created = await apiClient.captureRouterSnapshot(device.id, {
+        name: snapName.trim(),
+        description: snapDesc.trim() || null,
+      });
+      setSnapName('');
+      setSnapDesc('');
+      setFeedback(`Captured snapshot "${created.name}".`);
+      await loadSnapshots();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDiffSnapshot = async (snapshotId: string) => {
+    setBusyKey(`snap:diff:${snapshotId}`);
+    setError(null);
+    try {
+      setActiveDiff(await apiClient.diffRouterSnapshot(device.id, snapshotId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snapshotId: string) => {
+    if (!isAdmin) return;
+    const selected = Object.entries(restoreScope)
+      .filter(([, checked]) => checked)
+      .map(([name]) => name);
+    const scopeStr = selected.length > 0 ? selected.join(', ') : 'None';
+    setBusyKey(`snap:restore:${snapshotId}`);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiClient.restoreRouterSnapshot(device.id, snapshotId, {
+        scope: scopeStr,
+        forceUnlock: restoreForceUnlock,
+      });
+      setFeedback(
+        `Restore (${res.scope}): ${res.appliedCount} applied, ${res.failedCount} failed.`,
+      );
+      if (onSnapshotRestored) await onSnapshotRestored();
+      await handleDiffSnapshot(snapshotId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeleteSnapshot = async (snapshotId: string) => {
+    if (!isAdmin) return;
+    setBusyKey(`snap:del:${snapshotId}`);
+    setError(null);
+    try {
+      await apiClient.deleteRouterSnapshot(device.id, snapshotId);
+      if (activeDiff?.snapshotId === snapshotId) setActiveDiff(null);
+      await loadSnapshots();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyKey(null);
+    }
+  };
 
   const activeSection = sectionMeta(labelSection);
   const sectionPorts = useMemo(() => {
@@ -430,6 +537,15 @@ export function VideohubSetupPanel({
             >
               Take Mode &amp; RS-422
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'snapshots'}
+              className={`btn btn-sm ${tab === 'snapshots' ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setTab('snapshots')}
+            >
+              Snapshots &amp; Drift
+            </button>
           </div>
           <button
             type="button"
@@ -667,7 +783,7 @@ export function VideohubSetupPanel({
             </div>
           )}
         </div>
-      ) : (
+      ) : tab === 'advanced' ? (
         <div className="vh-advanced-grid">
           {!isAdmin && (
             <p className="muted">Admin role is required to change Take Mode or RS-422 port directions.</p>
@@ -754,6 +870,171 @@ export function VideohubSetupPanel({
               </div>
             )}
           </div>
+        </div>
+      ) : null}
+
+      {config && tab === 'snapshots' && (
+        <div className="vh-chassis-grid">
+          {isAdmin ? (
+            <div className="xy-filters">
+              <input
+                type="text"
+                value={snapName}
+                placeholder="Snapshot name (e.g. Pre-Show)"
+                onChange={(e) => setSnapName(e.target.value)}
+              />
+              <input
+                type="text"
+                value={snapDesc}
+                placeholder="Optional description"
+                onChange={(e) => setSnapDesc(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!snapName.trim() || busyKey === 'snap:capture'}
+                onClick={() => void handleCaptureSnapshot()}
+              >
+                {busyKey === 'snap:capture' ? 'Capturing…' : 'Capture Snapshot'}
+              </button>
+            </div>
+          ) : (
+            <p className="muted">Read-only mode: Admin role required to capture, restore, or delete snapshots.</p>
+          )}
+
+          {isAdmin && (
+            <div className="vh-badge-row">
+              <span className="muted">Restore scope:</span>
+              {Object.keys(restoreScope).map((key) => (
+                <label key={key} className="auto-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={restoreScope[key]}
+                    onChange={(e) =>
+                      setRestoreScope((prev) => ({ ...prev, [key]: e.target.checked }))
+                    }
+                  />
+                  {key}
+                </label>
+              ))}
+              <label className="auto-checkbox">
+                <input
+                  type="checkbox"
+                  checked={restoreForceUnlock}
+                  onChange={(e) => setRestoreForceUnlock(e.target.checked)}
+                />
+                Force Unlock
+              </label>
+            </div>
+          )}
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Snapshot</th>
+                  <th>Captured</th>
+                  <th>Size</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {snapshots.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted">No snapshots captured yet.</td>
+                  </tr>
+                ) : (
+                  snapshots.map((snap) => (
+                    <tr key={snap.id}>
+                      <td>
+                        <strong>{snap.name}</strong>
+                        {snap.description && <div className="muted">{snap.description}</div>}
+                      </td>
+                      <td className="mono">{new Date(snap.capturedAt).toLocaleString()}</td>
+                      <td className="mono">
+                        {snap.ports.length}p / {snap.crosspoints.length}x
+                      </td>
+                      <td className="vh-lock-actions">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={busyKey === `snap:diff:${snap.id}`}
+                          onClick={() => void handleDiffSnapshot(snap.id)}
+                        >
+                          Compare (Drift)
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={busyKey === `snap:restore:${snap.id}`}
+                              onClick={() => void handleRestoreSnapshot(snap.id)}
+                            >
+                              Restore Selected
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              disabled={busyKey === `snap:del:${snap.id}`}
+                              onClick={() => void handleDeleteSnapshot(snap.id)}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {activeDiff && (
+            <div className="vh-adv-card">
+              <div className="vh-badge-row">
+                <strong>Drift Report — {activeDiff.snapshotName}</strong>
+                <span className={`badge ${activeDiff.hasDrift ? 'badge-warning' : 'badge-connected'}`}>
+                  {activeDiff.hasDrift ? `${activeDiff.items.length} differences` : 'No Drift'}
+                </span>
+              </div>
+              {activeDiff.items.length > 0 && (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Category</th>
+                        <th>Key</th>
+                        <th>Expected</th>
+                        <th>Live</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activeDiff.items.map((item, idx) => (
+                        <tr key={`${item.category}-${item.key}-${idx}`}>
+                          <td>{item.category}</td>
+                          <td className="mono">{item.key}</td>
+                          <td className="mono">{item.expectedValue ?? '—'}</td>
+                          <td className="mono">{item.actualValue ?? '—'}</td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                item.changeKind === 'Missing' ? 'badge-critical' : 'badge-warning'
+                              }`}
+                            >
+                              {item.changeKind}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

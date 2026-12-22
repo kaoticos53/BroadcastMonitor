@@ -127,6 +127,8 @@ builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
 builder.Services.AddScoped<IAuditLogRepository, SqliteAuditLogRepository>();
 builder.Services.AddScoped<IAutomationRuleRepository, SqliteAutomationRuleRepository>();
 builder.Services.AddScoped<ITieLineRoutingService, TieLineRoutingService>();
+builder.Services.AddScoped<IRouterSnapshotRepository, SqliteRouterSnapshotRepository>();
+builder.Services.AddScoped<IRouterSnapshotService, RouterSnapshotService>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<AutomationEngineService>();
@@ -250,6 +252,18 @@ using (var scope = app.Services.CreateScope())
         );
         CREATE INDEX IF NOT EXISTS "IX_AutomationExecutions_RuleId" ON "AutomationExecutions" ("RuleId");
         CREATE INDEX IF NOT EXISTS "IX_AutomationExecutions_ExecutedAt" ON "AutomationExecutions" ("ExecutedAt");
+
+        CREATE TABLE IF NOT EXISTS "RouterSnapshots" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_RouterSnapshots" PRIMARY KEY,
+            "DeviceId" TEXT NOT NULL,
+            "Name" TEXT NOT NULL,
+            "Description" TEXT NULL,
+            "PortsJson" TEXT NOT NULL,
+            "CrosspointsJson" TEXT NOT NULL,
+            "ConfigurationJson" TEXT NULL,
+            "CapturedAt" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_RouterSnapshots_DeviceId" ON "RouterSnapshots" ("DeviceId");
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
@@ -271,6 +285,7 @@ app.MapCatalogEndpoints();
 app.MapStudioLabEndpoints();
 app.MapAutomationEndpoints();
 app.MapTieLineRoutingEndpoints();
+app.MapRouterSnapshotEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

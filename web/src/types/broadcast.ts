@@ -726,3 +726,52 @@ export interface TieLineExecutionResult {
   executedAt: string;
   error?: string | null;
 }
+
+export interface RouterSnapshot {
+  id: string;
+  deviceId: string;
+  name: string;
+  description?: string | null;
+  capturedAt: string;
+  ports: RouterPort[];
+  crosspoints: Crosspoint[];
+  configuration?: RouterConfigurationSnapshot | null;
+}
+
+export interface RouterDiffItem {
+  category: string;
+  key: string;
+  expectedValue?: string | null;
+  actualValue?: string | null;
+  changeKind: string;
+}
+
+export interface RouterSnapshotDiff {
+  snapshotId: string;
+  snapshotName: string;
+  deviceId: string;
+  hasDrift: boolean;
+  items: RouterDiffItem[];
+  comparedAt: string;
+}
+
+export interface RouterRestoreResult {
+  snapshotId: string;
+  deviceId: string;
+  scope: string;
+  succeeded: boolean;
+  appliedCount: number;
+  failedCount: number;
+  messages: string[];
+  restoredAt: string;
+}
+
+export interface CaptureRouterSnapshotRequest {
+  name: string;
+  description?: string | null;
+}
+
+export interface RestoreRouterSnapshotRequest {
+  scope: string;
+  forceUnlock?: boolean;
+}

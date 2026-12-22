@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
     public DbSet<AutomationRuleEntity> AutomationRules => Set<AutomationRuleEntity>();
     public DbSet<AutomationExecutionEntity> AutomationExecutions => Set<AutomationExecutionEntity>();
+    public DbSet<RouterSnapshotEntity> RouterSnapshots => Set<RouterSnapshotEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -180,6 +181,21 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(e => e.RuleId);
             entity.HasIndex(e => e.ExecutedAt);
+        });
+
+        modelBuilder.Entity<RouterSnapshotEntity>(entity =>
+        {
+            entity.ToTable("RouterSnapshots");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.DeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(1024);
+            entity.Property(e => e.PortsJson).IsRequired();
+            entity.Property(e => e.CrosspointsJson).IsRequired();
+            entity.Property(e => e.CapturedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => e.DeviceId);
         });
     }
 }
