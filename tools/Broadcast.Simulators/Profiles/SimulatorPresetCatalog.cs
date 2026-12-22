@@ -23,6 +23,137 @@ public static class SimulatorPresetCatalog
                     LockedOutputs = [39]
                 }),
 
+            ["videohub-mini-4x2-12g"] = new SimulatorProfile(
+                Id: "videohub-mini-4x2-12g",
+                Name: "Blackmagic Videohub Mini 4x2 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub Mini 4x2 12G",
+                    VideoInputs = 4,
+                    VideoOutputs = 2
+                }),
+
+            ["videohub-mini-8x4-12g"] = new SimulatorProfile(
+                Id: "videohub-mini-8x4-12g",
+                Name: "Blackmagic Videohub Mini 8x4 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub Mini 8x4 12G",
+                    VideoInputs = 8,
+                    VideoOutputs = 4
+                }),
+
+            ["videohub-10x10-12g"] = new SimulatorProfile(
+                Id: "videohub-10x10-12g",
+                Name: "Blackmagic Videohub 10x10 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub 10x10 12G",
+                    VideoInputs = 10,
+                    VideoOutputs = 10,
+                    SerialPorts = 1
+                }),
+
+            ["videohub-20x20-12g"] = new SimulatorProfile(
+                Id: "videohub-20x20-12g",
+                Name: "Blackmagic Videohub 20x20 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub 20x20 12G",
+                    VideoInputs = 20,
+                    VideoOutputs = 20,
+                    SerialPorts = 1
+                }),
+
+            ["videohub-40x40-12g"] = new SimulatorProfile(
+                Id: "videohub-40x40-12g",
+                Name: "Blackmagic Videohub 40x40 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub 40x40 12G",
+                    VideoInputs = 40,
+                    VideoOutputs = 40,
+                    SerialPorts = 1,
+                    LockedOutputs = [39]
+                }),
+
+            ["videohub-80x80-12g"] = new SimulatorProfile(
+                Id: "videohub-80x80-12g",
+                Name: "Blackmagic Videohub 80x80 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub 80x80 12G",
+                    VideoInputs = 80,
+                    VideoOutputs = 80,
+                    SerialPorts = 1,
+                    LockedOutputs = [79]
+                }),
+
+            ["videohub-120x120-12g"] = new SimulatorProfile(
+                Id: "videohub-120x120-12g",
+                Name: "Blackmagic Videohub 120x120 12G",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Videohub 120x120 12G",
+                    VideoInputs = 120,
+                    VideoOutputs = 120,
+                    SerialPorts = 1,
+                    LockedOutputs = [119]
+                }),
+
+            ["videohub-cleanswitch-12x12"] = new SimulatorProfile(
+                Id: "videohub-cleanswitch-12x12",
+                Name: "Blackmagic Smart Videohub CleanSwitch 12x12",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Smart Videohub CleanSwitch 12x12",
+                    VideoInputs = 12,
+                    VideoOutputs = 12,
+                    SerialPorts = 1
+                }),
+
+            ["universal-videohub-72"] = new SimulatorProfile(
+                Id: "universal-videohub-72",
+                Name: "Blackmagic Universal Videohub 72",
+                Protocol: SimulatorProtocol.Videohub,
+                Port: VideohubConstants.DefaultPort,
+                Videohub: new VideohubProfileOptions
+                {
+                    ModelName = "Blackmagic Universal Videohub 72",
+                    VideoInputs = 72,
+                    VideoOutputs = 72,
+                    MonitoringOutputs = 2,
+                    SerialPorts = 4,
+                    LockedOutputs = [71],
+                    InputStatuses = Enumerable.Range(0, 72)
+                        .ToDictionary(i => i, i => i < 36 ? "BNC" : "Optical"),
+                    OutputStatuses = Enumerable.Range(0, 72)
+                        .ToDictionary(i => i, i => i < 36 ? "BNC" : "Optical"),
+                    SerialPortDirections = new Dictionary<int, SerialPortDirection>
+                    {
+                        [0] = SerialPortDirection.Control,
+                        [1] = SerialPortDirection.Slave,
+                        [2] = SerialPortDirection.Auto,
+                        [3] = SerialPortDirection.Auto
+                    }
+                }),
+
             ["swp08-32x32"] = new SimulatorProfile(
                 Id: "swp08-32x32",
                 Name: "Grass Valley / Pro-Bel Sirius 32x32",

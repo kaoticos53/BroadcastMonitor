@@ -70,6 +70,15 @@ public sealed class DeviceCatalogTests
     [InlineData(PortMediaType.Sdi3G, PortMediaType.Sdi3G, true, "Ok")]
     [InlineData(PortMediaType.Sdi3G, PortMediaType.Sdi12G, true, "Info")]
     [InlineData(PortMediaType.Sdi12G, PortMediaType.Sdi3G, true, "Info")]
+    [InlineData(PortMediaType.Sdi6G, PortMediaType.Sdi6G, true, "Ok")]
+    [InlineData(PortMediaType.Sdi6G, PortMediaType.Sdi3G, true, "Info")]
+    [InlineData(PortMediaType.Sdi6G, PortMediaType.Sdi12G, true, "Info")]
+    [InlineData(PortMediaType.OpticalSdi, PortMediaType.OpticalSdi, true, "Ok")]
+    [InlineData(PortMediaType.OpticalSdi, PortMediaType.Sdi12G, false, "Warning")]
+    [InlineData(PortMediaType.Sdi3G, PortMediaType.OpticalSdi, false, "Warning")]
+    [InlineData(PortMediaType.UsbVideo, PortMediaType.UsbVideo, true, "Ok")]
+    [InlineData(PortMediaType.UsbVideo, PortMediaType.Sdi12G, false, "Error")]
+    [InlineData(PortMediaType.UsbVideo, PortMediaType.AesAudio, false, "Error")]
     [InlineData(PortMediaType.FiberSt2110, PortMediaType.Sdi3G, false, "Warning")]
     [InlineData(PortMediaType.Sdi3G, PortMediaType.FiberSt2110, false, "Warning")]
     [InlineData(PortMediaType.AesAudio, PortMediaType.Madi, false, "Warning")]
@@ -210,5 +219,46 @@ public sealed class DeviceCatalogTests
                 "/api/topology/validate-link",
                 new ValidateTopologyLinkRequest(null, null, PortMediaType.Sdi3G, null, null, PortMediaType.Sdi3G),
                 JsonOptions)).StatusCode);
+    }
+
+    [Fact]
+    public async Task JsonDeviceCatalogLoader_ContainsFullOfficialVideohubSeries()
+    {
+        var loader = new JsonDeviceCatalogLoader(new DeviceCatalogOptions(ResolveCatalogDirectory()));
+
+        var expected = new[]
+        {
+            (Id: "bmd-videohub-mini-4x2-12g", Media: PortMediaType.Sdi12G, InVideo: 4, OutVideo: 2, Usb: 1, Optical: 0, Rs422: 0, Ac: 1, Ref: 1),
+            (Id: "bmd-videohub-mini-6x2-12g", Media: PortMediaType.Sdi12G, InVideo: 6, OutVideo: 3, Usb: 1, Optical: 0, Rs422: 0, Ac: 1, Ref: 1),
+            (Id: "bmd-videohub-mini-8x4-12g", Media: PortMediaType.Sdi12G, InVideo: 8, OutVideo: 5, Usb: 1, Optical: 0, Rs422: 0, Ac: 1, Ref: 1),
+            (Id: "bmd-videohub-10x10-12g", Media: PortMediaType.Sdi12G, InVideo: 10, OutVideo: 10, Usb: 0, Optical: 0, Rs422: 1, Ac: 1, Ref: 2),
+            (Id: "bmd-videohub-20x20-12g", Media: PortMediaType.Sdi12G, InVideo: 20, OutVideo: 20, Usb: 0, Optical: 0, Rs422: 1, Ac: 1, Ref: 2),
+            (Id: "bmd-videohub-40x40-12g", Media: PortMediaType.Sdi12G, InVideo: 40, OutVideo: 40, Usb: 0, Optical: 0, Rs422: 1, Ac: 2, Ref: 2),
+            (Id: "bmd-videohub-80x80-12g", Media: PortMediaType.Sdi12G, InVideo: 80, OutVideo: 80, Usb: 0, Optical: 0, Rs422: 1, Ac: 2, Ref: 4),
+            (Id: "bmd-videohub-120x120-12g", Media: PortMediaType.Sdi12G, InVideo: 120, OutVideo: 120, Usb: 0, Optical: 0, Rs422: 1, Ac: 2, Ref: 2),
+            (Id: "bmd-smart-videohub-cleanswitch-12x12", Media: PortMediaType.Sdi6G, InVideo: 12, OutVideo: 12, Usb: 0, Optical: 0, Rs422: 1, Ac: 1, Ref: 2),
+            (Id: "bmd-universal-videohub-72", Media: PortMediaType.Sdi3G, InVideo: 36, OutVideo: 38, Usb: 0, Optical: 72, Rs422: 4, Ac: 2, Ref: 1)
+        };
+
+        foreach (var item in expected)
+        {
+            var bp = await loader.GetByIdAsync(item.Id);
+            Assert.NotNull(bp);
+            Assert.Equal("Videohub", bp!.DriverType);
+            Assert.Equal(ControlTransportKind.Tcp, bp.ControlTransport);
+            Assert.Equal(9990, bp.DefaultPort);
+            Assert.NotNull(bp.Ports);
+            Assert.NotNull(bp.Operations);
+            Assert.Contains(bp.Operations!, op => op.Capability == "RouterConfigurationControl");
+
+            var ports = bp.Ports!;
+            Assert.Equal(item.InVideo, ports.Count(p => p.Direction == RouterPortDirection.Input && p.MediaType == item.Media));
+            Assert.Equal(item.OutVideo, ports.Count(p => p.Direction == RouterPortDirection.Output && p.MediaType == item.Media));
+            Assert.Equal(item.Usb, ports.Count(p => p.MediaType == PortMediaType.UsbVideo));
+            Assert.Equal(item.Optical, ports.Count(p => p.MediaType == PortMediaType.OpticalSdi));
+            Assert.Equal(item.Rs422, ports.Count(p => p.MediaType == PortMediaType.Rs422));
+            Assert.Equal(item.Ac, ports.Count(p => p.MediaType == PortMediaType.AcPower));
+            Assert.Equal(item.Ref, ports.Count(p => p.MediaType == PortMediaType.Genlock));
+        }
     }
 }

@@ -1,0 +1,100 @@
+{
+  "id": "bmd-videohub-mini-4x2-12g",
+  "name": "Blackmagic Videohub Mini 4x2 12G",
+  "role": "Production",
+  "driverType": "Videohub",
+  "controlTransport": "Tcp",
+  "defaultPort": 9990,
+  "controlProtocol": "Videohub Text Protocol v2.8 (TCP)",
+  "description": "Compact 1/3 RU 4x2 12G-SDI router with CleanSwitch resynchronization and USB-C webcam output.",
+  "configurationGuide": "Connect up to 4 12G-SDI sources, USB-C webcam output, Tri-Level Ref IN, and manage via TCP port 9990.",
+  "ports": [
+    {
+      "index": 0,
+      "label": "IN 1",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 1,
+      "label": "IN 2",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 2,
+      "label": "IN 3",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 3,
+      "label": "IN 4",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 0,
+      "label": "OUT 1",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 1,
+      "label": "OUT 2",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 2,
+      "label": "USB-C WEBCAM",
+      "direction": "Output",
+      "mediaType": "UsbVideo",
+      "protocolName": "UVC USB-C Video"
+    },
+    {
+      "index": 4,
+      "label": "REF IN 1",
+      "direction": "Input",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Blackburst"
+    },
+    {
+      "index": 5,
+      "label": "ETH CTRL",
+      "direction": "Input",
+      "mediaType": "EthernetControl",
+      "protocolName": "Videohub TCP 9990"
+    },
+    {
+      "index": 6,
+      "label": "AC PSU",
+      "direction": "Input",
+      "mediaType": "AcPower",
+      "protocolName": "IEC C14 AC Power"
+    }
+  ],
+  "operations": [
+    {
+      "description": "Switch any input source to an unlocked output destination.",
+      "name": "Route Crosspoint (Take)",
+      "capability": "RouterControl"
+    },
+    {
+      "description": "Protect critical destinations with U/O/L ownership semantics or force-unlock as Admin.",
+      "name": "Lock / Unlock / Force Unlock",
+      "capability": "RouterLockControl"
+    },
+    {
+      "description": "Edit port labels live, toggle Take Mode, and configure RS-422 directions via Videohub v2.8.",
+      "name": "Internal Setup (Labels, Take Mode, RS-422)",
+      "capability": "RouterConfigurationControl"
+    }
+  ]
+}

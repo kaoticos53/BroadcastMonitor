@@ -204,4 +204,52 @@ public sealed class SimulatorProfilesTests
 
         throw new TimeoutException("Timed out waiting for simulator profile condition.");
     }
+
+    [Fact]
+    public void SimulatorPresetCatalog_ExposesAllOfficialVideohubSeriesPresets()
+    {
+        // Existing legacy preset stays available.
+        var legacy = SimulatorPresetCatalog.Get("videohub-40x40");
+        Assert.Equal(40, legacy.Videohub!.VideoInputs);
+
+        var expected = new[]
+        {
+            (Name: "videohub-mini-4x2-12g", In: 4, Out: 2, Mon: 0, Ser: 0),
+            (Name: "videohub-mini-8x4-12g", In: 8, Out: 4, Mon: 0, Ser: 0),
+            (Name: "videohub-10x10-12g", In: 10, Out: 10, Mon: 0, Ser: 1),
+            (Name: "videohub-20x20-12g", In: 20, Out: 20, Mon: 0, Ser: 1),
+            (Name: "videohub-40x40-12g", In: 40, Out: 40, Mon: 0, Ser: 1),
+            (Name: "videohub-80x80-12g", In: 80, Out: 80, Mon: 0, Ser: 1),
+            (Name: "videohub-120x120-12g", In: 120, Out: 120, Mon: 0, Ser: 1),
+            (Name: "videohub-cleanswitch-12x12", In: 12, Out: 12, Mon: 0, Ser: 1),
+            (Name: "universal-videohub-72", In: 72, Out: 72, Mon: 2, Ser: 4)
+        };
+
+        foreach (var item in expected)
+        {
+            var preset = SimulatorPresetCatalog.Get(item.Name);
+            Assert.Equal(SimulatorProtocol.Videohub, preset.Protocol);
+            Assert.Equal(9990, preset.Port);
+            Assert.NotNull(preset.Videohub);
+            Assert.Equal(item.In, preset.Videohub!.VideoInputs);
+            Assert.Equal(item.Out, preset.Videohub.VideoOutputs);
+            Assert.Equal(item.Mon, preset.Videohub.MonitoringOutputs);
+            Assert.Equal(item.Ser, preset.Videohub.SerialPorts);
+        }
+
+        var univ = SimulatorPresetCatalog.Get("universal-videohub-72").Videohub!;
+        Assert.NotNull(univ.InputStatuses);
+        Assert.NotNull(univ.OutputStatuses);
+        Assert.Equal("BNC", univ.InputStatuses![0]);
+        Assert.Equal("BNC", univ.InputStatuses[35]);
+        Assert.Equal("Optical", univ.InputStatuses[36]);
+        Assert.Equal("Optical", univ.InputStatuses[71]);
+        Assert.Equal("BNC", univ.OutputStatuses![0]);
+        Assert.Equal("Optical", univ.OutputStatuses[36]);
+        Assert.NotNull(univ.SerialPortDirections);
+        Assert.Equal(SerialPortDirection.Control, univ.SerialPortDirections![0]);
+        Assert.Equal(SerialPortDirection.Slave, univ.SerialPortDirections[1]);
+        Assert.Equal(SerialPortDirection.Auto, univ.SerialPortDirections[2]);
+        Assert.Equal(SerialPortDirection.Auto, univ.SerialPortDirections[3]);
+    }
 }

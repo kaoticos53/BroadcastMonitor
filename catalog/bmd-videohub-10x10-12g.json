@@ -1,0 +1,205 @@
+{
+  "id": "bmd-videohub-10x10-12g",
+  "name": "Blackmagic Videohub 10x10 12G",
+  "role": "Mcr",
+  "driverType": "Videohub",
+  "controlTransport": "Tcp",
+  "defaultPort": 9990,
+  "controlProtocol": "Videohub Text Protocol v2.8 (TCP)",
+  "description": "1 RU 10x10 zero-latency 12G-SDI router with RS-422 deck control and Ref IN/Loop.",
+  "configurationGuide": "Configure IP on the router front panel or Videohub Setup and keep TCP port 9990. Supports Videohub Ethernet Protocol v2.8 (1 RU).",
+  "ports": [
+    {
+      "index": 0,
+      "label": "SDI IN 1",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 1,
+      "label": "SDI IN 2",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 2,
+      "label": "SDI IN 3",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 3,
+      "label": "SDI IN 4",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 4,
+      "label": "SDI IN 5",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 5,
+      "label": "SDI IN 6",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 6,
+      "label": "SDI IN 7",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 7,
+      "label": "SDI IN 8",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 8,
+      "label": "SDI IN 9",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 9,
+      "label": "SDI IN 10",
+      "direction": "Input",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 0,
+      "label": "SDI OUT 1",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 1,
+      "label": "SDI OUT 2",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 2,
+      "label": "SDI OUT 3",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 3,
+      "label": "SDI OUT 4",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 4,
+      "label": "SDI OUT 5",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 5,
+      "label": "SDI OUT 6",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 6,
+      "label": "SDI OUT 7",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 7,
+      "label": "SDI OUT 8",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 8,
+      "label": "SDI OUT 9",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 9,
+      "label": "SDI OUT 10",
+      "direction": "Output",
+      "mediaType": "Sdi12G",
+      "protocolName": "12G-SDI (SMPTE ST 2082)"
+    },
+    {
+      "index": 10,
+      "label": "REF IN",
+      "direction": "Input",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Blackburst"
+    },
+    {
+      "index": 10,
+      "label": "REF LOOP",
+      "direction": "Output",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Blackburst"
+    },
+    {
+      "index": 11,
+      "label": "RS-422 1",
+      "direction": "Output",
+      "mediaType": "Rs422",
+      "protocolName": "Sony 9-Pin / RS-422"
+    },
+    {
+      "index": 11,
+      "label": "ETH CTRL",
+      "direction": "Input",
+      "mediaType": "EthernetControl",
+      "protocolName": "Videohub TCP 9990"
+    },
+    {
+      "index": 12,
+      "label": "AC PSU",
+      "direction": "Input",
+      "mediaType": "AcPower",
+      "protocolName": "IEC C14 AC Power"
+    }
+  ],
+  "operations": [
+    {
+      "description": "Switch any input source to an unlocked output destination.",
+      "name": "Route Crosspoint (Take)",
+      "capability": "RouterControl"
+    },
+    {
+      "description": "Protect critical destinations with U/O/L ownership semantics or force-unlock as Admin.",
+      "name": "Lock / Unlock / Force Unlock",
+      "capability": "RouterLockControl"
+    },
+    {
+      "description": "Edit port labels live, toggle Take Mode, and configure RS-422 directions via Videohub v2.8.",
+      "name": "Internal Setup (Labels, Take Mode, RS-422)",
+      "capability": "RouterConfigurationControl"
+    }
+  ]
+}

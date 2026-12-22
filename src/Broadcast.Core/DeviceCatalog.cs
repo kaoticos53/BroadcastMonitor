@@ -16,7 +16,10 @@ public enum PortMediaType
     EthernetControl = 11,
     Rs232 = 12,
     Rs422 = 13,
-    AcPower = 14
+    AcPower = 14,
+    Sdi6G = 15,
+    OpticalSdi = 16,
+    UsbVideo = 17
 }
 
 public enum DeviceRole
@@ -99,6 +102,16 @@ public static class PortCompatibilityValidator
                 Suggestion: "Verify both endpoints support format auto-negotiation or down/up-conversion.");
         }
 
+        if ((IsSdi(sourceMedia) && targetMedia == PortMediaType.OpticalSdi) ||
+            (sourceMedia == PortMediaType.OpticalSdi && IsSdi(targetMedia)))
+        {
+            return new PortCompatibilityResult(
+                IsCompatible: false,
+                Severity: "Warning",
+                WarningMessage: "Optical SDI and electrical coaxial SDI require optical-to-electrical conversion.",
+                Suggestion: "Insert an Optical-to-SDI transceiver/converter.");
+        }
+
         if ((IsSdi(sourceMedia) && targetMedia == PortMediaType.FiberSt2110) ||
             (sourceMedia == PortMediaType.FiberSt2110 && IsSdi(targetMedia)))
         {
@@ -155,7 +168,7 @@ public static class PortCompatibilityValidator
     }
 
     private static bool IsSdi(PortMediaType media) =>
-        media is PortMediaType.Sdi3G or PortMediaType.Sdi12G;
+        media is PortMediaType.Sdi3G or PortMediaType.Sdi6G or PortMediaType.Sdi12G;
 
     private static bool IsAudio(PortMediaType media) =>
         media is PortMediaType.AesAudio or PortMediaType.Madi or PortMediaType.Dante;
@@ -163,7 +176,10 @@ public static class PortCompatibilityValidator
     private static string FormatMedia(PortMediaType media) => media switch
     {
         PortMediaType.Sdi3G => "3G-SDI",
+        PortMediaType.Sdi6G => "6G-SDI",
         PortMediaType.Sdi12G => "12G-SDI",
+        PortMediaType.OpticalSdi => "Optical SDI",
+        PortMediaType.UsbVideo => "USB-C Video",
         PortMediaType.FiberSt2110 => "ST 2110 Fiber",
         PortMediaType.AesAudio => "AES Audio",
         PortMediaType.Madi => "MADI",
