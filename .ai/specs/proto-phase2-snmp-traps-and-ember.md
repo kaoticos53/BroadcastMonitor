@@ -1,14 +1,14 @@
 # Spec: Fase B2 — SNMPv2c Traps (`UDP 162`) y Base Ember+ (`S101` / `Glow`)
 
 - **Slug**: `proto-phase2-snmp-traps-and-ember`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
-> [!IMPORTANT]
-> **Reglas `AGENTS.md` §3.2 y §3.3**:
-> 1. **Prohibido hardcodear OIDs SNMP en `.cs`**: toda definición de traps (`trapOid`, `clearTrapOid`, `varbindMappings`) vive exclusivamente en `/profiles/*.json`.
-> 2. **Sub-hito Ember+ (S101/Glow)**: antes de escribir código del codec binario Ember+, confirmar/aportar la especificación oficial de Lawo Ember+ (`S101` framing + `Glow` BER/ASN.1).
+> [!NOTE]
+> **Referencias oficiales verificadas (`AGENTS.md` §3.2 y §3.3)**:
+> 1. **SNMPv2c Traps** (OIDs exclusivamente en `/profiles/*.json`, **0** OIDs en `.cs`): RFC 1628 (`upsTrapOnBattery`, `upsTrapTestCompleted`) y RFC 2863 (`linkDown`, `linkUp`).
+> 2. **Ember+ `S101` + `Glow` (`Lawo/ember-plus`)**: framing S101 (`BOF=0xFE`, `EOF=0xFF`, `CE=0xFD`, `XOR=0x20`, escape `>= 0xF8`, CRC-16-CCITT LSB-first poly `0x8408` init `0xFFFF` residue `0xF0B8`, Slot `0x00`, MsgType `0x0E`, Cmd `0x00=Ember / 0x01=KeepAliveReq / 0x02=KeepAliveResp`, Version `0x01`, Flags `0xC0=SinglePacket`, DTD `0x01=Glow`) y tags BER de aplicación Glow (`1=Parameter`, `2=Command`, `3=Node`, `4=ElementCollection`, `9=QualifiedParameter`, `10=QualifiedNode`, `11=RootElementCollection`, `GetDirectory=32`, tags contexto `0..3`).
 
 ## 1. Objetivo y No-Objetivos
 - **Objetivo**:
@@ -44,14 +44,14 @@
 - **Confirmación de reglas**: **0** OIDs literales (`1.3.6.1`) en `src/**/*.cs`, **0** sockets en `Broadcast.Api`, sin `IDevice` monolítica.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `SnmpTrapMapperTests` (puro): coincidencia de `trapOid`, plantilla con varbinds, `clearTrapOid` limpia alarma y trap desconocido se ignora sin lanzar excepción.
   - `SnmpTrapDispatcherServiceTests` (fake `ISnmpTrapReceiver`): correlaciona IP origen → `deviceId` y publica `AlarmRaisedEvent`/`AlarmClearedEvent` en `InMemoryEventBus`.
   - Auditoría automática: `0` apariciones de `1.3.6.1` en `src/**/*.cs`.
-- [ ] **Green**: implementar B2.1 (`Contracts` → `Transports` → `Protocols` → `Infrastructure` → `profiles/` → DI en `Api`). Sub-hito B2.2 solo tras confirmar spec Ember+.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build` y `dotnet test`.
+- [x] **Green**: implementados B2.1 (SNMPv2c Traps) y B2.2 (Ember+ `S101Codec`, `GlowCodec`, `EmberPlusDriver`, registro `"EmberPlus"` en `DriverFactory`).
+- [x] **Refactor**: 0 warnings; `dotnet build -c Release` (0W/0E), `dotnet test -c Release --no-build` (**222/222**).
 
 ## 5. Criterios de Aceptación
-- [ ] Los traps SNMPv2c levantan y limpian alarmas en tiempo real usando únicamente definiciones JSON de `/profiles`.
-- [ ] La auditoría de `AGENTS.md` confirma `0` OIDs SNMP literales en código `.cs` y `0` sockets en `Broadcast.Api`.
-- [ ] `dotnet build` y `dotnet test` terminan con código 0.
+- [x] Los traps SNMPv2c levantan y limpian alarmas en tiempo real usando únicamente definiciones JSON de `/profiles`.
+- [x] La auditoría de `AGENTS.md` confirma `0` OIDs SNMP literales en código `.cs` y `0` sockets en `Broadcast.Api`.
+- [x] `dotnet build` y `dotnet test` terminan con código 0.

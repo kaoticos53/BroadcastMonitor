@@ -3,28 +3,28 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-22
-- **Rama / HEAD base**: `master` (`be16886` — **Fases A1, A2 y A3** commiteadas; **Fase B1 HyperDeck** completa y verificada, pendiente de commit)
-- **Estado general**: **Track A completo (A1–A3)**, **Fase B1 (Blackmagic HyperDeck)**, **Roadmap Videohub (VH-1..VH-3)**, **Broadcast Studio Lab (1–4)** y **Signal Flow Topology** están **completos y verificados**.
+- **Rama / HEAD base**: `master` (`5486c17` — **A1–A3** y **B1 HyperDeck** commiteadas; **Fase B2 SNMPv2c Traps + Ember+** completa y verificada, pendiente de commit)
+- **Estado general**: **Track A (A1–A3)**, **B1 (HyperDeck)**, **B2 (SNMPv2c Traps + Ember+ S101/Glow)**, **VH-1..VH-3**, **Studio Lab (1–4)** y **Signal Flow Topology** están **completos y verificados**.
 
 ## Última Verificación Conocida
 - `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos). *Nota: `bin/Debug` bloqueado por instancia externa de `Broadcast.Api`.*
-- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **212/212 superadas** (0 fallidas, 0 omitidas).
-- `npm run build --prefix web`: **exit 0** (`tsc -b && vite build`).
-- Auditoría `AGENTS.md`: **0** OIDs SNMP literales (`1.3.6.1`) en `src/`, **0** sockets/`ITransport` en `src/Broadcast.Api`.
+- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **222/222 superadas** (0 fallidas, 0 omitidas).
+- Auditoría `AGENTS.md`: **0** OIDs SNMP literales (`1.3.6.1`) en `src/**/*.cs`, **0** sockets/`ITransport` en `src/Broadcast.Api/**/*.cs`.
 
 ## Capacidades Implementadas Recientemente
-- **B1 (Blackmagic HyperDeck Ethernet Protocol v1.12, TCP `9993`)**:
-  - `Broadcast.Core/MediaRecorder.cs`: `MediaTransportStatus`, `StorageSlotInfo`, `MediaClipInfo`, `MediaRecorderState`.
-  - `Broadcast.Contracts`: `IMediaRecorderControl` (ISP), `MediaRecorderStateChangedEvent`, `IMonitoringStateStore.GetMediaRecorderState`.
-  - `Broadcast.Protocols/HyperDeck`: `HyperDeckModels`, `HyperDeckCodec` puro (framing `\r\n`/`\r\n\r\n`, códigos `500`/`200`/`202`/`205`/`208`/`502`/`508`/`1xx`).
-  - `Broadcast.Drivers/HyperDeck/HyperDeckDriver.cs`: `IDeviceDriver` + `IMediaRecorderControl` + `ITelemetryProvider`, notificaciones async out-of-band, reconexión y alarma `CONNECTION_LOST`.
-  - `Broadcast.Infrastructure`: registro `"HyperDeck"` en `DriverFactory`, capacidad `"MediaRecorderControl"` en `InMemoryDeviceRegistry`, caché en `InMemoryMonitoringStateStore`.
-  - `Broadcast.Api`: `MediaRecorderEndpoints` (`/api/devices/{id}/recorder/{play|stop|record|slot|clip}`, RBAC `Viewer`/`Operator`, `AuditLogs`: `RECORDER_CMD`), SignalR `MediaRecorderStateChanged`.
-  - `tools/Broadcast.Simulators`: `HyperDeckTcpSimulator`, preset `hyperdeck-hd-pro`, integración en `SimulatorHostManager`.
-  - `catalog/bmd-hyperdeck-studio-hd-pro.json` (UTF-8 sin BOM, 9 puertos, 4 operaciones).
-  - `web/`: `MediaRecorderPanel.tsx` (timecode grande, REC/PLAY/STOP, selector velocidad, barras SSD Slot 1/2, selector de clips) + integración en `App.tsx`/`useMonitoringHub.ts`/`apiClient.ts`.
-- **Stack previo**: A1–A3, VH-1..VH-3, SW-P-08, TSL UMD v3.1/v5.0, AMWA NMOS IS-04/05, SNMP declarativo, `Virtual Studio`, `Signal Probe`, `Studio Lab`, 22 fichas de catálogo y 5 perfiles SNMP.
+- **B2.1 (SNMPv2c Traps declarativos, `UDP 162` configurable)**:
+  - `Broadcast.Contracts/ISnmpTrapReceiver.cs`: `RawSnmpTrapMessage`, `ISnmpTrapReceiver`, `ISnmpTrapHandler`.
+  - `Broadcast.Transports/SnmpTrapTransport.cs`: escucha UDP (`Port=0` en tests, `AllowedCommunities`, `MessageFactory.ParseMessages`).
+  - `Broadcast.Protocols/Snmp/`: `SnmpTrapDefinition`/`SnmpTrapVarbindMapping` en `SnmpProfileModels.cs`, validación en `SnmpProfileParser.cs` y `SnmpTrapMapper.cs` puro (sufijos indexados, `clearTrapOid`, varbind parameters).
+  - `Broadcast.Drivers/Snmp/`: `SnmpGenericDriver` y `SnmpDeviceDriver` implementan `ISnmpTrapHandler` (polling no limpia alarmas `:trap:`).
+  - `Broadcast.Infrastructure/Snmp/`: `SnmpTrapOptions`, `SnmpTrapDispatcherService` (correlación IP/loopback → dispositivo), `AddSnmpTrapReception` (deshabilitado por defecto en `appsettings` para no abrir UDP 162 en dev/tests).
+  - `profiles/{ups-rfc1628,switch-ifmib}.json`: bloques `traps[]` RFC 1628 (`upsTrapOnBattery`, `upsTrapTestCompleted`) y RFC 2863 (`linkDown`/`linkUp`).
+- **B2.2 (Base Ember+ `S101` + `Glow`)**:
+  - `Broadcast.Protocols/EmberPlus/`: `S101Models`, `S101Codec` (BOF/EOF/CE, CRC-16 poly `0x8408` residuo `0xF0B8`, KeepAlive), `GlowModels`, `GlowCodec` (`GetDirectory`, `QualifiedNode`/`QualifiedParameter`, longitud indefinida BER).
+  - `Broadcast.Drivers/EmberPlus/EmberPlusDriver.cs`: `IDeviceDriver` + `ITelemetryProvider`, respuesta automática `KeepAliveResponse`, reconexión/`CONNECTION_LOST`.
+  - `Broadcast.Infrastructure/Runtime/DriverFactory.cs`: registro `"EmberPlus"` (puerto default `9000`).
+- **Stack previo**: B1 (HyperDeck TCP `9993`), A1–A3, VH-1..VH-3, SW-P-08, TSL UMD v3.1/v5.0, AMWA NMOS IS-04/05, `Virtual Studio`, `Signal Probe`, `Studio Lab`, 22 fichas de catálogo y 5 perfiles SNMP.
 
 ## Próximos Pasos Candidatos
-1. Hacer commit atómico de **Fase B1** (`proto-phase1-hyperdeck-recorder`).
-2. Continuar con **Track B** (**B2 SNMP Traps / Ember+**, **B3 Alerting & Correlación**), **Track C** (**C1 MCR Wall**, **C2 Menú contextual Signal Flow**) o **Track D** (**D1 Vitest**, **D2 Code-Splitting**).
+1. Hacer commit atómico de **Fase B2** (`proto-phase2-snmp-traps-and-ember`).
+2. Continuar con **B3 (Alerting & Correlación)**, **Track C (C1 MCR Wall, C2 Menú contextual Signal Flow)** o **Track D (D1 Vitest, D2 Code-Splitting)**.
