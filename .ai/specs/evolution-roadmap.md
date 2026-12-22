@@ -19,7 +19,7 @@ Este roadmap organiza las **10 mejoras propuestas** para **BroadcastMonitor** en
 | :---: | :--- | :--- | :--- | :---: |
 | **A1** | [mcr-phase1-rules-auto-failover.md](mcr-phase1-rules-auto-failover.md) | Motor declarativo `Trigger → Action` y *Auto-Failover* N+1 con `HoldOff`/`Cooldown` en SQLite. | — | `done` |
 | **A2** | [mcr-phase2-tieline-multirouter.md](mcr-phase2-tieline-multirouter.md) | Enrutamiento automático multi-router por *tie-lines* libres con rollback *best-effort*. | — | `done` |
-| **A3** | [mcr-phase3-router-snapshots-diff.md](mcr-phase3-router-snapshots-diff.md) | Snapshots completos de matrices, *drift detection* (diff) y restauración selectiva. | VH-1, VH-2 | `draft` |
+| **A3** | [mcr-phase3-router-snapshots-diff.md](mcr-phase3-router-snapshots-diff.md) | Snapshots completos de matrices, *drift detection* (diff) y restauración selectiva. | VH-1, VH-2 | `done` |
 
 ### Track B — Protocolos Broadcast y Alerting
 | Orden | Plan / Spec | Objetivo principal | Depende de | Estado |

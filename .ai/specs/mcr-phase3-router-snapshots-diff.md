@@ -1,7 +1,7 @@
 # Spec: Fase A3 — Snapshots, Drift Detection y Restauración Selectiva de Matrices
 
 - **Slug**: `mcr-phase3-router-snapshots-diff`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 - **Depende de**: [vh-phase1-protocol-config-and-simulator.md](vh-phase1-protocol-config-and-simulator.md), [vh-phase2-catalog-presets-and-setup-ui.md](vh-phase2-catalog-presets-and-setup-ui.md)
@@ -30,16 +30,16 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `RouterSnapshotDiffCalculatorTests` (puro): sin drift, cambio de etiqueta, crosspoint alterado, lock distinto, `TakeMode` distinto y dirección RS-422 distinta.
   - `SqliteRouterSnapshotRepositoryTests` (SQLite in-memory): CRUD completo y filtro por `deviceId`.
   - `RouterSnapshotServiceTests` (`VideohubDriver` + `FakeTransport`): restauración selectiva solo de `Labels` sin alterar `Crosspoints`, y restauración `All`.
   - `RouterSnapshotsApiTests`: endpoints, `400`/`404`, RBAC (`Viewer` lee/diff, solo `Admin` captura/borra/restaura) y `AuditLogs`.
-- [ ] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
+- [x] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
 
 ## 5. Criterios de Aceptación
-- [ ] El diff identifica con precisión cambios en etiquetas, crosspoints, locks, `Take Mode` y direcciones RS-422.
-- [ ] La restauración selectiva respeta estrictamente los flags de `RouterRestoreScope` y solo es accesible a `Admin`.
-- [ ] La sub-pestaña **Snapshots & Drift** en `VideohubSetupPanel` funciona contra simulador y hardware real.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] El diff identifica con precisión cambios en etiquetas, crosspoints, locks, `Take Mode` y direcciones RS-422.
+- [x] La restauración selectiva respeta estrictamente los flags de `RouterRestoreScope` y solo es accesible a `Admin`.
+- [x] La sub-pestaña **Snapshots & Drift** en `VideohubSetupPanel` funciona contra simulador y hardware real.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
