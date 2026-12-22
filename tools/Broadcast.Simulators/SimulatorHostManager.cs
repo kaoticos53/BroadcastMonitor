@@ -57,6 +57,50 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         return active;
     }
 
+    public async Task<bool> DropDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+    {
+        var inst = FindInstance(deviceId);
+        if (inst is null) return false;
+        await inst.DropAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public async Task<bool> ResumeDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
+    {
+        var inst = FindInstance(deviceId);
+        if (inst is null) return false;
+        await inst.StartAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    public bool TrySetLatency(string deviceId, int latencyMs, out int appliedLatencyMs)
+    {
+        var inst = FindInstance(deviceId);
+        if (inst is null)
+        {
+            appliedLatencyMs = 0;
+            return false;
+        }
+
+        appliedLatencyMs = inst.SetExtraLatency(latencyMs);
+        return true;
+    }
+
+    public async Task<(bool Found, string? Status)> ToggleSignalLossAsync(
+        string deviceId,
+        int inputIndex = 0,
+        CancellationToken cancellationToken = default)
+    {
+        var inst = FindInstance(deviceId);
+        if (inst is null) return (false, null);
+        if (inst.ToggleSignalLossAsync is null) return (true, "not_supported");
+        var status = await inst.ToggleSignalLossAsync(inputIndex, cancellationToken).ConfigureAwait(false);
+        return (true, status);
+    }
+
+    private ManagedInstance? FindInstance(string deviceId) =>
+        _instances.FirstOrDefault(i => string.Equals(i.Id, deviceId, StringComparison.OrdinalIgnoreCase));
+
     public async Task<IReadOnlyList<(string Id, string Status)>> ToggleVideohubSignalLossAsync(
         int inputIndex = 0,
         CancellationToken cancellationToken = default)
@@ -100,9 +144,11 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     getClients: () => sim.ConnectedClientCount,
                     getStatusSummary: () =>
                         $"Routes={sim.GetRoutingSnapshot().Count}, Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
                     startAsync: ct => sim.StartListeningAsync(ct),
                     dropAsync: _ => sim.StopListeningAndDropClientsAsync(),
                     toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
                     toggleSignalLossAsync: (idx, ct) => sim.ToggleInputSignalLossAsync(idx, ct),
                     disposeAsync: () => sim.DisposeAsync());
             }
@@ -120,9 +166,11 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     getClients: () => sim.ConnectedClientCount,
                     getStatusSummary: () =>
                         $"Routes={sim.GetRoutingSnapshot().Count}, Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
                     startAsync: ct => sim.StartListeningAsync(ct),
                     dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
                     toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
                     toggleSignalLossAsync: null,
                     disposeAsync: () => sim.DisposeAsync());
             }
@@ -140,9 +188,11 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     getClients: () => sim.ConnectedClientCount,
                     getStatusSummary: () =>
                         $"Displays={sim.GetDisplaysSnapshot().Count}, Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
                     startAsync: ct => sim.StartListeningAsync(ct),
                     dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
                     toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
                     toggleSignalLossAsync: null,
                     disposeAsync: () => sim.DisposeAsync());
             }
@@ -160,9 +210,11 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     getClients: () => sim.ConnectedClientCount,
                     getStatusSummary: () =>
                         $"Routes={sim.GetRoutingSnapshot().Count}, Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
                     startAsync: ct => sim.StartListeningAsync(ct),
                     dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
                     toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
                     toggleSignalLossAsync: null,
                     disposeAsync: () => sim.DisposeAsync());
             }
@@ -179,6 +231,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         int Port { get; }
         bool IsListening { get; }
         int ConnectedClientCount { get; }
+        int ExtraLatencyMs { get; }
         string GetStatusSummary();
     }
 
@@ -189,9 +242,11 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         Func<bool> getIsListening,
         Func<int> getClients,
         Func<string> getStatusSummary,
+        Func<int> getExtraLatencyMs,
         Func<CancellationToken, Task> startAsync,
         Func<CancellationToken, Task> dropAsync,
         Func<int, int> toggleHighLatency,
+        Func<int, int> setExtraLatency,
         Func<int, CancellationToken, Task<string>>? toggleSignalLossAsync,
         Func<ValueTask> disposeAsync) : IManagedSimulator, IAsyncDisposable
     {
@@ -200,11 +255,13 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         public int Port => getPort();
         public bool IsListening => getIsListening();
         public int ConnectedClientCount => getClients();
+        public int ExtraLatencyMs => getExtraLatencyMs();
         public Func<int, CancellationToken, Task<string>>? ToggleSignalLossAsync { get; } = toggleSignalLossAsync;
         public string GetStatusSummary() => getStatusSummary();
         public Task StartAsync(CancellationToken ct) => startAsync(ct);
         public Task DropAsync(CancellationToken ct) => dropAsync(ct);
         public int ToggleHighLatency(int extraDelayMs) => toggleHighLatency(extraDelayMs);
+        public int SetExtraLatency(int extraDelayMs) => setExtraLatency(extraDelayMs);
         public ValueTask DisposeAsync() => disposeAsync();
     }
 }

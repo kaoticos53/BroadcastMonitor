@@ -12,6 +12,13 @@ public sealed class FaultInjector(FaultInjectionOptions? options = null)
 
     public int ExtraLatencyMs => Volatile.Read(ref _extraLatencyMs);
 
+    public int SetExtraLatency(int latencyMs)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(latencyMs);
+        Interlocked.Exchange(ref _extraLatencyMs, latencyMs);
+        return latencyMs;
+    }
+
     public int ToggleHighLatency(int highLatencyMs = 400)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(highLatencyMs);

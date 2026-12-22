@@ -11,6 +11,7 @@ string? presetName = null;
 string? scenarioPath = null;
 var protocol = "videohub";
 int? portArg = null;
+int? controlPortArg = null;
 var inputs = 8;
 var outputs = 8;
 var tslVersion = TslUmdVersion.V50;
@@ -46,6 +47,10 @@ for (var i = 0; i < args.Length - 1; i++)
     {
         portArg = p;
     }
+    else if (string.Equals(flag, "--control-port", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out var cp))
+    {
+        controlPortArg = cp;
+    }
     else if (string.Equals(flag, "--inputs", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out var ins) && ins > 0)
     {
         inputs = ins;
@@ -76,10 +81,22 @@ if (!string.IsNullOrWhiteSpace(scenarioPath))
     await using var manager = SimulatorHostManager.FromScenario(scenario, bindAddress);
     await manager.StartAllAsync();
 
+    SimulatorControlHttpServer? controlServer = null;
+    if (controlPortArg is > 0)
+    {
+        controlServer = new SimulatorControlHttpServer(manager, controlPortArg.Value, bindAddress);
+        await controlServer.StartAsync();
+    }
+    await using var controlDispose = controlServer;
+
     Console.WriteLine($"Scenario '{scenario.Name}' ({manager.Instances.Count} devices) started:");
     foreach (var inst in manager.Instances)
     {
         Console.WriteLine($"  [{inst.Id}] {inst.Protocol} listening on {bindAddress}:{inst.Port}");
+    }
+    if (controlServer is not null)
+    {
+        Console.WriteLine($"  [control] HTTP API listening on http://{bindAddress}:{controlServer.Port}");
     }
     Console.WriteLine("Controls: [D] Drop all | [R] Resume all | [F] Toggle SDI loss | [L] Toggle +400ms latency | [S] Status | [Q] Quit");
 

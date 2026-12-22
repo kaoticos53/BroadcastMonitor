@@ -1,0 +1,116 @@
+{
+  "id": "cadena-broadcast-sdi-ip",
+  "name": "Cadena Broadcast SDI + IP (Hybrid Lab)",
+  "description": "Arquitectura híbrida completa: cámaras y mezclador virtuales + simuladores externos reales Videohub, SW-P-08, NMOS ST 2110 y TSL UMD v5.",
+  "mode": "HybridExternal",
+  "simulatorCommandHint": "dotnet run --project tools/Broadcast.Simulators -- --scenario simulators/studio-a.json --control-port 8099",
+  "topologyId": "lab-cadena-sdi-ip",
+  "topologyName": "Cadena Broadcast SDI + IP",
+  "devices": [
+    {
+      "id": "cam-1",
+      "name": "CAM 1 Plató",
+      "driverType": "SimulatedSignalSource",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-camera-sdi",
+      "settingsJson": "{\"signalName\":\"CAM 1 Studio\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\"}"
+    },
+    {
+      "id": "playout-1",
+      "name": "Playout Server CH1",
+      "driverType": "SimulatedSignalSource",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-playout-server",
+      "settingsJson": "{\"signalName\":\"PLAYOUT CH1\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\"}"
+    },
+    {
+      "id": "mixer-1",
+      "name": "Mezclador MCR",
+      "driverType": "SimulatedSwitcher",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-vision-mixer",
+      "settingsJson": "{\"linkedTallyDeviceId\":\"tsl-mv-v5\",\"tallyScreen\":\"0\"}"
+    },
+    {
+      "id": "vh-40x40",
+      "name": "Videohub 40x40 SDI",
+      "driverType": "Videohub",
+      "host": "127.0.0.1",
+      "port": 9990,
+      "enabled": true,
+      "blueprintId": "bmd-videohub-16x16"
+    },
+    {
+      "id": "swp-32x32",
+      "name": "Pro-Bel Sirius 32x32",
+      "driverType": "Swp08",
+      "host": "127.0.0.1",
+      "port": 8910,
+      "enabled": true,
+      "blueprintId": "probel-sirius-32x32",
+      "settingsJson": "{\"matrix\":0,\"level\":0,\"inputCount\":16,\"outputCount\":16}"
+    },
+    {
+      "id": "nmos-ip",
+      "name": "NMOS ST 2110 Gateway",
+      "driverType": "Nmos",
+      "host": "127.0.0.1",
+      "port": 8010,
+      "enabled": true,
+      "blueprintId": "nmos-sdi-ip-gateway",
+      "settingsJson": "{\"scheme\":\"http\",\"apiVersion\":\"v1.3\",\"connectionApiVersion\":\"v1.1\",\"pollIntervalSeconds\":5}"
+    },
+    {
+      "id": "tsl-mv-v5",
+      "name": "TSL UMD Multiviewer",
+      "driverType": "TslUmd",
+      "host": "127.0.0.1",
+      "port": 40001,
+      "enabled": true,
+      "blueprintId": "tsl-multiviewer-8ch",
+      "settingsJson": "{\"version\":\"5.0\",\"transport\":\"udp\",\"dleStx\":\"false\"}"
+    }
+  ],
+  "topologyNodes": [
+    { "deviceId": "cam-1", "x": 40, "y": 80, "kind": "Device" },
+    { "deviceId": "playout-1", "x": 40, "y": 260, "kind": "Device" },
+    { "deviceId": "vh-40x40", "x": 360, "y": 60, "kind": "Device" },
+    { "deviceId": "swp-32x32", "x": 700, "y": 60, "kind": "Device" },
+    { "deviceId": "nmos-ip", "x": 1040, "y": 60, "kind": "Device" },
+    { "deviceId": "mixer-1", "x": 700, "y": 400, "kind": "Device" },
+    { "deviceId": "tsl-mv-v5", "x": 1040, "y": 360, "kind": "Device" }
+  ],
+  "topologyEdges": [
+    { "id": "e-ip-c1-vh", "sourceDeviceId": "cam-1", "targetDeviceId": "vh-40x40", "label": "CAM 1 SDI", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-ip-pl-vh", "sourceDeviceId": "playout-1", "targetDeviceId": "vh-40x40", "label": "PLAYOUT SDI", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 1, "level": "Video" },
+    { "id": "e-ip-vh-swp", "sourceDeviceId": "vh-40x40", "targetDeviceId": "swp-32x32", "label": "Tie Line SDI", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-ip-swp-nmos", "sourceDeviceId": "swp-32x32", "targetDeviceId": "nmos-ip", "label": "SDI->IP GW", "signalType": "St2110", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-ip-nmos-tsl", "sourceDeviceId": "nmos-ip", "targetDeviceId": "tsl-mv-v5", "label": "MV Feed", "signalType": "St2110", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-ip-mx-tsl", "sourceDeviceId": "mixer-1", "targetDeviceId": "tsl-mv-v5", "label": "Tally Bridge", "signalType": "Tally", "sourcePortIndex": 2, "targetPortIndex": 8, "level": "Video" }
+  ],
+  "salvos": [
+    {
+      "id": "lab-salvo-sdi-main",
+      "name": "SDI Main Chain",
+      "description": "CAM 1 -> Videohub -> Sirius",
+      "entries": [
+        { "deviceId": "vh-40x40", "destinationIndex": 0, "sourceIndex": 0, "level": "Video" },
+        { "deviceId": "swp-32x32", "destinationIndex": 0, "sourceIndex": 0, "level": "Video" }
+      ]
+    },
+    {
+      "id": "lab-salvo-bars",
+      "name": "Emergency Bars",
+      "description": "Fallback rápido a fuente de backup",
+      "entries": [
+        { "deviceId": "vh-40x40", "destinationIndex": 0, "sourceIndex": 1, "level": "Video" }
+      ]
+    }
+  ]
+}

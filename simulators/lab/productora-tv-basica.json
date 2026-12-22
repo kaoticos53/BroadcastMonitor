@@ -1,0 +1,101 @@
+{
+  "id": "productora-tv-basica",
+  "name": "Productora TV Básica (In-Process)",
+  "description": "Entorno completo en memoria con 2 cámaras SDI, servidor Playout, matriz Videohub 8x8, mezclador virtual y encoder TX. No requiere procesos externos.",
+  "mode": "InProcess",
+  "topologyId": "lab-productora-basica",
+  "topologyName": "Productora TV Básica",
+  "devices": [
+    {
+      "id": "cam-1",
+      "name": "CAM 1 Plató",
+      "driverType": "SimulatedSignalSource",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-camera-sdi",
+      "settingsJson": "{\"signalName\":\"CAM 1 Plató\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\"}"
+    },
+    {
+      "id": "cam-2",
+      "name": "CAM 2 Plano General",
+      "driverType": "SimulatedSignalSource",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-camera-sdi",
+      "settingsJson": "{\"signalName\":\"CAM 2 General\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\"}"
+    },
+    {
+      "id": "playout-1",
+      "name": "Playout Server CH1",
+      "driverType": "SimulatedSignalSource",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-playout-server",
+      "settingsJson": "{\"signalName\":\"PLAYOUT CH1\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\"}"
+    },
+    {
+      "id": "rtr-main",
+      "name": "Matriz Principal 8x8",
+      "driverType": "SimulatedRouter",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "bmd-videohub-16x16"
+    },
+    {
+      "id": "mixer-1",
+      "name": "Mezclador Realización",
+      "driverType": "SimulatedSwitcher",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "virtual-vision-mixer"
+    },
+    {
+      "id": "tx-enc-1",
+      "name": "Encoder TX Principal",
+      "driverType": "SimulatedTelemetry",
+      "host": "simulated",
+      "port": 0,
+      "enabled": true,
+      "blueprintId": "tx-encoder-srt"
+    }
+  ],
+  "topologyNodes": [
+    { "deviceId": "cam-1", "x": 60, "y": 60, "kind": "Device" },
+    { "deviceId": "cam-2", "x": 60, "y": 240, "kind": "Device" },
+    { "deviceId": "playout-1", "x": 60, "y": 420, "kind": "Device" },
+    { "deviceId": "rtr-main", "x": 420, "y": 140, "kind": "Device" },
+    { "deviceId": "mixer-1", "x": 790, "y": 290, "kind": "Device" },
+    { "deviceId": "tx-enc-1", "x": 790, "y": 70, "kind": "Device" }
+  ],
+  "topologyEdges": [
+    { "id": "e-lab-c1-rtr", "sourceDeviceId": "cam-1", "targetDeviceId": "rtr-main", "label": "CAM 1", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-lab-c2-rtr", "sourceDeviceId": "cam-2", "targetDeviceId": "rtr-main", "label": "CAM 2", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 1, "level": "Video" },
+    { "id": "e-lab-pl-rtr", "sourceDeviceId": "playout-1", "targetDeviceId": "rtr-main", "label": "PLAYOUT", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 2, "level": "Video" },
+    { "id": "e-lab-rtr-tx", "sourceDeviceId": "rtr-main", "targetDeviceId": "tx-enc-1", "label": "PGM TX", "signalType": "Sdi", "sourcePortIndex": 0, "targetPortIndex": 0, "level": "Video" },
+    { "id": "e-lab-rtr-mx", "sourceDeviceId": "rtr-main", "targetDeviceId": "mixer-1", "label": "PVW Feed", "signalType": "Sdi", "sourcePortIndex": 1, "targetPortIndex": 0, "level": "Video" }
+  ],
+  "salvos": [
+    {
+      "id": "lab-salvo-plato",
+      "name": "Directo Plató",
+      "description": "Enruta CAM 1 a PGM y CAM 2 a PVW",
+      "entries": [
+        { "deviceId": "rtr-main", "destinationIndex": 0, "sourceIndex": 0, "level": "Video" },
+        { "deviceId": "rtr-main", "destinationIndex": 1, "sourceIndex": 1, "level": "Video" }
+      ]
+    },
+    {
+      "id": "lab-salvo-playout",
+      "name": "Continuidad Playout",
+      "description": "Enruta Playout CH1 a PGM",
+      "entries": [
+        { "deviceId": "rtr-main", "destinationIndex": 0, "sourceIndex": 2, "level": "Video" }
+      ]
+    }
+  ]
+}
