@@ -1,4 +1,5 @@
 using Broadcast.Core;
+using Broadcast.Protocols.HyperDeck;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -184,6 +185,24 @@ public static class SimulatorPresetCatalog
                         new TslUmdDisplayEntry(0, 1, "CAM 1", TallyState.Red, TallyState.Off, TallyState.Red),
                         new TslUmdDisplayEntry(0, 2, "CAM 2", TallyState.Green, TallyState.Off, TallyState.Off)
                     ]
+                }),
+
+            ["hyperdeck-hd-pro"] = new SimulatorProfile(
+                Id: "hyperdeck-hd-pro",
+                Name: "Blackmagic HyperDeck Studio HD Pro",
+                Protocol: SimulatorProtocol.HyperDeck,
+                Port: HyperDeckConstants.DefaultPort,
+                HyperDeck: new HyperDeckProfileOptions
+                {
+                    ModelName = "HyperDeck Studio HD Pro",
+                    ProtocolVersion = "1.12",
+                    VideoFormat = "1080p50",
+                    Slot1Status = "mounted",
+                    Slot1Volume = "SSD_A",
+                    Slot1RemainingSeconds = 7200,
+                    Slot2Status = "mounted",
+                    Slot2Volume = "SSD_B",
+                    Slot2RemainingSeconds = 10800
                 }),
 
             ["nmos-st2110"] = new SimulatorProfile(

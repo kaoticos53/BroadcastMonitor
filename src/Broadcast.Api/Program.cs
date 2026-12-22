@@ -286,6 +286,7 @@ app.MapStudioLabEndpoints();
 app.MapAutomationEndpoints();
 app.MapTieLineRoutingEndpoints();
 app.MapRouterSnapshotEndpoints();
+app.MapMediaRecorderEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

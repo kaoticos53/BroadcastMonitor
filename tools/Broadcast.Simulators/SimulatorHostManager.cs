@@ -1,4 +1,5 @@
 using System.Net;
+using Broadcast.Protocols.HyperDeck;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -213,6 +214,27 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
                     startAsync: ct => sim.StartListeningAsync(ct),
                     dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
+                    toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
+                    toggleSignalLossAsync: null,
+                    disposeAsync: () => sim.DisposeAsync());
+            }
+
+            case SimulatorProtocol.HyperDeck:
+            {
+                var opts = profile.HyperDeck ?? new HyperDeckProfileOptions();
+                var port = device.Port >= 0 ? device.Port : HyperDeckConstants.DefaultPort;
+                var sim = new HyperDeckTcpSimulator(opts, port, bindAddress, profile.Faults);
+                return new ManagedInstance(
+                    id: device.Id,
+                    protocol: SimulatorProtocol.HyperDeck,
+                    getPort: () => sim.Port,
+                    getIsListening: () => sim.IsListening,
+                    getClients: () => sim.ConnectedClientCount,
+                    getStatusSummary: () => sim.GetStatusSummary(),
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
+                    startAsync: ct => sim.StartListeningAsync(ct),
+                    dropAsync: _ => sim.StopListeningAndDropClientsAsync(),
                     toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
                     setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
                     toggleSignalLossAsync: null,

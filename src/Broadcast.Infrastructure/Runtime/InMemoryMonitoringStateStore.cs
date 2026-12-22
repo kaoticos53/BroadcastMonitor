@@ -11,6 +11,7 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<CrosspointKey, Crosspoint>> _crosspoints = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RouterConfigurationSnapshot> _routerConfigurations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SwitcherState> _switcherStates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, MediaRecorderState> _recorderStates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string DeviceId, int PortIndex), SignalEssence> _signalEssences = new();
     private readonly ConcurrentDictionary<string, ConnectionState> _connectionStates = new(StringComparer.Ordinal);
 
@@ -51,6 +52,10 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
 
             case SwitcherStateChangedEvent switcherChanged:
                 _switcherStates[switcherChanged.DeviceId] = switcherChanged.State;
+                break;
+
+            case MediaRecorderStateChangedEvent recorderChanged:
+                _recorderStates[recorderChanged.DeviceId] = recorderChanged.State;
                 break;
 
             case SignalEssenceChangedEvent essenceChanged:
@@ -98,6 +103,12 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
         return _switcherStates.TryGetValue(deviceId, out var state) ? state : null;
+    }
+
+    public MediaRecorderState? GetMediaRecorderState(string deviceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        return _recorderStates.TryGetValue(deviceId, out var state) ? state : null;
     }
 
     public IReadOnlyList<SignalEssence> GetSignalEssences(string deviceId)

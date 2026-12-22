@@ -16,6 +16,7 @@ import type {
   LabFaultRequest,
   LabFaultResult,
   LoginResponse,
+  MediaRecorderState,
   Parameter,
   PortCompatibilityResult,
   RestoreRouterSnapshotRequest,
@@ -570,5 +571,43 @@ export const apiClient = {
         body: JSON.stringify(payload),
       },
     );
+  },
+
+  getMediaRecorderState(deviceId: string): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder`);
+  },
+
+  recorderPlay(deviceId: string, speed = 100): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/play`, {
+      method: 'POST',
+      body: JSON.stringify({ speed }),
+    });
+  },
+
+  recorderStop(deviceId: string): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/stop`, {
+      method: 'POST',
+    });
+  },
+
+  recorderRecord(deviceId: string, clipName?: string): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/record`, {
+      method: 'POST',
+      body: JSON.stringify({ clipName: clipName?.trim() || null }),
+    });
+  },
+
+  recorderSelectSlot(deviceId: string, slotId: number): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/slot`, {
+      method: 'POST',
+      body: JSON.stringify({ slotId }),
+    });
+  },
+
+  recorderSelectClip(deviceId: string, clipId: number): Promise<MediaRecorderState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/recorder/clip`, {
+      method: 'POST',
+      body: JSON.stringify({ clipId }),
+    });
   },
 };

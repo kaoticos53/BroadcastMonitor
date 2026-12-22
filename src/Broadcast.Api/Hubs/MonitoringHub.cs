@@ -15,6 +15,7 @@ public static class MonitoringHubEvents
     public const string TallyChanged = "TallyChanged";
     public const string TopologyUpdated = "TopologyUpdated";
     public const string SwitcherStateChanged = "SwitcherStateChanged";
+    public const string MediaRecorderStateChanged = "MediaRecorderStateChanged";
     public const string SignalEssenceChanged = "SignalEssenceChanged";
     public const string AutomationRuleTriggered = "AutomationRuleTriggered";
 }

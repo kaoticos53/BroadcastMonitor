@@ -78,6 +78,11 @@ public sealed class InMemoryDeviceRegistry : IDeviceRegistry
             capabilities.Add("SwitcherControl");
         }
 
+        if (driver is IMediaRecorderControl)
+        {
+            capabilities.Add("MediaRecorderControl");
+        }
+
         if (driver is ISignalSourceProvider)
         {
             capabilities.Add("SignalSourceProvider");

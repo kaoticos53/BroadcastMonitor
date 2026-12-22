@@ -6,6 +6,7 @@ import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { LoginModal } from './components/LoginModal';
+import { MediaRecorderPanel } from './components/MediaRecorderPanel';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { SalvoPanel } from './components/SalvoPanel';
@@ -26,6 +27,7 @@ import type {
   Crosspoint,
   DeviceSummary,
   LoginResponse,
+  MediaRecorderState,
   Parameter,
   ParameterChangedEvent,
   RouterConfigurationSnapshot,
@@ -69,6 +71,7 @@ export function App() {
   const [routerConfigByDevice, setRouterConfigByDevice] = useState<Record<string, RouterConfigurationSnapshot>>({});
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
   const [switcherByDevice, setSwitcherByDevice] = useState<Record<string, SwitcherState>>({});
+  const [recorderByDevice, setRecorderByDevice] = useState<Record<string, MediaRecorderState>>({});
   const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
   const [signalEssenceSeq, setSignalEssenceSeq] = useState(0);
   const [salvos, setSalvos] = useState<RoutingSalvo[]>([]);
@@ -161,6 +164,11 @@ export function App() {
       if (device.capabilities.includes('TallyDisplay')) {
         const displays = await apiClient.getTallies(device.id);
         setTalliesByDevice((prev) => ({ ...prev, [device.id]: displays }));
+      }
+
+      if (device.capabilities.includes('MediaRecorderControl')) {
+        const recState = await apiClient.getMediaRecorderState(device.id);
+        setRecorderByDevice((prev) => ({ ...prev, [device.id]: recState }));
       }
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
@@ -307,6 +315,9 @@ export function App() {
     },
     onSwitcherStateChanged: (event) => {
       setSwitcherByDevice((prev) => ({ ...prev, [event.deviceId]: event.state }));
+    },
+    onMediaRecorderStateChanged: (event) => {
+      setRecorderByDevice((prev) => ({ ...prev, [event.deviceId]: event.state }));
     },
     onSignalEssenceChanged: (event) => {
       setSignalEssencesByDevice((prev) => {
@@ -844,6 +855,17 @@ export function App() {
               authStatus={authStatus}
               onExecuted={loadTopologyLiveState}
             />
+
+            {selectedDevice?.capabilities.includes('MediaRecorderControl') && (
+              <MediaRecorderPanel
+                device={selectedDevice}
+                state={recorderByDevice[selectedDevice.id] ?? null}
+                authStatus={authStatus}
+                onStateChange={(next) =>
+                  setRecorderByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
+                }
+              />
+            )}
 
             {selectedDevice?.capabilities.includes('TallyDisplay') && (
               <TallyDisplayPanel

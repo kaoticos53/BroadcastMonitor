@@ -146,6 +146,18 @@ public sealed record RestoreRouterSnapshotRequest(
     RouterRestoreScope Scope = RouterRestoreScope.All,
     bool ForceUnlock = false);
 
+public sealed record RecorderPlayRequest(
+    int Speed = 100);
+
+public sealed record RecorderRecordRequest(
+    string? ClipName = null);
+
+public sealed record RecorderSlotRequest(
+    int SlotId);
+
+public sealed record RecorderClipRequest(
+    int ClipId);
+
 public sealed record LoginRequest(
     string Username,
     string Password);

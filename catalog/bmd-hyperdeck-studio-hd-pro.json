@@ -1,0 +1,98 @@
+{
+  "id": "bmd-hyperdeck-studio-hd-pro",
+  "name": "Blackmagic HyperDeck Studio HD Pro",
+  "role": "Ingest",
+  "driverType": "HyperDeck",
+  "controlTransport": "Tcp",
+  "defaultPort": 9993,
+  "controlProtocol": "Blackmagic HyperDeck Ethernet Protocol v1.12 (TCP)",
+  "description": "1 RU broadcast disk recorder/player with dual SSD/SD slots, 3G-SDI I/O, reference sync, RS-422, and TCP 9993 control.",
+  "configurationGuide": "Enable Remote control on the HyperDeck front panel and configure its static IP address. Keep TCP port 9993 reachable for Ethernet Protocol v1.12.",
+  "ports": [
+    {
+      "index": 0,
+      "label": "SDI IN",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 0,
+      "label": "SDI OUT A",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 1,
+      "label": "SDI OUT B",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 2,
+      "label": "SDI MONITOR OUT",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 1,
+      "label": "REF IN",
+      "direction": "Input",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Blackburst"
+    },
+    {
+      "index": 3,
+      "label": "REF OUT",
+      "direction": "Output",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Blackburst"
+    },
+    {
+      "index": 2,
+      "label": "RS-422 REMOTE",
+      "direction": "Input",
+      "mediaType": "Rs422",
+      "protocolName": "Sony 9-Pin / RS-422"
+    },
+    {
+      "index": 3,
+      "label": "ETH CTRL",
+      "direction": "Input",
+      "mediaType": "EthernetControl",
+      "protocolName": "HyperDeck TCP 9993"
+    },
+    {
+      "index": 4,
+      "label": "AC PSU",
+      "direction": "Input",
+      "mediaType": "AcPower",
+      "protocolName": "IEC C14 AC Power"
+    }
+  ],
+  "operations": [
+    {
+      "name": "Transport Control (Play / Stop / Record)",
+      "description": "Start/stop recording (with optional clip name) and control variable-speed playback via HyperDeck TCP 9993.",
+      "capability": "MediaRecorderControl"
+    },
+    {
+      "name": "Storage Slot Selection",
+      "description": "Switch active recording/playback media between Slot 1 and Slot 2.",
+      "capability": "MediaRecorderControl"
+    },
+    {
+      "name": "Clip Cue (Goto Clip ID)",
+      "description": "Cue any clip on the active disk timeline for immediate playback.",
+      "capability": "MediaRecorderControl"
+    },
+    {
+      "name": "Recorder Telemetry",
+      "description": "Stream transport status, live timecode, active slot/clip, video format, and remaining SSD time.",
+      "capability": "TelemetryProvider"
+    }
+  ]
+}

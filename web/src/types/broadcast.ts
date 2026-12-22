@@ -775,3 +775,46 @@ export interface RestoreRouterSnapshotRequest {
   scope: string;
   forceUnlock?: boolean;
 }
+
+export type MediaTransportStatus =
+  | 'Unknown'
+  | 'Stopped'
+  | 'Playing'
+  | 'Recording'
+  | 'Preview'
+  | 'Shuttle';
+
+export interface StorageSlotInfo {
+  slotId: number;
+  status: string;
+  volumeName?: string | null;
+  recordingTimeSeconds: number;
+  videoFormat?: string | null;
+}
+
+export interface MediaClipInfo {
+  clipId: number;
+  name: string;
+  startTimecode: string;
+  duration: string;
+}
+
+export interface MediaRecorderState {
+  deviceId: string;
+  status: MediaTransportStatus;
+  speed: number;
+  activeSlotId?: number | null;
+  activeClipId?: number | null;
+  timecode: string;
+  videoFormat?: string | null;
+  modelName?: string | null;
+  slots: StorageSlotInfo[];
+  clips: MediaClipInfo[];
+  updatedAt: string;
+}
+
+export interface MediaRecorderStateChangedEvent {
+  deviceId: string;
+  state: MediaRecorderState;
+  occurredAt: string;
+}

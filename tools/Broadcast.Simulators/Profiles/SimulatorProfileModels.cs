@@ -9,7 +9,8 @@ public enum SimulatorProtocol
     Videohub,
     Swp08,
     TslUmd,
-    Nmos
+    Nmos,
+    HyperDeck
 }
 
 public sealed record SimulatorProfile(
@@ -21,7 +22,8 @@ public sealed record SimulatorProfile(
     Swp08ProfileOptions? Swp08 = null,
     TslUmdProfileOptions? TslUmd = null,
     NmosProfileOptions? Nmos = null,
-    FaultInjectionOptions? Faults = null);
+    FaultInjectionOptions? Faults = null,
+    HyperDeckProfileOptions? HyperDeck = null);
 
 public sealed record VideohubProfileOptions
 {
@@ -86,4 +88,24 @@ public sealed record NmosProfileOptions
     public IReadOnlyDictionary<int, string>? ReceiverLabels { get; init; }
     public IReadOnlyDictionary<int, string>? ReceiverFormats { get; init; }
     public IReadOnlyDictionary<int, int>? InitialRoutes { get; init; }
+}
+
+public sealed record HyperDeckClipSeed(
+    int ClipId,
+    string Name,
+    string StartTimecode,
+    string Duration);
+
+public sealed record HyperDeckProfileOptions
+{
+    public string ModelName { get; init; } = "HyperDeck Studio HD Pro";
+    public string ProtocolVersion { get; init; } = "1.12";
+    public string VideoFormat { get; init; } = "1080p50";
+    public string Slot1Status { get; init; } = "mounted";
+    public string Slot1Volume { get; init; } = "SSD_A";
+    public int Slot1RemainingSeconds { get; init; } = 7200;
+    public string Slot2Status { get; init; } = "mounted";
+    public string Slot2Volume { get; init; } = "SSD_B";
+    public int Slot2RemainingSeconds { get; init; } = 10800;
+    public IReadOnlyList<HyperDeckClipSeed>? InitialClips { get; init; }
 }
