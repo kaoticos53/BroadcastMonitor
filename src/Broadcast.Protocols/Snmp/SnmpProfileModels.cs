@@ -66,6 +66,21 @@ public sealed record SnmpAlarmDefinition(
     AlarmSeverity Severity,
     string Message);
 
+public sealed record SnmpTrapVarbindMapping(
+    string Oid,
+    string Name,
+    string? ParameterId = null,
+    string? Unit = null);
+
+public sealed record SnmpTrapDefinition(
+    string TrapOid,
+    string AlarmCode,
+    AlarmSeverity Severity,
+    string MessageTemplate,
+    string? ClearTrapOid = null,
+    string? InstanceVarbind = null,
+    IReadOnlyList<SnmpTrapVarbindMapping>? VarbindMappings = null);
+
 public sealed record SnmpProfile(
     string ProfileId,
     string Name,
@@ -78,7 +93,8 @@ public sealed record SnmpProfile(
     int? PollIntervalMs = null,
     IReadOnlyList<SnmpMetricDefinition>? Metrics = null,
     IReadOnlyList<SnmpParameterDefinition>? Parameters = null,
-    IReadOnlyList<SnmpAlarmDefinition>? Alarms = null)
+    IReadOnlyList<SnmpAlarmDefinition>? Alarms = null,
+    IReadOnlyList<SnmpTrapDefinition>? Traps = null)
 {
     public string EffectiveVersion => Version ?? SnmpVersion ?? "v2c";
 
@@ -95,4 +111,7 @@ public sealed record SnmpProfile(
 
     public IReadOnlyList<SnmpAlarmDefinition> EffectiveAlarms =>
         Alarms ?? Array.Empty<SnmpAlarmDefinition>();
+
+    public IReadOnlyList<SnmpTrapDefinition> EffectiveTraps =>
+        Traps ?? Array.Empty<SnmpTrapDefinition>();
 }

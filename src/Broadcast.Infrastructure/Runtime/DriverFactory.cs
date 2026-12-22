@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Broadcast.Contracts;
 using Broadcast.Core;
+using Broadcast.Drivers.EmberPlus;
 using Broadcast.Drivers.HyperDeck;
 using Broadcast.Drivers.Nmos;
 using Broadcast.Drivers.Simulation;
@@ -10,6 +11,7 @@ using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.TslUmd;
 using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Profiles;
+using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
 using Broadcast.Protocols.Nmos;
 using Broadcast.Protocols.Swp08;
@@ -57,6 +59,7 @@ public sealed class DriverFactory : IDriverFactory
 
         Register("Videohub", CreateVideohubDriver);
         Register("HyperDeck", CreateHyperDeckDriver);
+        Register("EmberPlus", CreateEmberPlusDriver);
         Register("Swp08", CreateSwp08Driver);
         Register("Nmos", CreateNmosDriver);
         Register("TslUmd", CreateTslUmdDriver);
@@ -138,6 +141,24 @@ public sealed class DriverFactory : IDriverFactory
 
         var transport = new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider);
         return new HyperDeckDriver(device, transport, _eventBus, timeProvider: _timeProvider);
+    }
+
+    private IDeviceDriver CreateEmberPlusDriver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : S101Constants.DefaultPort;
+        var metadata = ParseStringDictionary(config.SettingsJson);
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "EmberPlusDevice",
+            Protocol: "EmberPlus",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: metadata);
+
+        var transport = new TcpTransport(new TcpTransportOptions(config.Host, port), _timeProvider);
+        return new EmberPlusDriver(device, transport, _eventBus, timeProvider: _timeProvider);
     }
 
     private IDeviceDriver CreateSwp08Driver(DeviceConfiguration config)

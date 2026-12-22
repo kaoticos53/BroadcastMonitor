@@ -100,5 +100,43 @@
         "message": "UPS reports one or more active alarms."
       }
     }
+  ],
+  "traps": [
+    {
+      "trapOid": "1.3.6.1.2.1.33.2.1",
+      "alarmCode": "UPS_TRAP_ON_BATTERY",
+      "severity": "warning",
+      "messageTemplate": "UPS switched to battery power ({estimatedMinutesRemaining} min remaining, {secondsOnBattery}s on battery).",
+      "varbindMappings": [
+        {
+          "oid": "1.3.6.1.2.1.33.1.2.3.0",
+          "name": "estimatedMinutesRemaining",
+          "parameterId": "ups_estimated_minutes_remaining",
+          "unit": "min"
+        },
+        {
+          "oid": "1.3.6.1.2.1.33.1.2.2.0",
+          "name": "secondsOnBattery",
+          "parameterId": "ups_seconds_on_battery",
+          "unit": "s"
+        }
+      ]
+    },
+    {
+      "trapOid": "1.3.6.1.2.1.33.2.2",
+      "alarmCode": "UPS_TRAP_TEST_COMPLETED",
+      "severity": "ok",
+      "messageTemplate": "UPS diagnostic test completed: summary={testResultsSummary} ({testResultsDetail}).",
+      "varbindMappings": [
+        {
+          "oid": "1.3.6.1.2.1.33.1.7.3.0",
+          "name": "testResultsSummary"
+        },
+        {
+          "oid": "1.3.6.1.2.1.33.1.7.4.0",
+          "name": "testResultsDetail"
+        }
+      ]
+    }
   ]
 }

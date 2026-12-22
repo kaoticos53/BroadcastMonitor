@@ -88,5 +88,29 @@
         "message": "Switch interface reports outbound packet errors."
       }
     }
+  ],
+  "traps": [
+    {
+      "trapOid": "1.3.6.1.6.3.1.1.5.3",
+      "clearTrapOid": "1.3.6.1.6.3.1.1.5.4",
+      "alarmCode": "LINK_DOWN",
+      "severity": "critical",
+      "instanceVarbind": "ifIndex",
+      "messageTemplate": "Interface {ifIndex} link down (admin={ifAdminStatus}, oper={ifOperStatus}).",
+      "varbindMappings": [
+        {
+          "oid": "1.3.6.1.2.1.2.2.1.1",
+          "name": "ifIndex"
+        },
+        {
+          "oid": "1.3.6.1.2.1.2.2.1.7",
+          "name": "ifAdminStatus"
+        },
+        {
+          "oid": "1.3.6.1.2.1.2.2.1.8",
+          "name": "ifOperStatus"
+        }
+      ]
+    }
   ]
 }

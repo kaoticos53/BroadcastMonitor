@@ -16,6 +16,7 @@ using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Routing;
 using Broadcast.Infrastructure.Runtime;
 using Broadcast.Infrastructure.Scheduling;
+using Broadcast.Infrastructure.Snmp;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -95,6 +96,7 @@ builder.Services.AddSingleton(new DeviceCatalogOptions(catalogDirectory));
 builder.Services.AddSingleton<IDeviceCatalogProvider, JsonDeviceCatalogLoader>();
 builder.Services.AddSingleton(new DriverFactoryOptions(profilesDirectory));
 builder.Services.AddSingleton<IDriverFactory, DriverFactory>();
+builder.Services.AddSnmpTrapReception(builder.Configuration);
 
 builder.Services.Configure<RetentionOptions>(
     builder.Configuration.GetSection(RetentionOptions.SectionName));

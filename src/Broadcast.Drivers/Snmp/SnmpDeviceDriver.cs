@@ -6,7 +6,7 @@ using Broadcast.Protocols.Snmp;
 
 namespace Broadcast.Drivers.Snmp;
 
-public sealed class SnmpDeviceDriver : IDeviceDriver, ITelemetryProvider, IAlarmSource
+public sealed class SnmpDeviceDriver : IDeviceDriver, ITelemetryProvider, IAlarmSource, ISnmpTrapHandler
 {
     private readonly ISnmpTransport _transport;
     private readonly SnmpProfile _profile;
@@ -116,7 +116,7 @@ public sealed class SnmpDeviceDriver : IDeviceDriver, ITelemetryProvider, IAlarm
             }
 
             var clearedIds = _activeAlarms.Keys
-                .Where(id => !currentTriggeredIds.Contains(id))
+                .Where(id => !id.Contains(":trap:", StringComparison.Ordinal) && !currentTriggeredIds.Contains(id))
                 .ToArray();
 
             foreach (var clearedId in clearedIds)
@@ -144,6 +144,66 @@ public sealed class SnmpDeviceDriver : IDeviceDriver, ITelemetryProvider, IAlarm
         }
 
         return mapping.Parameters;
+    }
+
+    public async Task<bool> TryHandleTrapAsync(RawSnmpTrapMessage trap, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(trap);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+
+        var deviceId = Device.Id;
+        var result = SnmpTrapMapper.Map(_profile, deviceId, trap.TrapOid, trap.Variables, trap.ReceivedAt);
+        if (!result.Matched)
+        {
+            return false;
+        }
+
+        var parameterEvents = new List<ParameterChangedEvent>(result.Parameters.Count);
+        AlarmRaisedEvent? raisedEvent = null;
+        AlarmClearedEvent? clearedEvent = null;
+
+        lock (_stateLock)
+        {
+            foreach (var parameter in result.Parameters)
+            {
+                _lastParameters.TryGetValue(parameter.Id, out var previous);
+                _lastParameters[parameter.Id] = parameter;
+                if (previous is null || !Equals(previous.Value, parameter.Value) || previous.IsValid != parameter.IsValid)
+                {
+                    parameterEvents.Add(new ParameterChangedEvent(deviceId, parameter, trap.ReceivedAt, previous));
+                }
+            }
+
+            if (result.RaisedAlarm is not null && !_activeAlarms.ContainsKey(result.RaisedAlarm.Id))
+            {
+                _activeAlarms[result.RaisedAlarm.Id] = result.RaisedAlarm;
+                raisedEvent = new AlarmRaisedEvent(deviceId, result.RaisedAlarm, trap.ReceivedAt);
+            }
+
+            if (result.ClearedAlarmId is not null && _activeAlarms.TryGetValue(result.ClearedAlarmId, out var existing))
+            {
+                _activeAlarms.Remove(result.ClearedAlarmId);
+                var cleared = existing.Clear(trap.ReceivedAt);
+                clearedEvent = new AlarmClearedEvent(deviceId, cleared, trap.ReceivedAt);
+            }
+        }
+
+        foreach (var evt in parameterEvents)
+        {
+            await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (raisedEvent is not null)
+        {
+            await _eventBus.PublishAsync(raisedEvent, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (clearedEvent is not null)
+        {
+            await _eventBus.PublishAsync(clearedEvent, cancellationToken).ConfigureAwait(false);
+        }
+
+        return true;
     }
 
     public Task<IReadOnlyList<Alarm>> GetActiveAlarmsAsync(CancellationToken cancellationToken = default)

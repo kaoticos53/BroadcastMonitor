@@ -158,6 +158,27 @@ public sealed partial class SnmpProfileParser : IProtocolCodec<SnmpProfile>
                     $"SNMP profile '{profile.ProfileId}' contains duplicate alarm id '{alarm.Id}'.");
             }
         }
+
+        foreach (var trap in profile.EffectiveTraps)
+        {
+            ValidateOidSyntax(trap.TrapOid, "trap.trapOid");
+            RequireNonEmpty(trap.AlarmCode, "trap.alarmCode");
+            RequireNonEmpty(trap.MessageTemplate, "trap.messageTemplate");
+
+            if (!string.IsNullOrWhiteSpace(trap.ClearTrapOid))
+            {
+                ValidateOidSyntax(trap.ClearTrapOid, "trap.clearTrapOid");
+            }
+
+            if (trap.VarbindMappings is not null)
+            {
+                foreach (var mapping in trap.VarbindMappings)
+                {
+                    ValidateOidSyntax(mapping.Oid, $"trap '{trap.AlarmCode}'.varbindMapping.oid");
+                    RequireNonEmpty(mapping.Name, $"trap '{trap.AlarmCode}'.varbindMapping.name");
+                }
+            }
+        }
     }
 
     private static void RequireNonEmpty(string? value, string fieldName)
