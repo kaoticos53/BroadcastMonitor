@@ -1,7 +1,7 @@
 # Spec: Fase A2 — Enrutamiento Automático por *Tie-Lines* (Multi-Router)
 
 - **Slug**: `mcr-phase2-tieline-multirouter`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -29,15 +29,15 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `TieLinePathResolverTests` (puro): salto único, 2+ saltos a través de router intermedio, *tie-line* con destino bloqueado → elige alternativa libre, sin ruta libre → `succeeded = false` con mensaje claro, grafo con ciclos no entra en bucle infinito.
   - `TieLineRoutingServiceTests` (routers fake `IRouterControl`): ejecución completa en orden y *rollback* *best-effort* al fallar el salto 2.
   - `TieLineApiIntegrationTests`: `/plan` (`Viewer`), `/execute` (`Operator`), `403` para `Viewer` en `/execute`, `409` si se bloquea una *tie-line* y registro `TIELINE_ROUTE_EXECUTE` en `AuditLogs`.
-- [ ] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
+- [x] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
 
 ## 5. Criterios de Aceptación
-- [ ] `TieLinePathResolver` evita destinos bloqueados y ciclos, devolviendo rutas deterministas.
-- [ ] Ante fallo en un salto posterior, `TieLineRoutingService` intenta restaurar los crosspoints previos y reporta el resultado exacto.
-- [ ] `TieLineRouterPanel` muestra claramente cada salto antes de ejecutar y actualiza la matriz/topología vía SignalR.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] `TieLinePathResolver` evita destinos bloqueados y ciclos, devolviendo rutas deterministas.
+- [x] Ante fallo en un salto posterior, `TieLineRoutingService` intenta restaurar los crosspoints previos y reporta el resultado exacto.
+- [x] `TieLineRouterPanel` muestra claramente cada salto antes de ejecutar y actualiza la matriz/topología vía SignalR.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
