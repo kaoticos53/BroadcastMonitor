@@ -1,7 +1,7 @@
 # Spec: Fase B3 — Notificaciones de Alarmas, Correlación Raíz y Anti-Flapping
 
 - **Slug**: `proto-phase3-alarm-notifications-correlation`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -28,16 +28,16 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `AlarmCorrelationPolicyTests` (puro): caída de UPS raíz suprime alarmas derivadas aguas abajo; 5 transiciones rápidas (*flapping*) en 10 s con `cooldown = 30 s` emiten 1 sola notificación.
   - `NotificationFormatterTests` (puro): JSON válido para Slack/Teams/Discord/Generic y línea Syslog RFC 5424 conforme.
-  - `NotificationDispatcherServiceTests` (fake `IHttpRestTransport` + `FakeTimeProvider`): verificación de filtrado por severidad, supresión y envío real de *test*.
+  - `NotificationDispatcherServiceTests` (fake `INotificationSender` + `TestTimeProvider`): verificación de filtrado por severidad, supresión y envío real de *test*.
   - `NotificationsApiTests`: CRUD, masking de secretos, RBAC solo `Admin` y `AuditLogs`.
-- [ ] **Green**: implementar `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Green**: implementado `Core` → `Contracts` → `Infrastructure` → `Api` → `web/`.
+- [x] **Refactor**: 0 warnings; `dotnet build -c Release` (0W/0E), `dotnet test -c Release --no-build` (**228/228**), `npm run build --prefix web` (exit 0).
 
 ## 5. Criterios de Aceptación
-- [ ] Una caída de nodo raíz no genera tormenta de notificaciones para equipos aguas abajo cuando `suppressDownstream = true`.
-- [ ] El anti-flapping limita envíos repetidos según `cooldownSeconds`.
-- [ ] Los secretos de webhook no se exponen en respuestas `GET` ni en logs.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] Una caída de nodo raíz no genera tormenta de notificaciones para equipos aguas abajo cuando `suppressDownstream = true`.
+- [x] El anti-flapping limita envíos repetidos según `cooldownSeconds`.
+- [x] Los secretos de webhook no se exponen en respuestas `GET` ni en logs.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
