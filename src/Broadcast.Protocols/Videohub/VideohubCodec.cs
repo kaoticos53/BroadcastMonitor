@@ -1,11 +1,16 @@
 using System.Globalization;
 using System.Text;
 using Broadcast.Contracts;
+using Broadcast.Core;
 
 namespace Broadcast.Protocols.Videohub;
 
 public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
 {
+    private const string ProtocolPreambleHeader = "PROTOCOL PREAMBLE";
+    private const string EndPreludeHeader = "END PRELUDE";
+    private const string ConfigurationHeader = "CONFIGURATION";
+    private const string SerialPortDirectionsHeader = "SERIAL PORT DIRECTIONS";
     private const string DeviceHeader = "VIDEOHUB DEVICE";
 
     private const string InputLabelsHeader = "INPUT LABELS";
@@ -44,6 +49,56 @@ public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
 
             case VideohubPingMessage:
                 sb.Append("PING:\n\n");
+                break;
+
+            case VideohubProtocolPreambleMessage preamble:
+                sb.Append(ProtocolPreambleHeader).Append(":\n")
+                  .Append("Version: ").Append(preamble.Version).Append("\n\n");
+                break;
+
+            case VideohubEndPreludeMessage:
+                sb.Append(EndPreludeHeader).Append(":\n\n");
+                break;
+
+            case VideohubConfigurationMessage config:
+                sb.Append(ConfigurationHeader).Append(":\n");
+                if (config.GlobalTakeMode.HasValue)
+                {
+                    sb.Append("Take Mode: ")
+                      .Append(config.GlobalTakeMode.Value ? "true" : "false")
+                      .Append('\n');
+                }
+                foreach (var (index, enabled) in config.OutputTakeModes.OrderBy(kvp => kvp.Key))
+                {
+                    sb.Append("Take Mode ")
+                      .Append(index.ToString(CultureInfo.InvariantCulture))
+                      .Append(": ")
+                      .Append(enabled ? "true" : "false")
+                      .Append('\n');
+                }
+                if (config.Attributes is not null)
+                {
+                    foreach (var (key, value) in config.Attributes)
+                    {
+                        if (!key.StartsWith("Take Mode", StringComparison.OrdinalIgnoreCase))
+                        {
+                            sb.Append(key).Append(": ").Append(value).Append('\n');
+                        }
+                    }
+                }
+                sb.Append('\n');
+                break;
+
+            case VideohubSerialDirectionsMessage serialDirections:
+                sb.Append(SerialPortDirectionsHeader).Append(":\n");
+                foreach (var (index, direction) in serialDirections.Directions.OrderBy(kvp => kvp.Key))
+                {
+                    sb.Append(index.ToString(CultureInfo.InvariantCulture))
+                      .Append(' ')
+                      .Append(FormatSerialDirection(direction))
+                      .Append('\n');
+                }
+                sb.Append('\n');
                 break;
 
             case VideohubDeviceInfoMessage info:
@@ -241,6 +296,10 @@ public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
         return header switch
         {
             "PING" => new VideohubPingMessage(),
+            ProtocolPreambleHeader => ParseProtocolPreamble(bodyLines),
+            EndPreludeHeader => new VideohubEndPreludeMessage(),
+            ConfigurationHeader => ParseConfiguration(bodyLines),
+            SerialPortDirectionsHeader => ParseSerialDirections(bodyLines),
             DeviceHeader => ParseDeviceInfo(bodyLines),
 
             InputLabelsHeader => ParseLabels(VideohubLabelSection.Input, bodyLines),
@@ -398,6 +457,119 @@ public sealed class VideohubCodec : IProtocolCodec<VideohubMessage>
         }
 
         return new VideohubStatusMessage(section, statuses);
+    }
+
+    private static VideohubProtocolPreambleMessage ParseProtocolPreamble(List<string> lines)
+    {
+        var version = string.Empty;
+        foreach (var line in lines)
+        {
+            var sep = line.IndexOf(':');
+            if (sep < 0)
+            {
+                continue;
+            }
+
+            var key = line[..sep].Trim();
+            var value = line[(sep + 1)..].Trim();
+            if (string.Equals(key, "Version", StringComparison.OrdinalIgnoreCase))
+            {
+                version = value;
+                break;
+            }
+        }
+
+        return new VideohubProtocolPreambleMessage(version);
+    }
+
+    private static VideohubConfigurationMessage ParseConfiguration(List<string> lines)
+    {
+        bool? globalTakeMode = null;
+        var outputTakeModes = new Dictionary<int, bool>();
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var line in lines)
+        {
+            var sep = line.IndexOf(':');
+            if (sep < 0)
+            {
+                continue;
+            }
+
+            var key = line[..sep].Trim();
+            var value = line[(sep + 1)..].Trim();
+            attributes[key] = value;
+
+            if (string.Equals(key, "Take Mode", StringComparison.OrdinalIgnoreCase))
+            {
+                if (bool.TryParse(value, out var parsedGlobal))
+                {
+                    globalTakeMode = parsedGlobal;
+                }
+            }
+            else if (key.StartsWith("Take Mode ", StringComparison.OrdinalIgnoreCase))
+            {
+                var idxText = key["Take Mode ".Length..].Trim();
+                if (int.TryParse(idxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var idx) &&
+                    bool.TryParse(value, out var parsedOutput))
+                {
+                    outputTakeModes[idx] = parsedOutput;
+                }
+            }
+        }
+
+        return new VideohubConfigurationMessage(globalTakeMode, outputTakeModes, attributes);
+    }
+
+    private static VideohubSerialDirectionsMessage ParseSerialDirections(List<string> lines)
+    {
+        var directions = new Dictionary<int, SerialPortDirection>();
+        foreach (var line in lines)
+        {
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2)
+            {
+                continue;
+            }
+
+            if (int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                TryParseSerialDirection(parts[1], out var direction))
+            {
+                directions[index] = direction;
+            }
+        }
+
+        return new VideohubSerialDirectionsMessage(directions);
+    }
+
+    private static string FormatSerialDirection(SerialPortDirection direction) => direction switch
+    {
+        SerialPortDirection.Control => "control",
+        SerialPortDirection.Slave => "slave",
+        SerialPortDirection.Auto => "auto",
+        _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, null)
+    };
+
+    private static bool TryParseSerialDirection(string value, out SerialPortDirection direction)
+    {
+        if (string.Equals(value, "control", StringComparison.OrdinalIgnoreCase))
+        {
+            direction = SerialPortDirection.Control;
+            return true;
+        }
+        if (string.Equals(value, "slave", StringComparison.OrdinalIgnoreCase))
+        {
+            direction = SerialPortDirection.Slave;
+            return true;
+        }
+        if (string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            direction = SerialPortDirection.Auto;
+            return true;
+        }
+
+        direction = default;
+        return false;
     }
 
     private static void AppendDeviceInfoLines(StringBuilder sb, VideohubDeviceInfoMessage info)

@@ -33,6 +33,10 @@ public static class MonitoringEndpoints
         api.MapPost("/devices/{deviceId}/take", RouteCrosspointAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/lock", LockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapGet("/devices/{deviceId}/router-config", GetRouterConfigAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPut("/devices/{deviceId}/ports/label", SetPortLabelAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapPut("/devices/{deviceId}/router-config/take-mode", SetTakeModeAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        api.MapPut("/devices/{deviceId}/router-config/serial-direction", SetSerialDirectionAsync).RequireAuthorization(BroadcastPolicies.Admin);
         api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPost("/devices/{deviceId}/tallies", SendTallyAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapGet("/devices/{deviceId}/switcher", GetSwitcherStateAsync).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -421,6 +425,173 @@ public static class MonitoringEndpoints
             return Results.Ok(crosspoint);
         }
         catch (ArgumentOutOfRangeException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> GetRouterConfigAsync(
+        string deviceId,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is IRouterConfigurationControl configControl)
+        {
+            var config = await configControl.GetConfigurationAsync(cancellationToken).ConfigureAwait(false);
+            return Results.Ok(config);
+        }
+
+        if (driver is not null)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterConfigurationControl." });
+        }
+
+        var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        if (persisted is null)
+        {
+            return Results.NotFound(new { error = $"Device '{deviceId}' was not found." });
+        }
+
+        var cached = stateStore.GetRouterConfiguration(deviceId);
+        return cached is not null
+            ? Results.Ok(cached)
+            : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active RouterConfigurationControl driver." });
+    }
+
+    private static async Task<IResult> SetPortLabelAsync(
+        string deviceId,
+        SetPortLabelRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active RouterConfigurationControl driver." });
+        }
+
+        if (driver is not IRouterConfigurationControl configControl)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterConfigurationControl." });
+        }
+
+        try
+        {
+            var level = string.IsNullOrWhiteSpace(request.Level) ? "Video" : request.Level;
+            await configControl.SetPortLabelAsync(request.Direction, request.Index, request.Label, level, cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ROUTER_LABEL_SET", deviceId, $"dir={request.Direction} level={level} idx={request.Index} label={request.Label}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(new { deviceId, request.Direction, level, request.Index, request.Label });
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> SetTakeModeAsync(
+        string deviceId,
+        SetTakeModeRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active RouterConfigurationControl driver." });
+        }
+
+        if (driver is not IRouterConfigurationControl configControl)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterConfigurationControl." });
+        }
+
+        try
+        {
+            var snapshot = await configControl.SetTakeModeAsync(request.Enabled, request.OutputIndex, cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ROUTER_CONFIG_SET", deviceId, $"takeMode={request.Enabled} outputIndex={request.OutputIndex}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(snapshot);
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.Conflict(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> SetSerialDirectionAsync(
+        string deviceId,
+        SetSerialDirectionRequest request,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var driver = deviceRegistry.GetDriver(deviceId);
+        if (driver is null)
+        {
+            var persisted = await deviceRepository.GetByIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            return persisted is null
+                ? Results.NotFound(new { error = $"Device '{deviceId}' was not found." })
+                : Results.BadRequest(new { error = $"Device '{deviceId}' does not have an active RouterConfigurationControl driver." });
+        }
+
+        if (driver is not IRouterConfigurationControl configControl)
+        {
+            return Results.BadRequest(new { error = $"Device '{deviceId}' does not support RouterConfigurationControl." });
+        }
+
+        try
+        {
+            var snapshot = await configControl.SetSerialPortDirectionAsync(request.PortIndex, request.Direction, cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "ROUTER_CONFIG_SET", deviceId, $"serialPort={request.PortIndex} direction={request.Direction}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(snapshot);
+        }
+        catch (ArgumentException ex)
         {
             return Results.BadRequest(new { error = ex.Message });
         }
@@ -1426,6 +1597,7 @@ public static class MonitoringEndpoints
         var crosspointsByDevice = new Dictionary<string, IReadOnlyList<Crosspoint>>(StringComparer.Ordinal);
         var talliesByDevice = new Dictionary<string, IReadOnlyList<UmdUpdate>>(StringComparer.Ordinal);
         var parametersByDevice = new Dictionary<string, IReadOnlyList<Parameter>>(StringComparer.Ordinal);
+        var routerConfigsByDevice = new Dictionary<string, RouterConfigurationSnapshot>(StringComparer.Ordinal);
 
         foreach (var driver in deviceRegistry.GetDrivers())
         {
@@ -1476,13 +1648,34 @@ public static class MonitoringEndpoints
                     talliesByDevice[deviceId] = [];
                 }
             }
+
+            if (driver is IRouterConfigurationControl configControl)
+            {
+                try
+                {
+                    routerConfigsByDevice[deviceId] = await configControl.GetConfigurationAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    var cachedConfig = stateStore.GetRouterConfiguration(deviceId);
+                    if (cachedConfig is not null)
+                    {
+                        routerConfigsByDevice[deviceId] = cachedConfig;
+                    }
+                }
+            }
         }
 
         return Results.Ok(new TopologyLiveStateDto(
             portsByDevice,
             crosspointsByDevice,
             talliesByDevice,
-            parametersByDevice));
+            parametersByDevice,
+            routerConfigsByDevice));
     }
 
     private static async Task<IResult> GetAuditLogsAsync(

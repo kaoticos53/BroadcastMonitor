@@ -9,6 +9,7 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, Parameter>> _parameters = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<CrosspointKey, Crosspoint>> _crosspoints = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RouterConfigurationSnapshot> _routerConfigurations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SwitcherState> _switcherStates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string DeviceId, int PortIndex), SignalEssence> _signalEssences = new();
     private readonly ConcurrentDictionary<string, ConnectionState> _connectionStates = new(StringComparer.Ordinal);
@@ -42,6 +43,10 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
 
             case ConnectionStateChangedEvent stateChanged:
                 _connectionStates[stateChanged.DeviceId] = stateChanged.CurrentState;
+                break;
+
+            case RouterConfigurationChangedEvent routerConfigChanged:
+                _routerConfigurations[routerConfigChanged.DeviceId] = routerConfigChanged.Configuration;
                 break;
 
             case SwitcherStateChangedEvent switcherChanged:
@@ -81,6 +86,12 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
             .OrderBy(c => c.Level, StringComparer.OrdinalIgnoreCase)
             .ThenBy(c => c.DestinationIndex)
             .ToArray();
+    }
+
+    public RouterConfigurationSnapshot? GetRouterConfiguration(string deviceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        return _routerConfigurations.TryGetValue(deviceId, out var config) ? config : null;
     }
 
     public SwitcherState? GetSwitcherState(string deviceId)

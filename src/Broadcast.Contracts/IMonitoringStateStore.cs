@@ -8,6 +8,7 @@ public interface IMonitoringStateStore
     void Apply(IDomainEvent domainEvent);
     IReadOnlyList<Parameter> GetParameters(string deviceId);
     IReadOnlyList<Crosspoint> GetCrosspoints(string deviceId);
+    RouterConfigurationSnapshot? GetRouterConfiguration(string deviceId);
     SwitcherState? GetSwitcherState(string deviceId);
     IReadOnlyList<SignalEssence> GetSignalEssences(string deviceId);
     IReadOnlyDictionary<(string DeviceId, int PortIndex), SignalEssence> GetAllSignalEssences();

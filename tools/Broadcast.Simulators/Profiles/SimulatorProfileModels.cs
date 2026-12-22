@@ -34,6 +34,9 @@ public sealed record VideohubProfileOptions
     public IReadOnlyDictionary<int, string>? OutputLabels { get; init; }
     public IReadOnlyList<int>? LockedOutputs { get; init; }
     public IReadOnlyDictionary<int, string>? InputStatuses { get; init; }
+    public IReadOnlyDictionary<int, string>? OutputStatuses { get; init; }
+    public bool TakeMode { get; init; }
+    public IReadOnlyDictionary<int, SerialPortDirection>? SerialPortDirections { get; init; }
 }
 
 public sealed record Swp08ProfileOptions

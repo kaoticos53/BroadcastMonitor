@@ -101,7 +101,7 @@ public sealed class ApiIntegrationTests
         var fetched = await client.GetFromJsonAsync<DeviceSummaryDto>("/api/devices/vh-api-1", JsonOptions);
         Assert.NotNull(fetched);
         Assert.Equal("API Videohub", fetched!.Name);
-        Assert.Equal(["RouterControl", "RouterLockControl"], fetched.Capabilities);
+        Assert.Equal(["TelemetryProvider", "RouterControl", "RouterLockControl", "RouterConfigurationControl"], fetched.Capabilities);
 
         var all = await client.GetFromJsonAsync<List<DeviceSummaryDto>>("/api/devices", JsonOptions);
         Assert.NotNull(all);

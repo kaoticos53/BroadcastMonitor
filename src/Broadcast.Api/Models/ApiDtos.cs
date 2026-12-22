@@ -77,7 +77,8 @@ public sealed record TopologyLiveStateDto(
     IReadOnlyDictionary<string, IReadOnlyList<RouterPort>> PortsByDevice,
     IReadOnlyDictionary<string, IReadOnlyList<Crosspoint>> CrosspointsByDevice,
     IReadOnlyDictionary<string, IReadOnlyList<UmdUpdate>> TalliesByDevice,
-    IReadOnlyDictionary<string, IReadOnlyList<Parameter>> ParametersByDevice);
+    IReadOnlyDictionary<string, IReadOnlyList<Parameter>> ParametersByDevice,
+    IReadOnlyDictionary<string, RouterConfigurationSnapshot>? RouterConfigsByDevice = null);
 
 public sealed record ValidateTopologyLinkRequest(
     string? SourceBlueprintId,
@@ -98,6 +99,20 @@ public sealed record SetSignalStateRequest(
 public sealed record SetOutputLockRequest(
     string Level = "Video",
     bool ForceUnlock = false);
+
+public sealed record SetPortLabelRequest(
+    RouterPortDirection Direction,
+    int Index,
+    string Label,
+    string Level = "Video");
+
+public sealed record SetTakeModeRequest(
+    bool Enabled,
+    int? OutputIndex = null);
+
+public sealed record SetSerialDirectionRequest(
+    int PortIndex,
+    SerialPortDirection Direction);
 
 public sealed record UpsertSalvoRequest(
     string? Id,

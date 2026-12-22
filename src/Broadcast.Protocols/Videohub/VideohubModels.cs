@@ -1,3 +1,5 @@
+using Broadcast.Core;
+
 namespace Broadcast.Protocols.Videohub;
 
 public static class VideohubConstants
@@ -49,6 +51,18 @@ public sealed record VideohubAckMessage() : VideohubMessage;
 public sealed record VideohubNakMessage() : VideohubMessage;
 
 public sealed record VideohubPingMessage() : VideohubMessage;
+
+public sealed record VideohubProtocolPreambleMessage(string Version) : VideohubMessage;
+
+public sealed record VideohubEndPreludeMessage() : VideohubMessage;
+
+public sealed record VideohubConfigurationMessage(
+    bool? GlobalTakeMode,
+    IReadOnlyDictionary<int, bool> OutputTakeModes,
+    IReadOnlyDictionary<string, string>? Attributes = null) : VideohubMessage;
+
+public sealed record VideohubSerialDirectionsMessage(
+    IReadOnlyDictionary<int, SerialPortDirection> Directions) : VideohubMessage;
 
 public sealed record VideohubDeviceInfoMessage(
     string? ModelName,

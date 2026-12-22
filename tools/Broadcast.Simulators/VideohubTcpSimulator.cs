@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using Broadcast.Core;
 using Broadcast.Protocols.Videohub;
 using Broadcast.Simulators.Profiles;
 
@@ -19,9 +20,19 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
     private readonly object _stateLock = new();
     private readonly Dictionary<int, string> _inputLabels = new();
     private readonly Dictionary<int, string> _outputLabels = new();
+    private readonly Dictionary<int, string> _monitoringLabels = new();
+    private readonly Dictionary<int, string> _serialLabels = new();
     private readonly Dictionary<int, int> _routing = new();
-    private readonly Dictionary<int, VideohubLockState> _locks = new();
+    private readonly Dictionary<int, int> _monitoringRouting = new();
+    private readonly Dictionary<int, int> _serialRouting = new();
+    private readonly Dictionary<int, Guid?> _lockOwners = new();
+    private readonly Dictionary<int, Guid?> _monitoringLockOwners = new();
+    private readonly Dictionary<int, Guid?> _serialLockOwners = new();
     private readonly Dictionary<int, string> _inputStatuses = new();
+    private readonly Dictionary<int, string> _outputStatuses = new();
+    private readonly Dictionary<int, SerialPortDirection> _serialDirections = new();
+    private readonly Dictionary<int, bool> _outputTakeModes = new();
+    private bool _takeMode;
     private readonly ConcurrentDictionary<Guid, ClientSession> _clients = new();
 
     private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
@@ -72,6 +83,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         _outputCount = options.VideoOutputs;
         _monitoringOutputs = Math.Max(0, options.MonitoringOutputs);
         _serialPorts = Math.Max(0, options.SerialPorts);
+        _takeMode = options.TakeMode;
         _bindAddress = bindAddress ?? IPAddress.Loopback;
 
         for (var i = 0; i < _inputCount; i++)
@@ -96,7 +108,27 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 ? custom
                 : $"Output {i + 1}";
             _routing[i] = i % _inputCount;
-            _locks[i] = lockedSet.Contains(i) ? VideohubLockState.Locked : VideohubLockState.Unlocked;
+            _lockOwners[i] = lockedSet.Contains(i) ? Guid.Empty : null;
+            _outputStatuses[i] = options.OutputStatuses is not null && options.OutputStatuses.TryGetValue(i, out var outStatus)
+                ? outStatus
+                : "BNC";
+        }
+
+        for (var i = 0; i < _monitoringOutputs; i++)
+        {
+            _monitoringLabels[i] = $"Monitor {i + 1}";
+            _monitoringRouting[i] = i % _inputCount;
+            _monitoringLockOwners[i] = null;
+        }
+
+        for (var i = 0; i < _serialPorts; i++)
+        {
+            _serialLabels[i] = $"Serial {i + 1}";
+            _serialRouting[i] = i;
+            _serialLockOwners[i] = null;
+            _serialDirections[i] = options.SerialPortDirections is not null && options.SerialPortDirections.TryGetValue(i, out var dir)
+                ? dir
+                : SerialPortDirection.Auto;
         }
     }
 
@@ -359,34 +391,59 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         List<VideohubMessage> dump;
         lock (_stateLock)
         {
+            var attrs = new Dictionary<string, string>
+            {
+                ["Device present"] = "true",
+                ["Model name"] = _modelName,
+                ["Video inputs"] = _inputCount.ToString(),
+                ["Video outputs"] = _outputCount.ToString(),
+                ["Video monitoring outputs"] = _monitoringOutputs.ToString(),
+                ["Serial ports"] = _serialPorts.ToString()
+            };
+
             dump =
             [
-                new VideohubUnknownBlockMessage("PROTOCOL PREAMBLE", ["Version: 2.3"]),
+                new VideohubProtocolPreambleMessage("2.8"),
                 new VideohubDeviceInfoMessage(
                     ModelName: _modelName,
                     VideoInputs: _inputCount,
                     VideoOutputs: _outputCount,
                     VideoMonitoringOutputs: _monitoringOutputs,
                     SerialPorts: _serialPorts,
-                    Attributes: new Dictionary<string, string>
-                    {
-                        ["Device present"] = "true",
-                        ["Model name"] = _modelName,
-                        ["Video inputs"] = _inputCount.ToString(),
-                        ["Video outputs"] = _outputCount.ToString()
-                    }),
+                    Attributes: attrs),
+                new VideohubConfigurationMessage(_takeMode, new Dictionary<int, bool>(_outputTakeModes)),
                 new VideohubLabelsMessage(VideohubLabelSection.Input, new Dictionary<int, string>(_inputLabels)),
                 new VideohubLabelsMessage(VideohubLabelSection.Output, new Dictionary<int, string>(_outputLabels)),
                 new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, new Dictionary<int, int>(_routing)),
-                new VideohubLocksMessage(VideohubLockSection.VideoOutput, new Dictionary<int, VideohubLockState>(_locks))
+                new VideohubLocksMessage(VideohubLockSection.VideoOutput, BuildLocksForClientUnlocked(_lockOwners, session.Id))
             ];
+
+            if (_monitoringOutputs > 0)
+            {
+                dump.Add(new VideohubLabelsMessage(VideohubLabelSection.MonitoringOutput, new Dictionary<int, string>(_monitoringLabels)));
+                dump.Add(new VideohubRoutingMessage(VideohubRoutingSection.VideoMonitoringOutput, new Dictionary<int, int>(_monitoringRouting)));
+                dump.Add(new VideohubLocksMessage(VideohubLockSection.MonitoringOutput, BuildLocksForClientUnlocked(_monitoringLockOwners, session.Id)));
+            }
+
+            if (_serialPorts > 0)
+            {
+                dump.Add(new VideohubLabelsMessage(VideohubLabelSection.SerialPort, new Dictionary<int, string>(_serialLabels)));
+                dump.Add(new VideohubRoutingMessage(VideohubRoutingSection.SerialPort, new Dictionary<int, int>(_serialRouting)));
+                dump.Add(new VideohubLocksMessage(VideohubLockSection.SerialPort, BuildLocksForClientUnlocked(_serialLockOwners, session.Id)));
+                dump.Add(new VideohubSerialDirectionsMessage(new Dictionary<int, SerialPortDirection>(_serialDirections)));
+            }
 
             if (_inputStatuses.Count > 0)
             {
                 dump.Add(new VideohubStatusMessage(VideohubStatusSection.VideoInput, new Dictionary<int, string>(_inputStatuses)));
             }
 
-            dump.Add(new VideohubUnknownBlockMessage("END PRELUDE", Array.Empty<string>()));
+            if (_outputStatuses.Count > 0)
+            {
+                dump.Add(new VideohubStatusMessage(VideohubStatusSection.VideoOutput, new Dictionary<int, string>(_outputStatuses)));
+            }
+
+            dump.Add(new VideohubEndPreludeMessage());
         }
 
         using var ms = new MemoryStream();
@@ -410,7 +467,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
                 break;
 
-            case VideohubRoutingMessage routing when routing.Section == VideohubRoutingSection.VideoOutput:
+            case VideohubRoutingMessage routing:
             {
                 await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
@@ -424,15 +481,23 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
                 lock (_stateLock)
                 {
+                    var (routesDict, lockOwnersDict, maxDest, maxSrc) = routing.Section switch
+                    {
+                        VideohubRoutingSection.VideoOutput => (_routing, _lockOwners, _outputCount, _inputCount),
+                        VideohubRoutingSection.VideoMonitoringOutput => (_monitoringRouting, _monitoringLockOwners, _monitoringOutputs, _inputCount),
+                        VideohubRoutingSection.SerialPort => (_serialRouting, _serialLockOwners, _serialPorts, _serialPorts),
+                        _ => throw new ArgumentOutOfRangeException(nameof(routing.Section), routing.Section, null)
+                    };
+
                     foreach (var (dest, src) in routing.Routes)
                     {
-                        if (dest < 0 || dest >= _outputCount || src < 0 || src >= _inputCount)
+                        if (dest < 0 || dest >= maxDest || src < 0 || src >= maxSrc)
                         {
                             valid = false;
                             break;
                         }
 
-                        if (_locks.TryGetValue(dest, out var lockState) && lockState is VideohubLockState.Locked or VideohubLockState.Owned)
+                        if (lockOwnersDict.TryGetValue(dest, out var owner) && owner is not null)
                         {
                             valid = false;
                             break;
@@ -443,7 +508,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                     {
                         foreach (var (dest, src) in routing.Routes)
                         {
-                            _routing[dest] = src;
+                            routesDict[dest] = src;
                             applied[dest] = src;
                         }
                     }
@@ -455,7 +520,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                     return;
                 }
 
-                var routingBytes = _codec.Encode(new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, applied));
+                var routingBytes = _codec.Encode(new VideohubRoutingMessage(routing.Section, applied));
                 var ackBytes = _codec.Encode(new VideohubAckMessage());
                 var combined = new byte[routingBytes.Length + ackBytes.Length];
                 routingBytes.Span.CopyTo(combined);
@@ -480,7 +545,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 break;
             }
 
-            case VideohubLocksMessage locks when locks.Section == VideohubLockSection.VideoOutput:
+            case VideohubLocksMessage locks:
             {
                 await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
@@ -489,32 +554,76 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                     return;
                 }
 
-                var applied = new Dictionary<int, VideohubLockState>();
+                var changedIndices = new List<int>();
+                var valid = true;
+
                 lock (_stateLock)
                 {
-                    foreach (var (dest, state) in locks.Locks)
+                    var (lockOwnersDict, maxDest) = locks.Section switch
                     {
-                        if (dest < 0 || dest >= _outputCount)
+                        VideohubLockSection.VideoOutput => (_lockOwners, _outputCount),
+                        VideohubLockSection.MonitoringOutput => (_monitoringLockOwners, _monitoringOutputs),
+                        VideohubLockSection.SerialPort => (_serialLockOwners, _serialPorts),
+                        _ => throw new ArgumentOutOfRangeException(nameof(locks.Section), locks.Section, null)
+                    };
+
+                    foreach (var (dest, requested) in locks.Locks)
+                    {
+                        if (dest < 0 || dest >= maxDest)
+                        {
+                            valid = false;
+                            break;
+                        }
+
+                        var currentOwner = lockOwnersDict.GetValueOrDefault(dest);
+                        if (requested == VideohubLockState.ForceUnlock)
                         {
                             continue;
                         }
 
-                        var normalized = state == VideohubLockState.ForceUnlock ? VideohubLockState.Unlocked : state;
-                        _locks[dest] = normalized;
-                        applied[dest] = normalized;
+                        if (requested == VideohubLockState.Unlocked && currentOwner is not null && currentOwner != session.Id)
+                        {
+                            valid = false;
+                            break;
+                        }
+
+                        if (requested is VideohubLockState.Owned or VideohubLockState.Locked && currentOwner is not null && currentOwner != session.Id)
+                        {
+                            valid = false;
+                            break;
+                        }
+                    }
+
+                    if (valid)
+                    {
+                        foreach (var (dest, requested) in locks.Locks)
+                        {
+                            lockOwnersDict[dest] = requested switch
+                            {
+                                VideohubLockState.Unlocked or VideohubLockState.ForceUnlock => null,
+                                VideohubLockState.Owned or VideohubLockState.Locked => session.Id,
+                                _ => null
+                            };
+                            changedIndices.Add(dest);
+                        }
                     }
                 }
 
-                await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
-                if (applied.Count > 0)
+                if (!valid)
                 {
-                    await BroadcastMessageAsync(new VideohubLocksMessage(VideohubLockSection.VideoOutput, applied), cancellationToken)
-                        .ConfigureAwait(false);
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                if (changedIndices.Count > 0)
+                {
+                    await BroadcastLockUpdateAsync(locks.Section, changedIndices, cancellationToken).ConfigureAwait(false);
                 }
                 break;
             }
 
-            case VideohubLabelsMessage labels when labels.Section is VideohubLabelSection.Input or VideohubLabelSection.Output:
+            case VideohubLabelsMessage labels:
             {
                 await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
@@ -524,18 +633,35 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 }
 
                 var applied = new Dictionary<int, string>();
+                var valid = true;
                 lock (_stateLock)
                 {
-                    var target = labels.Section == VideohubLabelSection.Input ? _inputLabels : _outputLabels;
-                    var max = labels.Section == VideohubLabelSection.Input ? _inputCount : _outputCount;
+                    var (target, max) = labels.Section switch
+                    {
+                        VideohubLabelSection.Input => (_inputLabels, _inputCount),
+                        VideohubLabelSection.Output => (_outputLabels, _outputCount),
+                        VideohubLabelSection.MonitoringOutput => (_monitoringLabels, _monitoringOutputs),
+                        VideohubLabelSection.SerialPort => (_serialLabels, _serialPorts),
+                        _ => throw new ArgumentOutOfRangeException(nameof(labels.Section), labels.Section, null)
+                    };
+
                     foreach (var (idx, label) in labels.Labels)
                     {
-                        if (idx >= 0 && idx < max)
+                        if (idx < 0 || idx >= max)
                         {
-                            target[idx] = label;
-                            applied[idx] = label;
+                            valid = false;
+                            break;
                         }
+
+                        target[idx] = label;
+                        applied[idx] = label;
                     }
+                }
+
+                if (!valid)
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
                 }
 
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
@@ -547,9 +673,169 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 break;
             }
 
+            case VideohubConfigurationMessage config:
+            {
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var valid = true;
+                var appliedOutputs = new Dictionary<int, bool>();
+                bool? appliedGlobal = null;
+
+                lock (_stateLock)
+                {
+                    foreach (var (idx, _) in config.OutputTakeModes)
+                    {
+                        if (idx < 0 || idx >= _outputCount)
+                        {
+                            valid = false;
+                            break;
+                        }
+                    }
+
+                    if (valid)
+                    {
+                        if (config.GlobalTakeMode.HasValue)
+                        {
+                            _takeMode = config.GlobalTakeMode.Value;
+                            appliedGlobal = _takeMode;
+                        }
+
+                        foreach (var (idx, enabled) in config.OutputTakeModes)
+                        {
+                            _outputTakeModes[idx] = enabled;
+                            appliedOutputs[idx] = enabled;
+                        }
+                    }
+                }
+
+                if (!valid)
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                if (appliedGlobal.HasValue || appliedOutputs.Count > 0)
+                {
+                    await BroadcastMessageAsync(new VideohubConfigurationMessage(appliedGlobal, appliedOutputs), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                break;
+            }
+
+            case VideohubSerialDirectionsMessage serialDirs:
+            {
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var valid = true;
+                var applied = new Dictionary<int, SerialPortDirection>();
+                lock (_stateLock)
+                {
+                    foreach (var (idx, _) in serialDirs.Directions)
+                    {
+                        if (idx < 0 || idx >= _serialPorts)
+                        {
+                            valid = false;
+                            break;
+                        }
+                    }
+
+                    if (valid)
+                    {
+                        foreach (var (idx, dir) in serialDirs.Directions)
+                        {
+                            _serialDirections[idx] = dir;
+                            applied[idx] = dir;
+                        }
+                    }
+                }
+
+                if (!valid)
+                {
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                if (applied.Count > 0)
+                {
+                    await BroadcastMessageAsync(new VideohubSerialDirectionsMessage(applied), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                break;
+            }
+
             default:
                 await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private static Dictionary<int, VideohubLockState> BuildLocksForClientUnlocked(Dictionary<int, Guid?> owners, Guid clientId)
+    {
+        var result = new Dictionary<int, VideohubLockState>(owners.Count);
+        foreach (var (idx, owner) in owners)
+        {
+            result[idx] = owner is null
+                ? VideohubLockState.Unlocked
+                : owner == clientId
+                    ? VideohubLockState.Owned
+                    : VideohubLockState.Locked;
+        }
+
+        return result;
+    }
+
+    private async Task BroadcastLockUpdateAsync(VideohubLockSection section, IReadOnlyList<int> indices, CancellationToken cancellationToken)
+    {
+        var sessions = _clients.Values.ToArray();
+        foreach (var client in sessions)
+        {
+            Dictionary<int, VideohubLockState> payloadLocks;
+            lock (_stateLock)
+            {
+                var owners = section switch
+                {
+                    VideohubLockSection.VideoOutput => _lockOwners,
+                    VideohubLockSection.MonitoringOutput => _monitoringLockOwners,
+                    VideohubLockSection.SerialPort => _serialLockOwners,
+                    _ => throw new ArgumentOutOfRangeException(nameof(section), section, null)
+                };
+
+                payloadLocks = new Dictionary<int, VideohubLockState>(indices.Count);
+                foreach (var idx in indices)
+                {
+                    var owner = owners.GetValueOrDefault(idx);
+                    payloadLocks[idx] = owner is null
+                        ? VideohubLockState.Unlocked
+                        : owner == client.Id
+                            ? VideohubLockState.Owned
+                            : VideohubLockState.Locked;
+                }
+            }
+
+            var bytes = _codec.Encode(new VideohubLocksMessage(section, payloadLocks));
+            try
+            {
+                await client.SendAsync(bytes, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (_clients.TryRemove(client.Id, out var removed))
+                {
+                    await removed.DisposeAsync().ConfigureAwait(false);
+                }
+            }
         }
     }
 

@@ -63,6 +63,11 @@ public sealed class InMemoryDeviceRegistry : IDeviceRegistry
             capabilities.Add("RouterLockControl");
         }
 
+        if (driver is IRouterConfigurationControl)
+        {
+            capabilities.Add("RouterConfigurationControl");
+        }
+
         if (driver is ITallyDisplay)
         {
             capabilities.Add("TallyDisplay");

@@ -5,4 +5,5 @@ public sealed record RouterPort(
     string Label,
     RouterPortDirection Direction,
     string? Level = null,
-    bool IsLocked = false);
+    bool IsLocked = false,
+    RouterLockOwnership LockOwnership = RouterLockOwnership.Unlocked);

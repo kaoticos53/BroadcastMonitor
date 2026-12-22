@@ -6,7 +6,7 @@ using Broadcast.Protocols.Videohub;
 
 namespace Broadcast.Drivers.Videohub;
 
-public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockControl
+public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockControl, IRouterConfigurationControl, ITelemetryProvider
 {
     public const int DefaultMaxInFlightCommands = 4;
     public static readonly TimeSpan DefaultAckTimeout = TimeSpan.FromSeconds(2);
@@ -29,11 +29,28 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
     private readonly Dictionary<PortKey, RouterPort> _ports = new();
     private readonly Dictionary<CrosspointKey, Crosspoint> _crosspoints = new();
     private readonly Dictionary<string, Parameter> _parameters = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, bool> _outputTakeModes = new();
+    private readonly Dictionary<int, PortHardwareStatus> _videoInputStatuses = new();
+    private readonly Dictionary<int, PortHardwareStatus> _videoOutputStatuses = new();
+    private readonly Dictionary<int, SerialPortDirection> _serialPortDirections = new();
+    private readonly Dictionary<int, RouterLockOwnership> _videoOutputLocks = new();
+    private readonly Dictionary<int, RouterLockOwnership> _monitoringOutputLocks = new();
+    private readonly Dictionary<int, RouterLockOwnership> _serialPortLocks = new();
     private readonly Queue<PendingAck> _pendingAcks = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly SemaphoreSlim _inFlightSemaphore;
 
     private Device _device;
+    private string? _modelName;
+    private string? _friendlyName;
+    private string? _protocolVersion;
+    private int _videoInputs;
+    private int _videoOutputs;
+    private int _videoMonitoringOutputs;
+    private int _serialPorts;
+    private bool _takeMode;
+    private bool _initialDumpCompleted;
+    private DateTimeOffset _lastConfigUpdatedAt;
     private ConnectionState _lastConnectionState;
     private Alarm? _connectionLostAlarm;
     private CancellationTokenSource? _loopCts;
@@ -197,6 +214,209 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
         CancellationToken cancellationToken = default) =>
         RouteAsync(destinationIndex, sourceIndex, level, cancellationToken);
 
+    public Task<IReadOnlyList<Parameter>> PollParametersAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var now = _timeProvider.GetUtcNow();
+        lock (_stateLock)
+        {
+            if (_modelName is not null && !_parameters.ContainsKey("model_name"))
+            {
+                _parameters["model_name"] = new Parameter(_device.Id, "model_name", "Model Name", _modelName, now, null, IsValid: true);
+            }
+
+            if (_protocolVersion is not null && !_parameters.ContainsKey("protocol_version"))
+            {
+                _parameters["protocol_version"] = new Parameter(_device.Id, "protocol_version", "Protocol Version", _protocolVersion, now, null, IsValid: true);
+            }
+
+            if (!_parameters.ContainsKey("take_mode"))
+            {
+                _parameters["take_mode"] = new Parameter(_device.Id, "take_mode", "Take Mode", _takeMode, now, null, IsValid: true);
+            }
+
+            var lockedCount = CountLockedOutputsUnlocked();
+            _parameters["locked_outputs"] = new Parameter(_device.Id, "locked_outputs", "Locked Outputs", lockedCount, now, null, IsValid: true);
+
+            IReadOnlyList<Parameter> snapshot = _parameters.Values
+                .OrderBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            return Task.FromResult(snapshot);
+        }
+    }
+
+    public Task<RouterConfigurationSnapshot> GetConfigurationAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        lock (_stateLock)
+        {
+            return Task.FromResult(BuildConfigurationSnapshotUnlocked());
+        }
+    }
+
+    public async Task SetPortLabelAsync(
+        RouterPortDirection direction,
+        int index,
+        string label,
+        string level = VideoLevel,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentNullException.ThrowIfNull(label);
+        if (label.Contains('\r') || label.Contains('\n'))
+        {
+            throw new ArgumentException("Port label cannot contain newline characters.", nameof(label));
+        }
+
+        var normalizedLevel = NormalizeLevel(level);
+        if (direction == RouterPortDirection.Input && normalizedLevel != VideoLevel)
+        {
+            throw new ArgumentOutOfRangeException(nameof(level), level, "Input labels are only supported on level 'Video'.");
+        }
+
+        lock (_stateLock)
+        {
+            var maxCount = (direction, normalizedLevel) switch
+            {
+                (RouterPortDirection.Input, VideoLevel) => _videoInputs,
+                (RouterPortDirection.Output, VideoLevel) => _videoOutputs,
+                (RouterPortDirection.Output, MonitoringLevel) => _videoMonitoringOutputs,
+                (RouterPortDirection.Output, SerialLevel) => _serialPorts,
+                _ => 0
+            };
+
+            if (maxCount > 0 && index >= maxCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index), index, $"Port index must be less than {maxCount} for {direction}/{normalizedLevel}.");
+            }
+        }
+
+        var section = direction == RouterPortDirection.Input
+            ? VideohubLabelSection.Input
+            : MapOutputLabelSection(normalizedLevel);
+
+        var message = new VideohubLabelsMessage(
+            section,
+            new Dictionary<int, string> { [index] = label });
+
+        await SendCommandAndWaitAckAsync(message, cancellationToken).ConfigureAwait(false);
+
+        RouterInventoryChangedEvent? inventoryEvent = null;
+        var now = _timeProvider.GetUtcNow();
+        lock (_stateLock)
+        {
+            var key = new PortKey(direction, normalizedLevel, index);
+            if (_ports.TryGetValue(key, out var existing))
+            {
+                if (!string.Equals(existing.Label, label, StringComparison.Ordinal))
+                {
+                    _ports[key] = existing with { Label = label };
+                    inventoryEvent = new RouterInventoryChangedEvent(_device.Id, BuildPortsSnapshotUnlocked(), now);
+                }
+            }
+            else
+            {
+                _ports[key] = new RouterPort(index, label, direction, normalizedLevel, IsLocked: false, LockOwnership: RouterLockOwnership.Unlocked);
+                inventoryEvent = new RouterInventoryChangedEvent(_device.Id, BuildPortsSnapshotUnlocked(), now);
+            }
+        }
+
+        if (inventoryEvent is not null)
+        {
+            await _eventBus.PublishAsync(inventoryEvent, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<RouterConfigurationSnapshot> SetTakeModeAsync(
+        bool enabled,
+        int? outputIndex = null,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        if (outputIndex.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(outputIndex.Value);
+            lock (_stateLock)
+            {
+                if (_videoOutputs > 0 && outputIndex.Value >= _videoOutputs)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(outputIndex), outputIndex.Value, $"Output index must be less than {_videoOutputs}.");
+                }
+            }
+        }
+
+        var message = outputIndex.HasValue
+            ? new VideohubConfigurationMessage(null, new Dictionary<int, bool> { [outputIndex.Value] = enabled })
+            : new VideohubConfigurationMessage(enabled, new Dictionary<int, bool>());
+
+        await SendCommandAndWaitAckAsync(message, cancellationToken).ConfigureAwait(false);
+
+        var now = _timeProvider.GetUtcNow();
+        var paramEvents = new List<ParameterChangedEvent>();
+        RouterConfigurationSnapshot snapshot;
+
+        lock (_stateLock)
+        {
+            if (outputIndex.HasValue)
+            {
+                _outputTakeModes[outputIndex.Value] = enabled;
+            }
+            else
+            {
+                _takeMode = enabled;
+                AddParameterIfChanged(paramEvents, "take_mode", "Take Mode", enabled, null, now);
+            }
+
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        foreach (var paramEvt in paramEvents)
+        {
+            await _eventBus.PublishAsync(paramEvt, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+        return snapshot;
+    }
+
+    public async Task<RouterConfigurationSnapshot> SetSerialPortDirectionAsync(
+        int portIndex,
+        SerialPortDirection direction,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(portIndex);
+
+        lock (_stateLock)
+        {
+            if (_serialPorts > 0 && portIndex >= _serialPorts)
+            {
+                throw new ArgumentOutOfRangeException(nameof(portIndex), portIndex, $"Serial port index must be less than {_serialPorts}.");
+            }
+        }
+
+        var message = new VideohubSerialDirectionsMessage(
+            new Dictionary<int, SerialPortDirection> { [portIndex] = direction });
+
+        await SendCommandAndWaitAckAsync(message, cancellationToken).ConfigureAwait(false);
+
+        var now = _timeProvider.GetUtcNow();
+        RouterConfigurationSnapshot snapshot;
+        lock (_stateLock)
+        {
+            _serialPortDirections[portIndex] = direction;
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+        return snapshot;
+    }
+
     public async Task<Crosspoint> SetOutputLockAsync(
         int destinationIndex,
         bool isLocked,
@@ -220,24 +440,55 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
 
         await SendCommandAndWaitAckAsync(lockMessage, cancellationToken).ConfigureAwait(false);
 
+        var now = _timeProvider.GetUtcNow();
+        var ownership = MapOwnership(lockState);
+        var paramEvents = new List<ParameterChangedEvent>();
+        RouterConfigurationSnapshot configSnapshot;
+        Crosspoint result;
+
         var key = new CrosspointKey(normalizedLevel, destinationIndex);
+        var portKey = new PortKey(RouterPortDirection.Output, normalizedLevel, destinationIndex);
         lock (_stateLock)
         {
-            if (_crosspoints.TryGetValue(key, out var current))
+            var lockDict = GetLockDictionaryUnlocked(normalizedLevel);
+            lockDict[destinationIndex] = ownership;
+
+            if (_ports.TryGetValue(portKey, out var existingPort))
             {
-                return current.IsLocked == isLocked
-                    ? current
-                    : current with { IsLocked = isLocked, UpdatedAt = _timeProvider.GetUtcNow() };
+                _ports[portKey] = existingPort with { IsLocked = isLocked, LockOwnership = ownership };
             }
 
-            return new Crosspoint(
-                DeviceId: _device.Id,
-                DestinationIndex: destinationIndex,
-                SourceIndex: 0,
-                Level: normalizedLevel,
-                IsLocked: isLocked,
-                UpdatedAt: _timeProvider.GetUtcNow());
+            if (_crosspoints.TryGetValue(key, out var current))
+            {
+                result = current.IsLocked == isLocked && current.LockOwnership == ownership
+                    ? current
+                    : current with { IsLocked = isLocked, LockOwnership = ownership, UpdatedAt = now };
+                _crosspoints[key] = result;
+            }
+            else
+            {
+                result = new Crosspoint(
+                    DeviceId: _device.Id,
+                    DestinationIndex: destinationIndex,
+                    SourceIndex: 0,
+                    Level: normalizedLevel,
+                    IsLocked: isLocked,
+                    UpdatedAt: now,
+                    LockOwnership: ownership);
+            }
+
+            AddParameterIfChanged(paramEvents, "locked_outputs", "Locked Outputs", CountLockedOutputsUnlocked(), null, now);
+            _lastConfigUpdatedAt = now;
+            configSnapshot = BuildConfigurationSnapshotUnlocked();
         }
+
+        foreach (var paramEvt in paramEvents)
+        {
+            await _eventBus.PublishAsync(paramEvt, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, configSnapshot, now), cancellationToken).ConfigureAwait(false);
+        return result;
     }
 
     public async Task<IReadOnlyList<Crosspoint>> RouteMultipleAsync(
@@ -666,16 +917,40 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
                 SettleNextPendingAck(new InvalidOperationException("Videohub rejected command with NAK."));
                 break;
 
+            case VideohubProtocolPreambleMessage preamble:
+                await ApplyProtocolPreambleAsync(preamble, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case VideohubEndPreludeMessage:
+                await ApplyEndPreludeAsync(cancellationToken).ConfigureAwait(false);
+                break;
+
+            case VideohubConfigurationMessage config:
+                await ApplyConfigurationAsync(config, cancellationToken).ConfigureAwait(false);
+                break;
+
+            case VideohubSerialDirectionsMessage serialDirections:
+                await ApplySerialDirectionsAsync(serialDirections, cancellationToken).ConfigureAwait(false);
+                break;
+
             case VideohubDeviceInfoMessage info:
-                var infoEvents = ApplyDeviceInfo(info);
+                var (infoEvents, infoConfigEvent) = ApplyDeviceInfo(info);
                 foreach (var evt in infoEvents)
                 {
                     await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
                 }
+                if (infoConfigEvent is not null)
+                {
+                    await _eventBus.PublishAsync(infoConfigEvent, cancellationToken).ConfigureAwait(false);
+                }
                 break;
 
             case VideohubLabelsMessage labels:
-                ApplyLabels(labels);
+                var inventoryEvent = ApplyLabels(labels);
+                if (inventoryEvent is not null)
+                {
+                    await _eventBus.PublishAsync(inventoryEvent, cancellationToken).ConfigureAwait(false);
+                }
                 break;
 
             case VideohubRoutingMessage routing:
@@ -687,27 +962,127 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
                 break;
 
             case VideohubLocksMessage locks:
-                var lockEvents = ApplyLocks(locks);
+                var (lockEvents, lockParamEvents, lockConfigEvent) = ApplyLocks(locks);
                 foreach (var evt in lockEvents)
                 {
                     await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
                 }
+                foreach (var paramEvt in lockParamEvents)
+                {
+                    await _eventBus.PublishAsync(paramEvt, cancellationToken).ConfigureAwait(false);
+                }
+                if (lockConfigEvent is not null)
+                {
+                    await _eventBus.PublishAsync(lockConfigEvent, cancellationToken).ConfigureAwait(false);
+                }
                 break;
 
             case VideohubStatusMessage status:
-                var statusEvents = ApplyStatuses(status);
+                var (statusEvents, statusConfigEvent) = ApplyStatuses(status);
                 foreach (var evt in statusEvents)
                 {
                     await _eventBus.PublishAsync(evt, cancellationToken).ConfigureAwait(false);
+                }
+                if (statusConfigEvent is not null)
+                {
+                    await _eventBus.PublishAsync(statusConfigEvent, cancellationToken).ConfigureAwait(false);
                 }
                 break;
         }
     }
 
-    private List<ParameterChangedEvent> ApplyDeviceInfo(VideohubDeviceInfoMessage info)
+    private async Task ApplyProtocolPreambleAsync(VideohubProtocolPreambleMessage preamble, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var paramEvents = new List<ParameterChangedEvent>();
+        RouterConfigurationSnapshot snapshot;
+
+        lock (_stateLock)
+        {
+            _protocolVersion = preamble.Version;
+            AddParameterIfChanged(paramEvents, "protocol_version", "Protocol Version", preamble.Version, null, now);
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        foreach (var paramEvt in paramEvents)
+        {
+            await _eventBus.PublishAsync(paramEvt, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyEndPreludeAsync(CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        RouterConfigurationSnapshot snapshot;
+
+        lock (_stateLock)
+        {
+            _initialDumpCompleted = true;
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplyConfigurationAsync(VideohubConfigurationMessage config, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var paramEvents = new List<ParameterChangedEvent>();
+        RouterConfigurationSnapshot snapshot;
+
+        lock (_stateLock)
+        {
+            if (config.GlobalTakeMode.HasValue)
+            {
+                _takeMode = config.GlobalTakeMode.Value;
+                AddParameterIfChanged(paramEvents, "take_mode", "Take Mode", _takeMode, null, now);
+            }
+
+            foreach (var (idx, enabled) in config.OutputTakeModes)
+            {
+                _outputTakeModes[idx] = enabled;
+            }
+
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        foreach (var paramEvt in paramEvents)
+        {
+            await _eventBus.PublishAsync(paramEvt, cancellationToken).ConfigureAwait(false);
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ApplySerialDirectionsAsync(VideohubSerialDirectionsMessage serialDirections, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        RouterConfigurationSnapshot snapshot;
+
+        lock (_stateLock)
+        {
+            foreach (var (idx, dir) in serialDirections.Directions)
+            {
+                _serialPortDirections[idx] = dir;
+            }
+
+            _lastConfigUpdatedAt = now;
+            snapshot = BuildConfigurationSnapshotUnlocked();
+        }
+
+        await _eventBus.PublishAsync(new RouterConfigurationChangedEvent(_device.Id, snapshot, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    private (List<ParameterChangedEvent> ParamEvents, RouterConfigurationChangedEvent? ConfigEvent) ApplyDeviceInfo(VideohubDeviceInfoMessage info)
     {
         var now = _timeProvider.GetUtcNow();
         var events = new List<ParameterChangedEvent>();
+        RouterConfigurationChangedEvent? configEvent;
 
         lock (_stateLock)
         {
@@ -718,30 +1093,42 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
 
             if (info.ModelName is not null)
             {
+                _modelName = info.ModelName;
                 AddParameterIfChanged(events, "model_name", "Model Name", info.ModelName, null, now);
+            }
+            if (info.Attributes.TryGetValue("Friendly name", out var friendlyName))
+            {
+                _friendlyName = friendlyName;
             }
             if (info.VideoInputs is not null)
             {
+                _videoInputs = info.VideoInputs.Value;
                 AddParameterIfChanged(events, "video_inputs", "Video Inputs", info.VideoInputs.Value, null, now);
             }
             if (info.VideoOutputs is not null)
             {
+                _videoOutputs = info.VideoOutputs.Value;
                 AddParameterIfChanged(events, "video_outputs", "Video Outputs", info.VideoOutputs.Value, null, now);
             }
             if (info.VideoMonitoringOutputs is not null)
             {
+                _videoMonitoringOutputs = info.VideoMonitoringOutputs.Value;
                 AddParameterIfChanged(events, "video_monitoring_outputs", "Monitoring Outputs", info.VideoMonitoringOutputs.Value, null, now);
             }
             if (info.SerialPorts is not null)
             {
+                _serialPorts = info.SerialPorts.Value;
                 AddParameterIfChanged(events, "serial_ports", "Serial Ports", info.SerialPorts.Value, null, now);
             }
+
+            _lastConfigUpdatedAt = now;
+            configEvent = new RouterConfigurationChangedEvent(_device.Id, BuildConfigurationSnapshotUnlocked(), now);
         }
 
-        return events;
+        return (events, configEvent);
     }
 
-    private List<ParameterChangedEvent> ApplyStatuses(VideohubStatusMessage status)
+    private (List<ParameterChangedEvent> ParamEvents, RouterConfigurationChangedEvent? ConfigEvent) ApplyStatuses(VideohubStatusMessage status)
     {
         var prefix = status.Section switch
         {
@@ -761,18 +1148,45 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
 
         var now = _timeProvider.GetUtcNow();
         var events = new List<ParameterChangedEvent>();
+        RouterConfigurationChangedEvent? configEvent = null;
 
         lock (_stateLock)
         {
+            var configChanged = false;
             foreach (var (index, value) in status.Statuses)
             {
                 var paramId = $"{prefix}_{index}_status";
                 var paramName = $"{labelPrefix} {index + 1} Status";
                 AddParameterIfChanged(events, paramId, paramName, value, null, now);
+
+                if (status.Section == VideohubStatusSection.VideoInput)
+                {
+                    var mapped = ParsePortHardwareStatus(value);
+                    if (!_videoInputStatuses.TryGetValue(index, out var prev) || prev != mapped)
+                    {
+                        _videoInputStatuses[index] = mapped;
+                        configChanged = true;
+                    }
+                }
+                else if (status.Section == VideohubStatusSection.VideoOutput)
+                {
+                    var mapped = ParsePortHardwareStatus(value);
+                    if (!_videoOutputStatuses.TryGetValue(index, out var prev) || prev != mapped)
+                    {
+                        _videoOutputStatuses[index] = mapped;
+                        configChanged = true;
+                    }
+                }
+            }
+
+            if (configChanged)
+            {
+                _lastConfigUpdatedAt = now;
+                configEvent = new RouterConfigurationChangedEvent(_device.Id, BuildConfigurationSnapshotUnlocked(), now);
             }
         }
 
-        return events;
+        return (events, configEvent);
     }
 
     private void AddParameterIfChanged(
@@ -814,7 +1228,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
         }
     }
 
-    private void ApplyLabels(VideohubLabelsMessage labels)
+    private RouterInventoryChangedEvent? ApplyLabels(VideohubLabelsMessage labels)
     {
         var (direction, level) = labels.Section switch
         {
@@ -825,20 +1239,31 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
             _ => throw new ArgumentOutOfRangeException(nameof(labels.Section), labels.Section, null)
         };
 
+        var now = _timeProvider.GetUtcNow();
         lock (_stateLock)
         {
+            var changed = false;
             foreach (var (index, label) in labels.Labels)
             {
                 var key = new PortKey(direction, level, index);
                 if (_ports.TryGetValue(key, out var existing))
                 {
-                    _ports[key] = existing with { Label = label };
+                    if (!string.Equals(existing.Label, label, StringComparison.Ordinal))
+                    {
+                        _ports[key] = existing with { Label = label };
+                        changed = true;
+                    }
                 }
                 else
                 {
-                    _ports[key] = new RouterPort(index, label, direction, level, IsLocked: false);
+                    _ports[key] = new RouterPort(index, label, direction, level, IsLocked: false, LockOwnership: RouterLockOwnership.Unlocked);
+                    changed = true;
                 }
             }
+
+            return changed
+                ? new RouterInventoryChangedEvent(_device.Id, BuildPortsSnapshotUnlocked(), now)
+                : null;
         }
     }
 
@@ -857,15 +1282,21 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
 
         lock (_stateLock)
         {
+            var lockDict = GetLockDictionaryUnlocked(level);
             foreach (var (destination, source) in routing.Routes)
             {
                 var key = new CrosspointKey(level, destination);
                 _crosspoints.TryGetValue(key, out var previous);
 
-                var isLocked = previous?.IsLocked ?? false;
+                var ownership = lockDict.TryGetValue(destination, out var knownOwnership)
+                    ? knownOwnership
+                    : previous?.LockOwnership ?? RouterLockOwnership.Unlocked;
+                var isLocked = ownership != RouterLockOwnership.Unlocked;
+
                 if (_ports.TryGetValue(new PortKey(RouterPortDirection.Output, level, destination), out var port))
                 {
                     isLocked = port.IsLocked;
+                    ownership = port.LockOwnership;
                 }
 
                 var updated = new Crosspoint(
@@ -874,11 +1305,15 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
                     SourceIndex: source,
                     Level: level,
                     IsLocked: isLocked,
-                    UpdatedAt: now);
+                    UpdatedAt: now,
+                    LockOwnership: ownership);
 
                 _crosspoints[key] = updated;
 
-                if (previous is null || previous.SourceIndex != updated.SourceIndex || previous.IsLocked != updated.IsLocked)
+                if (previous is null ||
+                    previous.SourceIndex != updated.SourceIndex ||
+                    previous.IsLocked != updated.IsLocked ||
+                    previous.LockOwnership != updated.LockOwnership)
                 {
                     events.Add(new CrosspointChangedEvent(_device.Id, updated, now, previous));
                 }
@@ -888,7 +1323,7 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
         return events;
     }
 
-    private List<CrosspointChangedEvent> ApplyLocks(VideohubLocksMessage locks)
+    private (List<CrosspointChangedEvent> CrosspointEvents, List<ParameterChangedEvent> ParamEvents, RouterConfigurationChangedEvent? ConfigEvent) ApplyLocks(VideohubLocksMessage locks)
     {
         var level = locks.Section switch
         {
@@ -900,30 +1335,113 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
 
         var now = _timeProvider.GetUtcNow();
         var events = new List<CrosspointChangedEvent>();
+        var paramEvents = new List<ParameterChangedEvent>();
+        RouterConfigurationChangedEvent? configEvent = null;
 
         lock (_stateLock)
         {
+            var lockDict = GetLockDictionaryUnlocked(level);
+            var configChanged = false;
+
             foreach (var (index, state) in locks.Locks)
             {
-                var isLocked = state is VideohubLockState.Locked or VideohubLockState.Owned;
+                var ownership = MapOwnership(state);
+                var isLocked = ownership != RouterLockOwnership.Unlocked;
+
+                if (!lockDict.TryGetValue(index, out var prevOwnership) || prevOwnership != ownership)
+                {
+                    lockDict[index] = ownership;
+                    configChanged = true;
+                }
 
                 var portKey = new PortKey(RouterPortDirection.Output, level, index);
                 if (_ports.TryGetValue(portKey, out var existingPort))
                 {
-                    _ports[portKey] = existingPort with { IsLocked = isLocked };
+                    _ports[portKey] = existingPort with { IsLocked = isLocked, LockOwnership = ownership };
                 }
 
                 var xptKey = new CrosspointKey(level, index);
-                if (_crosspoints.TryGetValue(xptKey, out var existingXpt) && existingXpt.IsLocked != isLocked)
+                if (_crosspoints.TryGetValue(xptKey, out var existingXpt) &&
+                    (existingXpt.IsLocked != isLocked || existingXpt.LockOwnership != ownership))
                 {
-                    var updated = existingXpt with { IsLocked = isLocked, UpdatedAt = now };
+                    var updated = existingXpt with { IsLocked = isLocked, LockOwnership = ownership, UpdatedAt = now };
                     _crosspoints[xptKey] = updated;
                     events.Add(new CrosspointChangedEvent(_device.Id, updated, now, existingXpt));
                 }
             }
+
+            if (configChanged)
+            {
+                AddParameterIfChanged(paramEvents, "locked_outputs", "Locked Outputs", CountLockedOutputsUnlocked(), null, now);
+                _lastConfigUpdatedAt = now;
+                configEvent = new RouterConfigurationChangedEvent(_device.Id, BuildConfigurationSnapshotUnlocked(), now);
+            }
         }
 
-        return events;
+        return (events, paramEvents, configEvent);
+    }
+
+    private RouterConfigurationSnapshot BuildConfigurationSnapshotUnlocked() =>
+        new(
+            DeviceId: _device.Id,
+            ModelName: _modelName,
+            FriendlyName: _friendlyName,
+            ProtocolVersion: _protocolVersion,
+            TakeMode: _takeMode,
+            OutputTakeModes: new Dictionary<int, bool>(_outputTakeModes),
+            VideoInputStatuses: new Dictionary<int, PortHardwareStatus>(_videoInputStatuses),
+            VideoOutputStatuses: new Dictionary<int, PortHardwareStatus>(_videoOutputStatuses),
+            SerialPortDirections: new Dictionary<int, SerialPortDirection>(_serialPortDirections),
+            VideoOutputLocks: new Dictionary<int, RouterLockOwnership>(_videoOutputLocks),
+            MonitoringOutputLocks: new Dictionary<int, RouterLockOwnership>(_monitoringOutputLocks),
+            SerialPortLocks: new Dictionary<int, RouterLockOwnership>(_serialPortLocks),
+            InitialDumpCompleted: _initialDumpCompleted,
+            UpdatedAt: _lastConfigUpdatedAt == default ? _timeProvider.GetUtcNow() : _lastConfigUpdatedAt);
+
+    private IReadOnlyList<RouterPort> BuildPortsSnapshotUnlocked() =>
+        _ports.Values
+            .OrderBy(p => p.Direction)
+            .ThenBy(p => p.Level, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(p => p.Index)
+            .ToArray();
+
+    private Dictionary<int, RouterLockOwnership> GetLockDictionaryUnlocked(string level) => level switch
+    {
+        VideoLevel => _videoOutputLocks,
+        MonitoringLevel => _monitoringOutputLocks,
+        SerialLevel => _serialPortLocks,
+        _ => throw new ArgumentOutOfRangeException(nameof(level), level, null)
+    };
+
+    private int CountLockedOutputsUnlocked() =>
+        _videoOutputLocks.Values.Count(o => o != RouterLockOwnership.Unlocked) +
+        _monitoringOutputLocks.Values.Count(o => o != RouterLockOwnership.Unlocked) +
+        _serialPortLocks.Values.Count(o => o != RouterLockOwnership.Unlocked);
+
+    private static RouterLockOwnership MapOwnership(VideohubLockState state) => state switch
+    {
+        VideohubLockState.Owned => RouterLockOwnership.Owned,
+        VideohubLockState.Locked => RouterLockOwnership.LockedByOther,
+        VideohubLockState.Unlocked or VideohubLockState.ForceUnlock => RouterLockOwnership.Unlocked,
+        _ => RouterLockOwnership.Unlocked
+    };
+
+    private static PortHardwareStatus ParsePortHardwareStatus(string value)
+    {
+        if (string.Equals(value, "BNC", StringComparison.OrdinalIgnoreCase))
+        {
+            return PortHardwareStatus.Bnc;
+        }
+        if (string.Equals(value, "Optical", StringComparison.OrdinalIgnoreCase))
+        {
+            return PortHardwareStatus.Optical;
+        }
+        if (string.Equals(value, "None", StringComparison.OrdinalIgnoreCase))
+        {
+            return PortHardwareStatus.None;
+        }
+
+        return PortHardwareStatus.Unknown;
     }
 
     private void SettleNextPendingAck(Exception? error)

@@ -6,4 +6,5 @@ public sealed record Crosspoint(
     int SourceIndex,
     string Level = "Video",
     bool IsLocked = false,
-    DateTimeOffset? UpdatedAt = null);
+    DateTimeOffset? UpdatedAt = null,
+    RouterLockOwnership LockOwnership = RouterLockOwnership.Unlocked);

@@ -1,13 +1,17 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Broadcast.Api.Hubs;
 using Broadcast.Api.Models;
+using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
+using Broadcast.Drivers.Videohub;
 using Broadcast.Infrastructure.Persistence;
+using Broadcast.Tests.Fakes;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Data.Sqlite;
@@ -356,5 +360,53 @@ public sealed class TopologyTests
             JsonOptions);
         Assert.Equal(HttpStatusCode.OK, adminPut.StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/topologies/rbac-view")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TopologyLiveStateEndpoint_IncludesRouterConfigsByDevice_ForVideohubDrivers()
+    {
+        await using var factory = new BroadcastApiFactory(enableSimulation: true);
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        var registry = factory.Services.GetRequiredService<IDeviceRegistry>();
+        var eventBus = factory.Services.GetRequiredService<IEventBus>();
+
+        await using var transport = new FakeTransport();
+        var vhDevice = new Device("vh-live-topo", "Videohub Live", "VideoRouter", "Videohub", "127.0.0.1:9990");
+        await using var vhDriver = new VideohubDriver(vhDevice, transport, eventBus);
+        await vhDriver.StartAsync();
+        registry.Register(vhDriver);
+
+        transport.EnqueueIncoming(Encoding.UTF8.GetBytes(
+            "PROTOCOL PREAMBLE:\nVersion: 2.8\n\n" +
+            "VIDEOHUB DEVICE:\nModel name: Blackmagic Videohub 40x40 12G\nVideo inputs: 2\nVideo outputs: 2\nSerial ports: 1\n\n" +
+            "CONFIGURATION:\nTake Mode: true\n\n" +
+            "SERIAL PORT DIRECTIONS:\n0 control\n\n" +
+            "VIDEO INPUT STATUS:\n0 BNC\n1 Optical\n\n" +
+            "VIDEO OUTPUT LOCKS:\n0 O\n1 L\n\n" +
+            "END PRELUDE:\n\n"));
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(3);
+        while (DateTimeOffset.UtcNow < deadline && !(await vhDriver.GetConfigurationAsync()).InitialDumpCompleted)
+        {
+            await Task.Delay(15);
+        }
+
+        var live = await client.GetFromJsonAsync<TopologyLiveStateDto>("/api/topology/live-state", JsonOptions);
+        Assert.NotNull(live);
+        Assert.NotNull(live!.RouterConfigsByDevice);
+        Assert.True(live.RouterConfigsByDevice!.TryGetValue("vh-live-topo", out var cfg));
+        Assert.Equal("Blackmagic Videohub 40x40 12G", cfg.ModelName);
+        Assert.True(cfg.TakeMode);
+        Assert.Equal(SerialPortDirection.Control, cfg.SerialPortDirections[0]);
+        Assert.Equal(PortHardwareStatus.Bnc, cfg.VideoInputStatuses[0]);
+        Assert.Equal(PortHardwareStatus.Optical, cfg.VideoInputStatuses[1]);
+        Assert.Equal(RouterLockOwnership.Owned, cfg.VideoOutputLocks[0]);
+        Assert.Equal(RouterLockOwnership.LockedByOther, cfg.VideoOutputLocks[1]);
+
+        // Simulated drivers without IRouterConfigurationControl stay healthy in the snapshot.
+        Assert.True(live.ParametersByDevice.ContainsKey("sim-server-1"));
+        Assert.True(live.PortsByDevice.ContainsKey("sim-router-1"));
     }
 }

@@ -22,7 +22,9 @@ public sealed class VideohubDriverTests
 
         Assert.IsAssignableFrom<IDeviceDriver>(driver);
         Assert.IsAssignableFrom<IRouterControl>(driver);
-        Assert.False(driver is ITelemetryProvider);
+        Assert.IsAssignableFrom<IRouterLockControl>(driver);
+        Assert.IsAssignableFrom<IRouterConfigurationControl>(driver);
+        Assert.IsAssignableFrom<ITelemetryProvider>(driver);
         Assert.False(driver is IAlarmSource);
     }
 

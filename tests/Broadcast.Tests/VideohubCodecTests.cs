@@ -51,9 +51,8 @@ public sealed class VideohubCodecTests
         Assert.True(buffer.IsEmpty);
         Assert.Equal(9, messages.Count);
 
-        var preamble = Assert.IsType<VideohubUnknownBlockMessage>(messages[0]);
-        Assert.Equal("PROTOCOL PREAMBLE", preamble.Header);
-        Assert.Equal(["Version: 2.3"], preamble.Lines);
+        var preamble = Assert.IsType<VideohubProtocolPreambleMessage>(messages[0]);
+        Assert.Equal("2.3", preamble.Version);
 
         var device = Assert.IsType<VideohubDeviceInfoMessage>(messages[1]);
         Assert.Equal("Smart Videohub 20x20", device.ModelName);
@@ -91,8 +90,7 @@ public sealed class VideohubCodecTests
         Assert.Equal("BNC", status.Statuses[0]);
         Assert.Equal("Optical", status.Statuses[1]);
 
-        var endPrelude = Assert.IsType<VideohubUnknownBlockMessage>(messages[8]);
-        Assert.Equal("END PRELUDE", endPrelude.Header);
+        Assert.IsType<VideohubEndPreludeMessage>(messages[8]);
     }
 
     [Fact]
@@ -275,5 +273,90 @@ public sealed class VideohubCodecTests
         Assert.Equal("Smart Videohub 12x12", Assert.IsType<VideohubDeviceInfoMessage>(decoded[0]).ModelName);
         Assert.Equal(5, Assert.IsType<VideohubRoutingMessage>(decoded[1]).Routes[2]);
         Assert.IsType<VideohubAckMessage>(decoded[2]);
+    }
+
+    [Fact]
+    public void Encode_And_TryDecode_RoundTripsProtocolPreambleEndPreludeConfigurationAndSerialDirections()
+    {
+        var messages = new VideohubMessage[]
+        {
+            new VideohubProtocolPreambleMessage("2.8"),
+            new VideohubConfigurationMessage(
+                GlobalTakeMode: true,
+                OutputTakeModes: new Dictionary<int, bool> { [0] = true, [3] = false },
+                Attributes: new Dictionary<string, string> { ["Custom Flag"] = "enabled" }),
+            new VideohubSerialDirectionsMessage(new Dictionary<int, Broadcast.Core.SerialPortDirection>
+            {
+                [0] = Broadcast.Core.SerialPortDirection.Control,
+                [1] = Broadcast.Core.SerialPortDirection.Slave,
+                [2] = Broadcast.Core.SerialPortDirection.Auto
+            }),
+            new VideohubEndPreludeMessage()
+        };
+
+        using var stream = new MemoryStream();
+        foreach (var msg in messages)
+        {
+            stream.Write(_codec.Encode(msg).Span);
+        }
+
+        ReadOnlyMemory<byte> buffer = stream.ToArray();
+        var decoded = new List<VideohubMessage>();
+        while (_codec.TryDecode(ref buffer, out var msg))
+        {
+            decoded.Add(msg!);
+        }
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(4, decoded.Count);
+
+        var preamble = Assert.IsType<VideohubProtocolPreambleMessage>(decoded[0]);
+        Assert.Equal("2.8", preamble.Version);
+
+        var config = Assert.IsType<VideohubConfigurationMessage>(decoded[1]);
+        Assert.True(config.GlobalTakeMode);
+        Assert.True(config.OutputTakeModes[0]);
+        Assert.False(config.OutputTakeModes[3]);
+        Assert.NotNull(config.Attributes);
+        Assert.Equal("enabled", config.Attributes!["Custom Flag"]);
+
+        var serial = Assert.IsType<VideohubSerialDirectionsMessage>(decoded[2]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Control, serial.Directions[0]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Slave, serial.Directions[1]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Auto, serial.Directions[2]);
+
+        Assert.IsType<VideohubEndPreludeMessage>(decoded[3]);
+    }
+
+    [Fact]
+    public void TryDecode_ParsesConfigurationAttributesAndCaseInsensitiveBooleans()
+    {
+        const string payload =
+            "CONFIGURATION:\n" +
+            "Take Mode: TRUE\n" +
+            "Take Mode 2: False\n\n" +
+            "SERIAL PORT DIRECTIONS:\n" +
+            "0 CONTROL\n" +
+            "1 slave\n" +
+            "2 Auto\n\n";
+
+        ReadOnlyMemory<byte> buffer = Encoding.UTF8.GetBytes(payload);
+        var decoded = new List<VideohubMessage>();
+        while (_codec.TryDecode(ref buffer, out var msg))
+        {
+            decoded.Add(msg!);
+        }
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(2, decoded.Count);
+
+        var config = Assert.IsType<VideohubConfigurationMessage>(decoded[0]);
+        Assert.True(config.GlobalTakeMode);
+        Assert.False(config.OutputTakeModes[2]);
+
+        var serial = Assert.IsType<VideohubSerialDirectionsMessage>(decoded[1]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Control, serial.Directions[0]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Slave, serial.Directions[1]);
+        Assert.Equal(Broadcast.Core.SerialPortDirection.Auto, serial.Directions[2]);
     }
 }
