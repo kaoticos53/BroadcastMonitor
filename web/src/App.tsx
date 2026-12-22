@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
 import { AuditLogPanel } from './components/AuditLogPanel';
+import { AutomationRulesPanel } from './components/AutomationRulesPanel';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
@@ -19,6 +20,8 @@ import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
 import type {
   Alarm,
   AuthStatus,
+  AutomationExecutionRecord,
+  AutomationRule,
   Crosspoint,
   DeviceSummary,
   LoginResponse,
@@ -35,6 +38,7 @@ import type {
   SignalEssence,
   SwitcherState,
   UmdUpdate,
+  UpsertAutomationRuleRequest,
   UpsertDeviceRequest,
   UpsertSalvoRequest,
 } from './types/broadcast';
@@ -67,6 +71,8 @@ export function App() {
   const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
   const [signalEssenceSeq, setSignalEssenceSeq] = useState(0);
   const [salvos, setSalvos] = useState<RoutingSalvo[]>([]);
+  const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
+  const [automationExecutions, setAutomationExecutions] = useState<AutomationExecutionRecord[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [loading, setLoading] = useState(false);
   const [polling, setPolling] = useState(false);
@@ -78,10 +84,23 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'audit'>('operations');
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'audit'>('operations');
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
   const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
+
+  const loadAutomationData = useCallback(async () => {
+    try {
+      const [rules, execs] = await Promise.all([
+        apiClient.getAutomationRules(),
+        apiClient.getAutomationExecutions(undefined, 100),
+      ]);
+      setAutomationRules(rules);
+      setAutomationExecutions(execs);
+    } catch {
+      // Keep existing state on transient errors.
+    }
+  }, []);
 
   const loadSnapshot = useCallback(async () => {
     setLoading(true);
@@ -95,6 +114,7 @@ export function App() {
       setDevices(fetchedDevices);
       setAlarms(fetchedAlarms);
       setSalvos(fetchedSalvos);
+      void loadAutomationData();
       setSelectedDeviceId((prev) => {
         if (prev && fetchedDevices.some((d) => d.id === prev)) {
           return prev;
@@ -296,6 +316,12 @@ export function App() {
         return { ...prev, [event.deviceId]: next };
       });
       setSignalEssenceSeq((n) => n + 1);
+    },
+    onAutomationRuleTriggered: (event) => {
+      setAutomationExecutions((prev) => {
+        const next = [event.execution, ...prev.filter((e) => e.id !== event.execution.id)];
+        return next.slice(0, 100);
+      });
     },
     onReconnected: () => {
       void loadSnapshot();
@@ -595,6 +621,31 @@ export function App() {
     setAlarms((prev) => upsertAlarmList(prev, acked));
   };
 
+  const handleSaveAutomationRule = async (id: string | null, payload: UpsertAutomationRuleRequest) => {
+    const saved = id
+      ? await apiClient.updateAutomationRule(id, payload)
+      : await apiClient.createAutomationRule(payload);
+    setAutomationRules((prev) => {
+      const next = prev.filter((r) => r.id !== saved.id);
+      next.push(saved);
+      next.sort((a, b) => a.name.localeCompare(b.name));
+      return next;
+    });
+  };
+
+  const handleDeleteAutomationRule = async (ruleId: string) => {
+    await apiClient.deleteAutomationRule(ruleId);
+    setAutomationRules((prev) => prev.filter((r) => r.id !== ruleId));
+  };
+
+  const handleTestAutomationRule = async (ruleId: string, dryRun: boolean) => {
+    const result = await apiClient.testAutomationRule(ruleId, dryRun);
+    if (!dryRun) {
+      await loadAutomationData();
+    }
+    return result;
+  };
+
   const activeAlarmsCount = alarms.filter((a) => a.state === 'Active').length;
   const criticalAlarmsCount = alarms.filter(
     (a) => a.state === 'Active' && a.severity === 'Critical',
@@ -643,6 +694,13 @@ export function App() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${activeView === 'automation' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('automation')}
+        >
+          Automation
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${activeView === 'audit' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveView('audit')}
         >
@@ -650,7 +708,21 @@ export function App() {
         </button>
       </nav>
 
-      {activeView === 'audit' ? (
+      {activeView === 'automation' ? (
+        <main className="topology-main">
+          <AutomationRulesPanel
+            devices={devices}
+            salvos={salvos}
+            rules={automationRules}
+            executions={automationExecutions}
+            authStatus={authStatus}
+            onSaveRule={handleSaveAutomationRule}
+            onDeleteRule={handleDeleteAutomationRule}
+            onTestRule={handleTestAutomationRule}
+            onRefresh={loadAutomationData}
+          />
+        </main>
+      ) : activeView === 'audit' ? (
         <main className="topology-main">
           <AuditLogPanel />
         </main>

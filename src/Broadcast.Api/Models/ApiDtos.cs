@@ -120,6 +120,24 @@ public sealed record UpsertSalvoRequest(
     IReadOnlyList<SalvoEntry> Entries,
     string? Description = null);
 
+public sealed record UpsertAutomationRuleRequest(
+    string? Id,
+    string Name,
+    bool Enabled,
+    string SourceDeviceId,
+    AutomationTriggerKind TriggerKind,
+    string? AlarmCode,
+    string? ParameterId,
+    AutomationComparisonOperator? ComparisonOperator,
+    double? ThresholdValue,
+    int? PortIndex,
+    int HoldOffSeconds,
+    int CooldownSeconds,
+    IReadOnlyList<AutomationActionSpec> Actions);
+
+public sealed record TestAutomationRuleRequest(
+    bool DryRun = true);
+
 public sealed record LoginRequest(
     string Username,
     string Password);

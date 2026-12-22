@@ -9,6 +9,7 @@ import type {
   Alarm,
   AlarmClearedEvent,
   AlarmRaisedEvent,
+  AutomationRuleTriggeredEvent,
   ConnectionStateChangedEvent,
   CrosspointChangedEvent,
   ParameterChangedEvent,
@@ -34,6 +35,7 @@ export interface MonitoringHubHandlers {
   onTopologyUpdated?: (event: TopologyUpdatedEvent) => void;
   onSwitcherStateChanged?: (event: SwitcherStateChangedEvent) => void;
   onSignalEssenceChanged?: (event: SignalEssenceChangedEvent) => void;
+  onAutomationRuleTriggered?: (event: AutomationRuleTriggeredEvent) => void;
   onReconnected?: () => void;
 }
 
@@ -128,6 +130,11 @@ export function useMonitoringHub(
     connection.on('SignalEssenceChanged', (event: SignalEssenceChangedEvent) => {
       markEvent(event.occurredAt);
       handlersRef.current.onSignalEssenceChanged?.(event);
+    });
+
+    connection.on('AutomationRuleTriggered', (event: AutomationRuleTriggeredEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onAutomationRuleTriggered?.(event);
     });
 
     connection.onreconnecting((err) => {

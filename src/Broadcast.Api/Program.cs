@@ -6,6 +6,7 @@ using Broadcast.Api.Services;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
+using Broadcast.Infrastructure.Automation;
 using Broadcast.Infrastructure.Catalog;
 using Broadcast.Infrastructure.History;
 using Broadcast.Infrastructure.Lab;
@@ -123,7 +124,12 @@ builder.Services.AddScoped<IAlarmHistoryRepository, SqliteAlarmHistoryRepository
 builder.Services.AddScoped<ITopologyRepository, SqliteTopologyRepository>();
 builder.Services.AddScoped<ISalvoRepository, SqliteSalvoRepository>();
 builder.Services.AddScoped<IAuditLogRepository, SqliteAuditLogRepository>();
+builder.Services.AddScoped<IAutomationRuleRepository, SqliteAutomationRuleRepository>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
+
+builder.Services.AddSingleton<AutomationEngineService>();
+builder.Services.AddSingleton<IAutomationEngine>(sp => sp.GetRequiredService<AutomationEngineService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AutomationEngineService>());
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
@@ -210,6 +216,38 @@ using (var scope = app.Services.CreateScope())
         );
         CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Timestamp" ON "AuditLogs" ("Timestamp");
         CREATE INDEX IF NOT EXISTS "IX_AuditLogs_Action" ON "AuditLogs" ("Action");
+
+        CREATE TABLE IF NOT EXISTS "AutomationRules" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_AutomationRules" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "Enabled" INTEGER NOT NULL,
+            "SourceDeviceId" TEXT NOT NULL,
+            "TriggerKind" INTEGER NOT NULL,
+            "AlarmCode" TEXT NULL,
+            "ParameterId" TEXT NULL,
+            "ComparisonOperator" INTEGER NULL,
+            "ThresholdValue" REAL NULL,
+            "PortIndex" INTEGER NULL,
+            "HoldOffSeconds" INTEGER NOT NULL,
+            "CooldownSeconds" INTEGER NOT NULL,
+            "ActionsJson" TEXT NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_AutomationRules_SourceDeviceId" ON "AutomationRules" ("SourceDeviceId");
+
+        CREATE TABLE IF NOT EXISTS "AutomationExecutions" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_AutomationExecutions" PRIMARY KEY AUTOINCREMENT,
+            "RuleId" TEXT NOT NULL,
+            "RuleName" TEXT NOT NULL,
+            "SourceDeviceId" TEXT NOT NULL,
+            "TriggerSummary" TEXT NOT NULL,
+            "DryRun" INTEGER NOT NULL,
+            "AllSucceeded" INTEGER NOT NULL,
+            "ActionResultsJson" TEXT NOT NULL,
+            "ExecutedAt" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_AutomationExecutions_RuleId" ON "AutomationExecutions" ("RuleId");
+        CREATE INDEX IF NOT EXISTS "IX_AutomationExecutions_ExecutedAt" ON "AutomationExecutions" ("ExecutedAt");
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
@@ -229,6 +267,7 @@ app.MapMonitoringEndpoints();
 app.MapConfigEndpoints();
 app.MapCatalogEndpoints();
 app.MapStudioLabEndpoints();
+app.MapAutomationEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

@@ -16,6 +16,7 @@ public static class MonitoringHubEvents
     public const string TopologyUpdated = "TopologyUpdated";
     public const string SwitcherStateChanged = "SwitcherStateChanged";
     public const string SignalEssenceChanged = "SignalEssenceChanged";
+    public const string AutomationRuleTriggered = "AutomationRuleTriggered";
 }
 
 public sealed class MonitoringHub : Hub

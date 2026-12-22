@@ -2255,3 +2255,70 @@ th {
   color: #ff948e;
   border: 1px solid rgba(248, 81, 73, 0.65);
 }
+
+/* Fase A1: Automation Rules & Auto-Failover */
+.auto-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.auto-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.auto-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.6rem;
+}
+
+.auto-actions-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.auto-actions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.auto-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.auto-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.82rem;
+}
+
+.auto-test-banner {
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.82rem;
+}
+
+.auto-ok {
+  background: rgba(46, 160, 67, 0.14);
+  border: 1px solid rgba(46, 160, 67, 0.45);
+  color: #7ce38b;
+}
+
+.auto-fail {
+  background: rgba(248, 81, 73, 0.16);
+  border: 1px solid rgba(248, 81, 73, 0.45);
+  color: #ff948e;
+}

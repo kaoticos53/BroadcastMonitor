@@ -4,6 +4,8 @@ import type {
   AlarmState,
   AuditLogEntry,
   AuthStatus,
+  AutomationExecutionRecord,
+  AutomationRule,
   CommandResult,
   Crosspoint,
   DeviceBlueprint,
@@ -35,6 +37,7 @@ import type {
   TopologyLiveState,
   TopologySummary,
   UmdUpdate,
+  UpsertAutomationRuleRequest,
   UpsertDeviceRequest,
   UpsertSalvoRequest,
   ValidateTopologyLinkRequest,
@@ -469,5 +472,43 @@ export const apiClient = {
     if (options?.limit) params.set('limit', String(options.limit));
     const query = params.toString();
     return request(`/api/audit${query ? `?${query}` : ''}`);
+  },
+
+  getAutomationRules(): Promise<AutomationRule[]> {
+    return request('/api/automation/rules');
+  },
+
+  createAutomationRule(payload: UpsertAutomationRuleRequest): Promise<AutomationRule> {
+    return request('/api/automation/rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateAutomationRule(ruleId: string, payload: UpsertAutomationRuleRequest): Promise<AutomationRule> {
+    return request(`/api/automation/rules/${encodeURIComponent(ruleId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteAutomationRule(ruleId: string): Promise<void> {
+    return request(`/api/automation/rules/${encodeURIComponent(ruleId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  testAutomationRule(ruleId: string, dryRun = true): Promise<AutomationExecutionRecord> {
+    return request(`/api/automation/rules/${encodeURIComponent(ruleId)}/test`, {
+      method: 'POST',
+      body: JSON.stringify({ dryRun }),
+    });
+  },
+
+  getAutomationExecutions(ruleId?: string, limit = 100): Promise<AutomationExecutionRecord[]> {
+    const params = new URLSearchParams();
+    if (ruleId) params.set('ruleId', ruleId);
+    params.set('limit', String(limit));
+    return request(`/api/automation/executions?${params.toString()}`);
   },
 };

@@ -96,6 +96,7 @@ public sealed class EventBusBridgeService(
             TallyChangedEvent => MonitoringHubEvents.TallyChanged,
             SwitcherStateChangedEvent => MonitoringHubEvents.SwitcherStateChanged,
             SignalEssenceChangedEvent => MonitoringHubEvents.SignalEssenceChanged,
+            AutomationRuleTriggeredEvent => MonitoringHubEvents.AutomationRuleTriggered,
             _ => null
         };
 

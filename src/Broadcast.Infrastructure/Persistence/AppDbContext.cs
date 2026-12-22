@@ -23,6 +23,8 @@ public class AppDbContext : DbContext
     public DbSet<TopologyLayoutEntity> TopologyLayouts => Set<TopologyLayoutEntity>();
     public DbSet<SalvoEntity> Salvos => Set<SalvoEntity>();
     public DbSet<AuditLogEntity> AuditLogs => Set<AuditLogEntity>();
+    public DbSet<AutomationRuleEntity> AutomationRules => Set<AutomationRuleEntity>();
+    public DbSet<AutomationExecutionEntity> AutomationExecutions => Set<AutomationExecutionEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -145,6 +147,39 @@ public class AppDbContext : DbContext
 
             entity.HasIndex(e => e.Timestamp);
             entity.HasIndex(e => e.Action);
+        });
+
+        modelBuilder.Entity<AutomationRuleEntity>(entity =>
+        {
+            entity.ToTable("AutomationRules");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Enabled).IsRequired();
+            entity.Property(e => e.SourceDeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.TriggerKind).IsRequired();
+            entity.Property(e => e.AlarmCode).HasMaxLength(128);
+            entity.Property(e => e.ParameterId).HasMaxLength(128);
+            entity.Property(e => e.ActionsJson).IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => e.SourceDeviceId);
+        });
+
+        modelBuilder.Entity<AutomationExecutionEntity>(entity =>
+        {
+            entity.ToTable("AutomationExecutions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedOnAdd();
+            entity.Property(e => e.RuleId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.RuleName).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.SourceDeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.TriggerSummary).HasMaxLength(512).IsRequired();
+            entity.Property(e => e.ActionResultsJson).IsRequired();
+            entity.Property(e => e.ExecutedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => e.RuleId);
+            entity.HasIndex(e => e.ExecutedAt);
         });
     }
 }

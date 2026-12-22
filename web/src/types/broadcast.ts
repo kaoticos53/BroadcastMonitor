@@ -597,3 +597,88 @@ export interface AuditLogEntry {
   details?: string | null;
   succeeded: boolean;
 }
+
+export type AutomationTriggerKind =
+  | 'AlarmActive'
+  | 'ConnectionLost'
+  | 'SignalLos'
+  | 'ParameterThreshold';
+
+export type AutomationComparisonOperator = 'Gt' | 'Gte' | 'Lt' | 'Lte' | 'Eq';
+
+export type AutomationActionKind =
+  | 'ExecuteSalvo'
+  | 'RouteCrosspoint'
+  | 'SendTally'
+  | 'LockOutput';
+
+export interface AutomationActionSpec {
+  kind: AutomationActionKind;
+  salvoId?: string | null;
+  targetDeviceId?: string | null;
+  destinationIndex?: number | null;
+  sourceIndex?: number | null;
+  level?: string;
+  lockState?: boolean | null;
+  tallyIndex?: number | null;
+  tallyScreen?: number;
+  tallyText?: string | null;
+  tallyState?: TallyState | null;
+}
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  sourceDeviceId: string;
+  triggerKind: AutomationTriggerKind;
+  alarmCode?: string | null;
+  parameterId?: string | null;
+  comparisonOperator?: AutomationComparisonOperator | null;
+  thresholdValue?: number | null;
+  portIndex?: number | null;
+  holdOffSeconds: number;
+  cooldownSeconds: number;
+  actions: AutomationActionSpec[];
+  updatedAt?: string | null;
+}
+
+export interface UpsertAutomationRuleRequest {
+  id?: string | null;
+  name: string;
+  enabled: boolean;
+  sourceDeviceId: string;
+  triggerKind: AutomationTriggerKind;
+  alarmCode?: string | null;
+  parameterId?: string | null;
+  comparisonOperator?: AutomationComparisonOperator | null;
+  thresholdValue?: number | null;
+  portIndex?: number | null;
+  holdOffSeconds: number;
+  cooldownSeconds: number;
+  actions: AutomationActionSpec[];
+}
+
+export interface AutomationActionResult {
+  kind: AutomationActionKind;
+  succeeded: boolean;
+  message: string;
+}
+
+export interface AutomationExecutionRecord {
+  id: number;
+  ruleId: string;
+  ruleName: string;
+  sourceDeviceId: string;
+  triggerSummary: string;
+  dryRun: boolean;
+  allSucceeded: boolean;
+  actionResults: AutomationActionResult[];
+  executedAt: string;
+}
+
+export interface AutomationRuleTriggeredEvent {
+  deviceId: string;
+  execution: AutomationExecutionRecord;
+  occurredAt: string;
+}
