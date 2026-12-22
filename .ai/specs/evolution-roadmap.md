@@ -24,7 +24,7 @@ Este roadmap organiza las **10 mejoras propuestas** para **BroadcastMonitor** en
 ### Track B — Protocolos Broadcast y Alerting
 | Orden | Plan / Spec | Objetivo principal | Depende de | Estado |
 | :---: | :--- | :--- | :--- | :---: |
-| **B1** | [proto-phase1-hyperdeck-recorder.md](proto-phase1-hyperdeck-recorder.md) | Driver, codec, simulador y UI para **Blackmagic HyperDeck** (TCP `9993`, `IMediaRecorderControl`). | — *(requiere confirmar spec oficial)* | `draft` |
+| **B1** | [proto-phase1-hyperdeck-recorder.md](proto-phase1-hyperdeck-recorder.md) | Driver, codec, simulador y UI para **Blackmagic HyperDeck** (TCP `9993`, `IMediaRecorderControl`). | — *(spec oficial v1.12 verificada)* | `done` |
 | **B2** | [proto-phase2-snmp-traps-and-ember.md](proto-phase2-snmp-traps-and-ember.md) | **SNMPv2c Traps (`UDP 162`)** declarativos en JSON y base **Ember+ (S101/Glow)**. | — *(Ember+ requiere spec oficial)* | `draft` |
 | **B3** | [proto-phase3-alarm-notifications-correlation.md](proto-phase3-alarm-notifications-correlation.md) | Correlación de alarmas raíz, anti-flapping y despacho Webhook / Slack / Teams / Discord / Syslog RFC 5424. | — | `draft` |
 

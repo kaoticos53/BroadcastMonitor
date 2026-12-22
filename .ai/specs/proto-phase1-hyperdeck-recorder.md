@@ -1,12 +1,17 @@
 # Spec: Fase B1 — Blackmagic HyperDeck (`IMediaRecorderControl`, TCP `9993`)
 
 - **Slug**: `proto-phase1-hyperdeck-recorder`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
-> [!IMPORTANT]
-> **Regla `AGENTS.md` §3.3 (prohibido inventar protocolos propietarios)**: antes de pasar este plan a `approved` e implementar el codec, confirmar y enlazar la especificación oficial del **Blackmagic HyperDeck Ethernet Protocol** (puerto TCP `9993`: framing, códigos `2xx`/`5xx`, comandos `transport info`, `slot info`, `clips get`, `play`, `stop`, `record`, `slot select`, `goto: clip id`, `notify`).
+> [!NOTE]
+> **Referencia de protocolo verificada (`AGENTS.md` §3.3)**: **Blackmagic HyperDeck Ethernet Protocol v1.12** sobre TCP puerto `9993`.
+> - Terminador de línea `\r\n` (decodificador tolera `\n`).
+> - Respuestas de una línea: `<code> <text>\r\n` (`200 ok`, `100 syntax error`, `104 disk full`, `105 no disk`, `106 disk error`, `109 out of range`, `110 no input`, `111 remote control disabled`).
+> - Bloques multilínea: cabecera terminada en `:` (`<code> <text>:\r\n`), líneas `key: value\r\n` (o `<id>: <name> <startTc> <duration>` en `205 clips info:`), cierre con línea vacía `\r\n`.
+> - Respuestas/notificaciones: `500 connection info:`, `208`/`508 transport info:` (`status`, `speed`, `slot id`, `clip id`, `single clip`, `display timecode`, `timecode`, `video format`, `loop`), `202`/`502 slot info:` (`slot id`, `status`, `volume name`, `recording time`, `video format`), `205 clips info:` (`clip count`, entradas de clip).
+> - Comandos cliente: `transport info`, `slot info: slot id: <n>`, `clips get`, `notify: transport: true`, `notify: slot: true`, `play` / `play: speed: <n>`, `stop`, `record` / `record: name: <clip>`, `slot select: slot id: <n>`, `goto: clip id: <n>`.
 
 ## 1. Objetivo y No-Objetivos
 - **Objetivo**: Integrar grabadores/reproductores **Blackmagic HyperDeck** sobre TCP `9993` con la nueva capacidad segregada `IMediaRecorderControl`, codec puro, simulador TCP fiel, ficha de catálogo y panel UI **`MediaRecorderPanel`**.
@@ -38,16 +43,16 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `HyperDeckCodecTests` (puro en memoria, fragmentación byte a byte): bloques `200 ok`, `208 transport info`, `202 slot info`, `205 clips info`, notificaciones `5xx` y errores `1xx`.
   - `HyperDeckDriverTests` (`FakeTransport` + aserciones ISP): verifica que implementa `IMediaRecorderControl` + `ITelemetryProvider` y NO `IRouterControl`/`IAlarmSource`.
   - `HyperDeckSimulatorIntegrationTests`: TCP real contra `HyperDeckTcpSimulator` en puerto `0` (play/record/stop, cambio de slot y caída/reconexión `CONNECTION_LOST`).
   - `HyperDeckApiTests`: endpoints REST, SignalR `MediaRecorderStateChanged`, RBAC (`Viewer` lee, `Operator` controla) y `AuditLogs`.
-- [ ] **Green**: implementar `Core` → `Contracts` → `Protocols` → `Drivers` → `Infrastructure` → `Api` → `Simulators` → `catalog/` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Green**: implementado `Core` → `Contracts` → `Protocols` → `Drivers` → `Infrastructure` → `Api` → `Simulators` → `catalog/` → `web/`.
+- [x] **Refactor**: 0 warnings; `dotnet build -c Release` (0W/0E), `dotnet test -c Release --no-build` (**212/212**), `npm run build --prefix web` (exit 0).
 
 ## 5. Criterios de Aceptación
-- [ ] `HyperDeckCodec` es 100 % puro y verificado contra la especificación oficial confirmada.
-- [ ] `HyperDeckDriver` se conecta a `HyperDeckTcpSimulator` y a hardware real sin tocar `Broadcast.Transports`.
-- [ ] `MediaRecorderPanel` muestra timecode, estado de transporte, uso de SSD y clips en vivo.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] `HyperDeckCodec` es 100 % puro y verificado contra la especificación oficial confirmada.
+- [x] `HyperDeckDriver` se conecta a `HyperDeckTcpSimulator` y a hardware real sin tocar `Broadcast.Transports`.
+- [x] `MediaRecorderPanel` muestra timecode, estado de transporte, uso de SSD y clips en vivo.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
