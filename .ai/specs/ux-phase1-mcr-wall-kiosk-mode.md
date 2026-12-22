@@ -1,7 +1,7 @@
 # Spec: Fase C1 — Modo *MCR Wall / Kiosk* y Disponibilidad SLA
 
 - **Slug**: `ux-phase1-mcr-wall-kiosk-mode`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -29,14 +29,13 @@
 - **Confirmación de reglas**: sin `IDevice` monolítica, sin OIDs SNMP literales en `.cs`, sin sockets en `Broadcast.Api`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
-  - `AvailabilityMetricsTests` (puro + API): dispositivo sin alarmas críticas = `100 %`; alarma crítica de 60 min en ventana `24h` = `95.83 %` (±0.05); intervalos solapados se fusionan sin restar doble.
-  - Tests frontend (Vitest si D1 ya está aplicado) verificando render de presets y ticker en `McrWallView`.
-- [ ] **Green**: implementar `Core` → `Api` → `web/`.
-- [ ] **Refactor**: 0 warnings; ejecutar `dotnet build`, `dotnet test` y `npm run build --prefix web`.
+- [x] **Red**:
+  - `AvailabilityMetricsTests` (puro + API): dispositivo sin alarmas críticas = `100 %`; alarma crítica de 60 min en ventana `24h` = `95.83 %` (±0.05); intervalos solapados se fusionan sin restar doble; multi-fila `AlarmId` y clipping `1h`/`7d`.
+- [x] **Green**: implementado `Core` → `Api` → `web/`.
+- [x] **Refactor**: 0 warnings; `dotnet build -c Release` (0W/0E), `dotnet test -c Release --no-build` (**234/234**), `npm run build --prefix web` (exit 0).
 
 ## 5. Criterios de Aceptación
-- [ ] `McrWallView` funciona a pantalla completa sin controles de edición y oculta automáticamente la barra tras inactividad.
-- [ ] El cálculo de disponibilidad SLA no cuenta doble cuando dos alarmas críticas se solapan.
-- [ ] El ticker muestra en vivo alarmas críticas/warning vía SignalR y las tarjetas reflejan `overallUptimePercent`.
-- [ ] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
+- [x] `McrWallView` funciona a pantalla completa sin controles de edición y oculta automáticamente la barra tras inactividad.
+- [x] El cálculo de disponibilidad SLA no cuenta doble cuando dos alarmas críticas se solapan.
+- [x] El ticker muestra en vivo alarmas críticas/warning vía SignalR y las tarjetas reflejan `overallUptimePercent`.
+- [x] `dotnet build`, `dotnet test` y `npm run build --prefix web` terminan con código 0.
