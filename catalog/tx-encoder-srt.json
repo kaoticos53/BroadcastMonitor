@@ -1,0 +1,20 @@
+{
+  "id": "tx-encoder-srt",
+  "name": "TX Contribution Encoder (SRT/ST 2110)",
+  "role": "Distribution",
+  "driverType": "SimulatedTelemetry",
+  "controlTransport": "Virtual",
+  "defaultPort": 0,
+  "controlProtocol": "Virtual Encoder Telemetry",
+  "description": "Broadcast contribution/transmission encoder ingesting 3G-SDI video and AES audio with redundant AC power monitoring.",
+  "configurationGuide": "Use host 'simulated' and port 0. Feed SDI IN from a protected router TX output and AC PWR IN from an MCR UPS.",
+  "ports": [
+    { "index": 0, "label": "PGM SDI IN", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI 1080p50" },
+    { "index": 1, "label": "AES AUDIO IN", "direction": "Input", "mediaType": "AesAudio", "protocolName": "AES3 Audio" },
+    { "index": 2, "label": "AC PWR IN", "direction": "Input", "mediaType": "AcPower", "protocolName": "230V AC" },
+    { "index": 0, "label": "TX IP OUT", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SRT / IP Transport" }
+  ],
+  "operations": [
+    { "name": "Encoder Health", "description": "Monitor encoder chassis telemetry and active alarms.", "capability": "TelemetryProvider" }
+  ]
+}

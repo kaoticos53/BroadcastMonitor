@@ -1,0 +1,20 @@
+{
+  "id": "virtual-playout-server",
+  "name": "Playout Video Server (SDI/AES)",
+  "role": "Playout",
+  "driverType": "SimulatedTelemetry",
+  "controlTransport": "Virtual",
+  "defaultPort": 0,
+  "controlProtocol": "Virtual Playout Telemetry",
+  "description": "Simulated automation playout server delivering 3G-SDI program feeds and AES audio channels.",
+  "configurationGuide": "Use host 'simulated' and port 0. Wire SDI OUT to the main router input and Ethernet Control IN to automation.",
+  "ports": [
+    { "index": 0, "label": "AUTO CTRL IN", "direction": "Input", "mediaType": "EthernetControl", "protocolName": "TCP/IP Control" },
+    { "index": 0, "label": "CH1 SDI OUT", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI 1080p50" },
+    { "index": 1, "label": "CH1 AES OUT", "direction": "Output", "mediaType": "AesAudio", "protocolName": "AES3 Audio" }
+  ],
+  "operations": [
+    { "name": "Server Telemetry", "description": "Observe CPU temperature and operational status.", "capability": "TelemetryProvider" },
+    { "name": "Alarm Supervision", "description": "Track active/acknowledged alarms from the playout host.", "capability": "AlarmSource" }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "id": "ups-mcr-rfc1628",
+  "name": "MCR UPS (SNMP RFC 1628)",
+  "role": "Infrastructure",
+  "driverType": "SnmpGeneric",
+  "controlTransport": "Snmp",
+  "defaultPort": 161,
+  "controlProtocol": "SNMP v1/v2c (RFC 1628 UPS-MIB)",
+  "description": "Uninterruptible power supply monitored declaratively via SNMP using ups-rfc1628.json profile.",
+  "configurationGuide": "Configure UPS IP, UDP port 161, SNMP profile ups-rfc1628.json, and community string in Settings JSON.",
+  "snmpProfilePath": "ups-rfc1628.json",
+  "defaultSettingsJson": "{\"community\":\"public\"}",
+  "ports": [
+    { "index": 0, "label": "MAINS AC IN", "direction": "Input", "mediaType": "AcPower", "protocolName": "230V AC Utility" },
+    { "index": 0, "label": "AC BANK A", "direction": "Output", "mediaType": "AcPower", "protocolName": "230V AC Protected" },
+    { "index": 1, "label": "AC BANK B", "direction": "Output", "mediaType": "AcPower", "protocolName": "230V AC Protected" },
+    { "index": 2, "label": "AC BANK C", "direction": "Output", "mediaType": "AcPower", "protocolName": "230V AC Protected" },
+    { "index": 3, "label": "AC BANK D", "direction": "Output", "mediaType": "AcPower", "protocolName": "230V AC Protected" }
+  ],
+  "operations": [
+    { "name": "Power Telemetry Polling", "description": "Read battery status, charge remaining, temperature, and output source.", "capability": "TelemetryProvider" },
+    { "name": "Power Alarms", "description": "Evaluate declarative threshold/enum rules from ups-rfc1628.json.", "capability": "AlarmSource" }
+  ]
+}

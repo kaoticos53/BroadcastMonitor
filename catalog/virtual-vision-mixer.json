@@ -1,0 +1,30 @@
+{
+  "id": "virtual-vision-mixer",
+  "name": "Virtual Vision Mixer (8-Input PGM/PVW)",
+  "role": "Production",
+  "driverType": "SimulatedSwitcher",
+  "controlTransport": "Virtual",
+  "defaultPort": 0,
+  "controlProtocol": "Virtual Switcher Control (ISwitcherControl)",
+  "description": "Simulated 8-input live production vision mixer with Program/Preview buses, CUT transition, and optional TSL UMD tally bridge.",
+  "configurationGuide": "Use host 'simulated' and port 0. Set linkedTallyDeviceId in Settings JSON to automatically push Red (PGM) and Green (PVW) tallies to a TSL UMD multiviewer.",
+  "defaultSettingsJson": "{\"linkedTallyDeviceId\":\"\",\"tallyScreen\":\"0\"}",
+  "ports": [
+    { "index": 0, "label": "CAM 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 1, "label": "CAM 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 2, "label": "CAM 3", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 3, "label": "CAM 4", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 4, "label": "PLAYOUT 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 5, "label": "GFX 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 6, "label": "REPLAY", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 7, "label": "BARS", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 0, "label": "PGM OUT", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 1, "label": "PVW OUT", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
+    { "index": 2, "label": "TALLY OUT", "direction": "Output", "mediaType": "TslUmd", "protocolName": "TSL UMD Bridge" }
+  ],
+  "operations": [
+    { "name": "Select Preview (PVW)", "description": "Prepare the next source on the Preview bus.", "capability": "SwitcherControl" },
+    { "name": "Select Program (PGM)", "description": "Hot-cut directly to a source on the Program bus.", "capability": "SwitcherControl" },
+    { "name": "CUT Transition", "description": "Swap Program and Preview buses and update linked Tally displays.", "capability": "SwitcherControl" }
+  ]
+}
