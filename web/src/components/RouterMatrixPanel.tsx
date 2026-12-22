@@ -6,19 +6,29 @@ interface RouterMatrixPanelProps {
   ports: RouterPort[];
   crosspoints: Crosspoint[];
   error: string | null;
+  isAdmin?: boolean;
   onRoute: (destinationIndex: number, sourceIndex: number, level: string) => Promise<void>;
   onToggleLock?: (destinationIndex: number, isLocked: boolean, level: string) => Promise<void>;
+  onForceUnlock?: (destinationIndex: number, level: string) => Promise<void>;
 }
 
 type MatrixViewMode = 'xy' | 'table';
+
+const LEVEL_ORDER: Record<string, number> = {
+  video: 0,
+  monitoring: 1,
+  serial: 2,
+};
 
 export function RouterMatrixPanel({
   device,
   ports,
   crosspoints,
   error,
+  isAdmin = false,
   onRoute,
   onToggleLock,
+  onForceUnlock,
 }: RouterMatrixPanelProps) {
   const levels = useMemo(() => {
     const set = new Set<string>();
@@ -27,7 +37,11 @@ export function RouterMatrixPanel({
       if (port.level) set.add(port.level);
     }
     if (set.size === 0) set.add('Video');
-    return Array.from(set);
+    return Array.from(set).sort((a, b) => {
+      const oa = LEVEL_ORDER[a.toLowerCase()] ?? 99;
+      const ob = LEVEL_ORDER[b.toLowerCase()] ?? 99;
+      return oa !== ob ? oa - ob : a.localeCompare(b);
+    });
   }, [ports, crosspoints]);
 
   const [selectedLevel, setSelectedLevel] = useState<string>(levels[0]);
@@ -46,17 +60,25 @@ export function RouterMatrixPanel({
     }
   }, [levels, selectedLevel]);
 
-  const inputPorts = useMemo(
-    () =>
-      ports
+  const inputPorts = useMemo(() => {
+    const direct = ports
+      .filter(
+        (p) =>
+          p.direction === 'Input' &&
+          (!p.level || p.level.toLowerCase() === selectedLevel.toLowerCase()),
+      )
+      .sort((a, b) => a.index - b.index);
+    if (direct.length === 0 && selectedLevel.toLowerCase() === 'monitoring') {
+      return ports
         .filter(
           (p) =>
             p.direction === 'Input' &&
-            (!p.level || p.level.toLowerCase() === selectedLevel.toLowerCase()),
+            (!p.level || p.level.toLowerCase() === 'video'),
         )
-        .sort((a, b) => a.index - b.index),
-    [ports, selectedLevel],
-  );
+        .sort((a, b) => a.index - b.index);
+    }
+    return direct;
+  }, [ports, selectedLevel]);
 
   const outputPorts = useMemo(
     () =>
@@ -186,6 +208,19 @@ export function RouterMatrixPanel({
     }
   };
 
+  const executeForceUnlock = async (destIndex: number) => {
+    if (!onForceUnlock) return;
+    setRouteError(null);
+    setLockingDest(destIndex);
+    try {
+      await onForceUnlock(destIndex, selectedLevel);
+    } catch (err) {
+      setRouteError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLockingDest(null);
+    }
+  };
+
   const hasFilters = inputFilter.length > 0 || outputFilter.length > 0;
 
   return (
@@ -298,31 +333,62 @@ export function RouterMatrixPanel({
               {filteredOutputs.map((output) => {
                 const xpt = crosspointByDest.get(output.index);
                 const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+                const ownership = xpt?.lockOwnership ?? output.lockOwnership ?? (isLocked ? 'LockedByOther' : 'Unlocked');
                 const activeSource = xpt?.sourceIndex;
+                const lockTag = ownership === 'Owned' ? 'O' : ownership === 'LockedByOther' ? 'L' : 'U';
 
                 return (
                   <tr key={output.index} className={isLocked ? 'xy-row-locked' : undefined}>
                     <th
                       scope="row"
                       className="xy-row-header"
-                      title={`Output ${output.index + 1}: ${output.label}${isLocked ? ' (Locked)' : ''}`}
+                      title={`Output ${output.index + 1}: ${output.label}${isLocked ? ` (Locked: ${ownership})` : ''}`}
                     >
                       <div className="xy-row-title">
                         <span className="xy-port-index mono">{output.index + 1}</span>
                         <span className="xy-port-label">{output.label}</span>
                       </div>
                       {canLock ? (
-                        <button
-                          type="button"
-                          className={`btn btn-sm lock-toggle-btn ${isLocked ? 'badge-critical' : 'btn-secondary'}`}
-                          disabled={lockingDest === output.index}
-                          title={isLocked ? `Unlock ${output.label}` : `Lock ${output.label}`}
-                          onClick={() => void executeToggleLock(output.index, !isLocked)}
-                        >
-                          {lockingDest === output.index ? '…' : isLocked ? 'Unlock' : 'Lock'}
-                        </button>
+                        <div className="xy-lock-controls">
+                          <button
+                            type="button"
+                            className={`btn btn-sm lock-toggle-btn ${
+                              ownership === 'Owned'
+                                ? 'vh-lock-owned'
+                                : isLocked
+                                  ? 'badge-critical'
+                                  : 'btn-secondary'
+                            }`}
+                            disabled={lockingDest === output.index || ownership === 'LockedByOther'}
+                            title={
+                              ownership === 'Owned'
+                                ? `Unlock your lock on ${output.label} (O)`
+                                : ownership === 'LockedByOther'
+                                  ? `Locked by another client (L)`
+                                  : `Lock ${output.label}`
+                            }
+                            onClick={() => void executeToggleLock(output.index, !isLocked)}
+                          >
+                            {lockingDest === output.index ? '…' : isLocked ? `Locked (${lockTag})` : 'Lock'}
+                          </button>
+                          {isAdmin && ownership === 'LockedByOther' && onForceUnlock && (
+                            <button
+                              type="button"
+                              className="btn btn-sm badge-critical lock-toggle-btn"
+                              disabled={lockingDest === output.index}
+                              title={`Force unlock ${output.label} (F)`}
+                              onClick={() => void executeForceUnlock(output.index)}
+                            >
+                              F
+                            </button>
+                          )}
+                        </div>
                       ) : (
-                        isLocked && <span className="badge badge-critical">Locked</span>
+                        isLocked && (
+                          <span className={`badge ${ownership === 'Owned' ? 'vh-lock-owned' : 'badge-critical'}`}>
+                            {ownership === 'Owned' ? 'Owned (O)' : 'Locked (L)'}
+                          </span>
+                        )
                       )}
                     </th>
                     {filteredInputs.map((input) => {
@@ -381,6 +447,7 @@ export function RouterMatrixPanel({
               {filteredOutputs.map((output) => {
                 const xpt = crosspointByDest.get(output.index);
                 const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+                const ownership = xpt?.lockOwnership ?? output.lockOwnership ?? (isLocked ? 'LockedByOther' : 'Unlocked');
                 const currentSource = xpt?.sourceIndex ?? 0;
                 const targetSource = pendingSources[output.index] ?? currentSource;
                 const isRouting = routingCell?.startsWith(`${output.index}:`) ?? false;
@@ -393,17 +460,49 @@ export function RouterMatrixPanel({
                     <td className="mono">{xpt ? sourceLabel(xpt.sourceIndex) : '—'}</td>
                     <td>
                       {canLock ? (
-                        <button
-                          type="button"
-                          className={`btn btn-sm lock-toggle-btn ${isLocked ? 'badge-critical' : 'btn-secondary'}`}
-                          disabled={lockingDest === output.index}
-                          onClick={() => void executeToggleLock(output.index, !isLocked)}
-                        >
-                          {lockingDest === output.index ? '…' : isLocked ? 'Locked (Unlock)' : 'Unlocked (Lock)'}
-                        </button>
+                        <div className="vh-lock-actions">
+                          <button
+                            type="button"
+                            className={`btn btn-sm lock-toggle-btn ${
+                              ownership === 'Owned'
+                                ? 'vh-lock-owned'
+                                : isLocked
+                                  ? 'badge-critical'
+                                  : 'btn-secondary'
+                            }`}
+                            disabled={lockingDest === output.index || ownership === 'LockedByOther'}
+                            onClick={() => void executeToggleLock(output.index, !isLocked)}
+                          >
+                            {lockingDest === output.index
+                              ? '…'
+                              : ownership === 'Owned'
+                                ? 'Owned (O)'
+                                : ownership === 'LockedByOther'
+                                  ? 'Locked (L)'
+                                  : 'Unlocked (U)'}
+                          </button>
+                          {isAdmin && ownership === 'LockedByOther' && onForceUnlock && (
+                            <button
+                              type="button"
+                              className="btn btn-sm badge-critical"
+                              disabled={lockingDest === output.index}
+                              onClick={() => void executeForceUnlock(output.index)}
+                            >
+                              Force (F)
+                            </button>
+                          )}
+                        </div>
                       ) : (
-                        <span className={`badge ${isLocked ? 'badge-critical' : 'badge-connected'}`}>
-                          {isLocked ? 'Locked' : 'Unlocked'}
+                        <span
+                          className={`badge ${
+                            ownership === 'Owned'
+                              ? 'vh-lock-owned'
+                              : isLocked
+                                ? 'badge-critical'
+                                : 'badge-connected'
+                          }`}
+                        >
+                          {ownership === 'Owned' ? 'Owned (O)' : isLocked ? 'Locked (L)' : 'Unlocked (U)'}
                         </span>
                       )}
                     </td>

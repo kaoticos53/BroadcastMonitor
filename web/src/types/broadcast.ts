@@ -64,12 +64,19 @@ export interface Alarm {
   clearedAt?: string | null;
 }
 
+export type RouterLockOwnership = 'Unlocked' | 'Owned' | 'LockedByOther';
+
+export type SerialPortDirection = 'Control' | 'Slave' | 'Auto';
+
+export type PortHardwareStatus = 'Unknown' | 'Bnc' | 'Optical' | 'None';
+
 export interface RouterPort {
   index: number;
   label: string;
   direction: RouterPortDirection;
   level?: string | null;
   isLocked: boolean;
+  lockOwnership?: RouterLockOwnership;
 }
 
 export interface Crosspoint {
@@ -79,6 +86,47 @@ export interface Crosspoint {
   level: string;
   isLocked: boolean;
   updatedAt?: string | null;
+  lockOwnership?: RouterLockOwnership;
+}
+
+export interface RouterConfigurationSnapshot {
+  deviceId: string;
+  modelName?: string | null;
+  friendlyName?: string | null;
+  protocolVersion?: string | null;
+  takeMode: boolean;
+  outputTakeModes: Record<string, boolean>;
+  videoInputStatuses: Record<string, PortHardwareStatus>;
+  videoOutputStatuses: Record<string, PortHardwareStatus>;
+  serialPortDirections: Record<string, SerialPortDirection>;
+  videoOutputLocks: Record<string, RouterLockOwnership>;
+  monitoringOutputLocks: Record<string, RouterLockOwnership>;
+  serialPortLocks: Record<string, RouterLockOwnership>;
+  initialDumpCompleted: boolean;
+  updatedAt: string;
+}
+
+export interface RouterConfigurationChangedEvent {
+  deviceId: string;
+  configuration: RouterConfigurationSnapshot;
+  occurredAt: string;
+}
+
+export interface SetPortLabelRequest {
+  direction: RouterPortDirection;
+  index: number;
+  label: string;
+  level?: string;
+}
+
+export interface SetTakeModeRequest {
+  enabled: boolean;
+  outputIndex?: number | null;
+}
+
+export interface SetSerialDirectionRequest {
+  portIndex: number;
+  direction: SerialPortDirection;
 }
 
 export interface UmdUpdate {
@@ -180,7 +228,10 @@ export type PortMediaType =
   | 'EthernetControl'
   | 'Rs232'
   | 'Rs422'
-  | 'AcPower';
+  | 'AcPower'
+  | 'Sdi6G'
+  | 'OpticalSdi'
+  | 'UsbVideo';
 
 export type DeviceRole =
   | 'Ingest'
@@ -476,6 +527,7 @@ export interface TopologyLiveState {
   crosspointsByDevice: Record<string, Crosspoint[]>;
   talliesByDevice: Record<string, UmdUpdate[]>;
   parametersByDevice: Record<string, Parameter[]>;
+  routerConfigsByDevice?: Record<string, RouterConfigurationSnapshot>;
 }
 
 export interface SalvoEntry {

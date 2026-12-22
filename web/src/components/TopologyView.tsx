@@ -30,7 +30,12 @@ import type {
   DeviceSummary,
   Parameter,
   PortCompatibilityResult,
+  PortHardwareStatus,
+  PortMediaType,
+  RouterConfigurationSnapshot,
+  RouterLockOwnership,
   RouterPort,
+  SerialPortDirection,
   SetSignalStateRequest,
   SignalEssence,
   SignalPresence,
@@ -47,6 +52,7 @@ import {
   SIGNAL_TYPES,
   computeHierarchicalLayout,
   getSignalTypeStyle,
+  inferSignalTypeFromPortMedia,
 } from '../utils/topologyLayout';
 import { computeFaultImpact, traceSignalPath, type TraceTarget } from '../utils/signalPath';
 import { formatPortMediaLabel, validatePortMediaLocal } from '../utils/portMedia';
@@ -57,25 +63,64 @@ type NodeHealth = 'connected' | 'warning' | 'critical';
 const DEV_IN_HANDLE = 'dev-in';
 const DEV_OUT_HANDLE = 'dev-out';
 
-function inputPortHandleId(index: number): string {
+type PortGroup = 'video' | 'monitoring' | 'serial' | 'aux';
+
+const BANK_SIZE = 20;
+const LARGE_NODE_PORT_THRESHOLD = 24;
+
+function inputPortHandleId(index: number, group: PortGroup = 'video'): string {
+  if (group === 'aux') return `in-aux-${index}`;
   return `in-${index}`;
 }
 
-function outputPortHandleId(index: number): string {
+function outputPortHandleId(index: number, group: PortGroup = 'video'): string {
+  if (group === 'monitoring') return `out-mon-${index}`;
+  if (group === 'serial') return `out-ser-${index}`;
+  if (group === 'aux') return `out-aux-${index}`;
   return `out-${index}`;
+}
+
+function groupFromLevel(level?: string | null): PortGroup {
+  const lower = (level ?? '').trim().toLowerCase();
+  if (lower === 'monitoring') return 'monitoring';
+  if (lower === 'serial') return 'serial';
+  if (lower === 'aux') return 'aux';
+  return 'video';
+}
+
+function levelFromGroup(group: PortGroup): string {
+  if (group === 'monitoring') return 'Monitoring';
+  if (group === 'serial') return 'Serial';
+  return 'Video';
 }
 
 function parsePortHandleId(
   handleId?: string | null,
-): { direction: 'in' | 'out'; index: number } | null {
+): { direction: 'in' | 'out'; index: number; group: PortGroup; level: string } | null {
   if (!handleId) return null;
+  if (handleId.startsWith('in-aux-')) {
+    const num = Number(handleId.slice(7));
+    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'aux', level: 'Video' } : null;
+  }
+  if (handleId.startsWith('out-aux-')) {
+    const num = Number(handleId.slice(8));
+    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'aux', level: 'Video' } : null;
+  }
+  if (handleId.startsWith('out-mon-')) {
+    const num = Number(handleId.slice(8));
+    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'monitoring', level: 'Monitoring' } : null;
+  }
+  if (handleId.startsWith('out-ser-')) {
+    const num = Number(handleId.slice(8));
+    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'serial', level: 'Serial' } : null;
+  }
   if (handleId.startsWith('in-')) {
     const num = Number(handleId.slice(3));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num } : null;
+    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'video', level: 'Video' } : null;
   }
   if (handleId.startsWith('out-')) {
     const num = Number(handleId.slice(4));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num } : null;
+    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'video', level: 'Video' } : null;
   }
   return null;
 }
@@ -83,16 +128,26 @@ function parsePortHandleId(
 interface InputPortDisplay {
   index: number;
   label: string;
+  group: PortGroup;
+  handleId: string;
   tallyColor?: string;
+  mediaType?: PortMediaType;
   mediaLabel?: string;
+  hardwareStatus?: PortHardwareStatus;
 }
 
 interface OutputPortDisplay {
   index: number;
   label: string;
+  group: PortGroup;
+  handleId: string;
   isLocked: boolean;
+  lockOwnership?: RouterLockOwnership;
   routedSourceLabel?: string;
+  mediaType?: PortMediaType;
   mediaLabel?: string;
+  hardwareStatus?: PortHardwareStatus;
+  serialDirection?: SerialPortDirection;
 }
 
 interface FlowNodeData extends Record<string, unknown> {
@@ -113,11 +168,16 @@ interface FlowNodeData extends Record<string, unknown> {
   isDimmed: boolean;
   activeRoutesCount: number;
   lockedRoutesCount: number;
+  takeMode?: boolean;
   tallyStates: string[];
   kpis: { label: string; value: string }[];
+  totalPortCount: number;
+  videoBankCount: number;
+  activePortFilter: string;
   inputPorts: InputPortDisplay[];
   outputPorts: OutputPortDisplay[];
   onPortClick?: (deviceId: string, portIndex: number, isOutputPort: boolean) => void;
+  onChangePortFilter?: (deviceId: string, filter: string) => void;
 }
 
 type AnyFlowNode = Node<FlowNodeData, 'device' | 'virtual' | 'group'>;
@@ -129,10 +189,12 @@ interface TopologyViewProps {
   crosspointsByDevice: Record<string, Crosspoint[]>;
   talliesByDevice: Record<string, UmdUpdate[]>;
   parametersByDevice: Record<string, Parameter[]>;
+  routerConfigsByDevice: Record<string, RouterConfigurationSnapshot>;
   authStatus: AuthStatus | null;
   topologyUpdateSeq: number;
   signalEssenceSeq: number;
   onInspectDevice: (deviceId: string) => void;
+  onOpenVideohubSetup?: (deviceId: string) => void;
   onHydrateLiveState: () => Promise<void>;
   onQuickRoute?: (
     deviceId: string,
@@ -265,17 +327,35 @@ function buildFlowEdge(
   const srcHandles = availableHandlesByNode.get(meta.sourceDeviceId);
   const dstHandles = availableHandlesByNode.get(meta.targetDeviceId);
 
+  const edgeGroup = groupFromLevel(meta.level);
   const desiredSrc =
     meta.sourcePortIndex !== null && meta.sourcePortIndex !== undefined
-      ? outputPortHandleId(meta.sourcePortIndex)
+      ? outputPortHandleId(meta.sourcePortIndex, edgeGroup)
       : DEV_OUT_HANDLE;
   const desiredDst =
     meta.targetPortIndex !== null && meta.targetPortIndex !== undefined
-      ? inputPortHandleId(meta.targetPortIndex)
+      ? inputPortHandleId(meta.targetPortIndex, edgeGroup === 'aux' ? 'aux' : 'video')
       : DEV_IN_HANDLE;
 
-  const sourceHandle = srcHandles && srcHandles.has(desiredSrc) ? desiredSrc : DEV_OUT_HANDLE;
-  const targetHandle = dstHandles && dstHandles.has(desiredDst) ? desiredDst : DEV_IN_HANDLE;
+  const fallbackSrc =
+    meta.sourcePortIndex !== null && meta.sourcePortIndex !== undefined
+      ? outputPortHandleId(meta.sourcePortIndex, 'aux')
+      : DEV_OUT_HANDLE;
+  const fallbackDst =
+    meta.targetPortIndex !== null && meta.targetPortIndex !== undefined
+      ? inputPortHandleId(meta.targetPortIndex, 'aux')
+      : DEV_IN_HANDLE;
+
+  const sourceHandle = srcHandles?.has(desiredSrc)
+    ? desiredSrc
+    : srcHandles?.has(fallbackSrc)
+      ? fallbackSrc
+      : DEV_OUT_HANDLE;
+  const targetHandle = dstHandles?.has(desiredDst)
+    ? desiredDst
+    : dstHandles?.has(fallbackDst)
+      ? fallbackDst
+      : DEV_IN_HANDLE;
   const baseLabel = formatEdgeDisplayLabel(meta);
   const presenceTag = formatPresenceTag(options.essence?.presence);
   const label = [baseLabel, presenceTag].filter(Boolean).join(' · ') || undefined;
@@ -312,12 +392,11 @@ function buildDevicePorts(
   crosspointsByDevice: Record<string, Crosspoint[]>,
   talliesByDevice: Record<string, UmdUpdate[]>,
   blueprint?: DeviceBlueprint | null,
+  routerConfig?: RouterConfigurationSnapshot | null,
 ): { inputPorts: InputPortDisplay[]; outputPorts: OutputPortDisplay[] } {
   const bpPorts = blueprint?.ports ?? [];
-  const bpInMedia = (index: number) =>
-    formatPortMediaLabel(bpPorts.find((p) => p.direction === 'Input' && p.index === index)?.mediaType);
-  const bpOutMedia = (index: number) =>
-    formatPortMediaLabel(bpPorts.find((p) => p.direction === 'Output' && p.index === index)?.mediaType);
+  const findBpPort = (direction: 'Input' | 'Output', index: number) =>
+    bpPorts.find((p) => p.direction === direction && p.index === index);
 
   const routerPorts = portsByDevice[device.id] ?? [];
   if (device.capabilities.includes('RouterControl') || routerPorts.length > 0) {
@@ -330,37 +409,115 @@ function buildDevicePorts(
 
     const inputLabelByIndex = new Map(inputs.map((p) => [p.index, p.label]));
     const xpts = crosspointsByDevice[device.id] ?? [];
-    const routedSourceByDest = new Map<number, { sourceIndex: number; isLocked: boolean }>();
+    const routedByKey = new Map<string, { sourceIndex: number; isLocked: boolean; lockOwnership?: RouterLockOwnership }>();
     for (const cp of xpts) {
-      if (!routedSourceByDest.has(cp.destinationIndex) || cp.level.toLowerCase() === 'video') {
-        routedSourceByDest.set(cp.destinationIndex, {
-          sourceIndex: cp.sourceIndex,
-          isLocked: cp.isLocked,
+      routedByKey.set(`${cp.level.toLowerCase()}:${cp.destinationIndex}`, {
+        sourceIndex: cp.sourceIndex,
+        isLocked: cp.isLocked,
+        lockOwnership: cp.lockOwnership,
+      });
+    }
+
+    const inputDisplays: InputPortDisplay[] = inputs.map((p) => {
+      const bpPort = findBpPort('Input', p.index);
+      const hwStatus = routerConfig?.videoInputStatuses[String(p.index)];
+      const mediaType: PortMediaType | undefined =
+        hwStatus === 'Optical' ? 'OpticalSdi' : bpPort?.mediaType;
+      return {
+        index: p.index,
+        label: p.label,
+        group: 'video',
+        handleId: inputPortHandleId(p.index, 'video'),
+        mediaType,
+        mediaLabel: formatPortMediaLabel(mediaType) || undefined,
+        hardwareStatus: hwStatus,
+      };
+    });
+
+    const hasLiveSerial = outputs.some((p) => (p.level ?? '').toLowerCase() === 'serial');
+
+    const outputDisplays: OutputPortDisplay[] = outputs.map((p) => {
+      const lvl = (p.level ?? 'Video').toLowerCase();
+      const group: PortGroup =
+        lvl === 'monitoring' ? 'monitoring' : lvl === 'serial' ? 'serial' : 'video';
+      const route = routedByKey.get(`${lvl}:${p.index}`);
+      const srcLabel =
+        route !== undefined
+          ? inputLabelByIndex.get(route.sourceIndex) ?? `In ${route.sourceIndex}`
+          : undefined;
+      const cfgLock =
+        group === 'monitoring'
+          ? routerConfig?.monitoringOutputLocks[String(p.index)]
+          : group === 'serial'
+            ? routerConfig?.serialPortLocks[String(p.index)]
+            : routerConfig?.videoOutputLocks[String(p.index)];
+      const lockOwnership = cfgLock ?? route?.lockOwnership ?? p.lockOwnership;
+      const isLocked =
+        lockOwnership !== undefined
+          ? lockOwnership !== 'Unlocked'
+          : p.isLocked || route?.isLocked === true;
+      const bpPort = group === 'video' ? findBpPort('Output', p.index) : undefined;
+      const hwStatus =
+        group === 'video' ? routerConfig?.videoOutputStatuses[String(p.index)] : undefined;
+      const mediaType: PortMediaType | undefined =
+        group === 'serial'
+          ? 'Rs422'
+          : hwStatus === 'Optical'
+            ? 'OpticalSdi'
+            : bpPort?.mediaType;
+      const serialDirection =
+        group === 'serial' ? routerConfig?.serialPortDirections[String(p.index)] : undefined;
+
+      return {
+        index: p.index,
+        label: p.label,
+        group,
+        handleId: outputPortHandleId(p.index, group),
+        isLocked,
+        lockOwnership,
+        routedSourceLabel: srcLabel,
+        mediaType,
+        mediaLabel: formatPortMediaLabel(mediaType) || undefined,
+        hardwareStatus: hwStatus,
+        serialDirection,
+      };
+    });
+
+    // Append auxiliary physical blueprint ports (Genlock, AC PSU, USB-C, Ethernet, or RS-422 if none live).
+    for (const bpPort of bpPorts) {
+      const isAuxMedia =
+        bpPort.mediaType === 'Genlock' ||
+        bpPort.mediaType === 'Ptp' ||
+        bpPort.mediaType === 'AcPower' ||
+        bpPort.mediaType === 'UsbVideo' ||
+        bpPort.mediaType === 'EthernetControl' ||
+        bpPort.mediaType === 'Rs232' ||
+        (bpPort.mediaType === 'Rs422' && !hasLiveSerial);
+      if (!isAuxMedia) continue;
+
+      if (bpPort.direction === 'Input') {
+        inputDisplays.push({
+          index: bpPort.index,
+          label: bpPort.label,
+          group: 'aux',
+          handleId: inputPortHandleId(bpPort.index, 'aux'),
+          mediaType: bpPort.mediaType,
+          mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
+        });
+      } else {
+        outputDisplays.push({
+          index: bpPort.index,
+          label: bpPort.label,
+          group: bpPort.mediaType === 'Rs422' ? 'serial' : 'aux',
+          handleId: outputPortHandleId(bpPort.index, bpPort.mediaType === 'Rs422' ? 'serial' : 'aux'),
+          isLocked: false,
+          mediaType: bpPort.mediaType,
+          mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
         });
       }
     }
 
-    return {
-      inputPorts: inputs.map((p) => ({
-        index: p.index,
-        label: p.label,
-        mediaLabel: bpInMedia(p.index) || undefined,
-      })),
-      outputPorts: outputs.map((p) => {
-        const route = routedSourceByDest.get(p.index);
-        const srcLabel =
-          route !== undefined
-            ? inputLabelByIndex.get(route.sourceIndex) ?? `In ${route.sourceIndex}`
-            : undefined;
-        return {
-          index: p.index,
-          label: p.label,
-          isLocked: p.isLocked || route?.isLocked === true,
-          routedSourceLabel: srcLabel,
-          mediaLabel: bpOutMedia(p.index) || undefined,
-        };
-      }),
-    };
+    return { inputPorts: inputDisplays, outputPorts: outputDisplays };
   }
 
   const tallies = talliesByDevice[device.id] ?? [];
@@ -375,7 +532,10 @@ function buildDevicePorts(
         return {
           index: t.index,
           label: t.text || `UMD ${t.index}`,
+          group: 'video',
+          handleId: inputPortHandleId(t.index, 'video'),
           tallyColor,
+          mediaType: 'TslUmd',
           mediaLabel: 'TSL',
         };
       }),
@@ -388,25 +548,72 @@ function buildDevicePorts(
       inputPorts: bpPorts
         .filter((p) => p.direction === 'Input')
         .sort((a, b) => a.index - b.index)
-        .map((p) => ({
-          index: p.index,
-          label: p.label,
-          mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
-        })),
+        .map((p) => {
+          const isAux =
+            p.mediaType === 'Genlock' ||
+            p.mediaType === 'Ptp' ||
+            p.mediaType === 'AcPower' ||
+            p.mediaType === 'EthernetControl';
+          const group: PortGroup = isAux ? 'aux' : 'video';
+          return {
+            index: p.index,
+            label: p.label,
+            group,
+            handleId: inputPortHandleId(p.index, group),
+            mediaType: p.mediaType,
+            mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
+          };
+        }),
       outputPorts: bpPorts
         .filter((p) => p.direction === 'Output')
         .sort((a, b) => a.index - b.index)
-        .map((p) => ({
-          index: p.index,
-          label: p.label,
-          isLocked: false,
-          mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
-        })),
+        .map((p) => {
+          const group: PortGroup =
+            p.mediaType === 'Rs422' || p.mediaType === 'Rs232'
+              ? 'serial'
+              : p.mediaType === 'Genlock' ||
+                  p.mediaType === 'Ptp' ||
+                  p.mediaType === 'AcPower' ||
+                  p.mediaType === 'UsbVideo' ||
+                  p.mediaType === 'EthernetControl'
+                ? 'aux'
+                : 'video';
+          return {
+            index: p.index,
+            label: p.label,
+            group,
+            handleId: outputPortHandleId(p.index, group),
+            isLocked: false,
+            mediaType: p.mediaType,
+            mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
+          };
+        }),
     };
   }
 
   return { inputPorts: [], outputPorts: [] };
 }
+
+function formatHwPill(status?: PortHardwareStatus): { text: string; cls: string } | null {
+  if (status === 'Bnc') return { text: 'BNC', cls: 'port-hw-bnc' };
+  if (status === 'Optical') return { text: 'OPT', cls: 'port-hw-opt' };
+  if (status === 'None') return { text: 'NONE', cls: 'port-hw-none' };
+  return null;
+}
+
+function formatSerialDirPill(dir?: SerialPortDirection): { text: string; cls: string } | null {
+  if (dir === 'Control') return { text: 'CTRL', cls: 'port-dir-ctrl' };
+  if (dir === 'Slave') return { text: 'SLV', cls: 'port-dir-slv' };
+  if (dir === 'Auto') return { text: 'AUTO', cls: 'port-dir-auto' };
+  return null;
+}
+
+const PORT_GROUP_META: { key: PortGroup; title: string }[] = [
+  { key: 'video', title: 'Video SDI' },
+  { key: 'monitoring', title: 'Monitoring OUT' },
+  { key: 'serial', title: 'RS-422 Serial' },
+  { key: 'aux', title: 'Sync / Aux / Power' },
+];
 
 function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
   const badgeClass =
@@ -429,8 +636,8 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
     .filter(Boolean)
     .join(' ');
 
-  const rowCount = Math.max(data.inputPorts.length, data.outputPorts.length);
-  const rows = rowCount > 0 ? Array.from({ length: rowCount }, (_, i) => i) : [];
+  const hasAnyPorts = data.inputPorts.length > 0 || data.outputPorts.length > 0;
+  const showBankBar = data.totalPortCount >= LARGE_NODE_PORT_THRESHOLD;
 
   return (
     <div className={classes}>
@@ -459,15 +666,17 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
 
         {(data.activeRoutesCount > 0 ||
           data.lockedRoutesCount > 0 ||
+          data.takeMode ||
           data.tallyStates.length > 0 ||
           data.kpis.length > 0) && (
           <div className="flow-node-overlay">
             {data.activeRoutesCount > 0 && (
               <span className="overlay-chip">
-                {data.inputPorts.length}×{data.outputPorts.length} · {data.activeRoutesCount} xpt
+                {data.activeRoutesCount} xpt
                 {data.lockedRoutesCount > 0 ? ` · ${data.lockedRoutesCount}🔒` : ''}
               </span>
             )}
+            {data.takeMode && <span className="overlay-chip">Take Mode: ON</span>}
             {data.tallyStates.length > 0 && (
               <span className="overlay-chip tally-leds" title="Active tally states">
                 {data.tallyStates.slice(0, 8).map((state, idx) => (
@@ -508,86 +717,169 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
         />
       </div>
 
-      {rows.length > 0 && (
+      {showBankBar && data.onChangePortFilter && (
+        <div className="flow-bank-bar">
+          <button
+            type="button"
+            className={`flow-bank-btn nodrag nopan ${data.activePortFilter === 'all' ? 'flow-bank-btn-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onChangePortFilter?.(data.deviceId, 'all');
+            }}
+          >
+            All ({data.totalPortCount})
+          </button>
+          <button
+            type="button"
+            className={`flow-bank-btn nodrag nopan ${data.activePortFilter === 'connected' ? 'flow-bank-btn-active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onChangePortFilter?.(data.deviceId, 'connected');
+            }}
+          >
+            Connected
+          </button>
+          {Array.from({ length: data.videoBankCount }, (_, bankIdx) => {
+            const key = `bank-${bankIdx}`;
+            const start = bankIdx * BANK_SIZE + 1;
+            const end = (bankIdx + 1) * BANK_SIZE;
+            return (
+              <button
+                key={key}
+                type="button"
+                className={`flow-bank-btn nodrag nopan ${data.activePortFilter === key ? 'flow-bank-btn-active' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onChangePortFilter?.(data.deviceId, key);
+                }}
+              >
+                {start}–{end}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {hasAnyPorts && (
         <div className="flow-ports-section">
           <div className="flow-ports-heading">
             <span>IN ({data.inputPorts.length})</span>
             <span>OUT ({data.outputPorts.length})</span>
           </div>
-          {rows.map((idx) => {
-            const inPort = data.inputPorts[idx];
-            const outPort = data.outputPorts[idx];
-            return (
-              <div key={idx} className="flow-port-row">
-                <div
-                  className={`flow-port-cell flow-port-cell-in ${inPort ? '' : 'flow-port-empty'}`}
-                  title={inPort ? `Input ${inPort.index}: ${inPort.label}` : undefined}
-                  onClick={
-                    inPort && data.onPortClick
-                      ? (e) => {
-                          e.stopPropagation();
-                          data.onPortClick?.(data.deviceId, inPort.index, false);
-                        }
-                      : undefined
-                  }
-                >
-                  {inPort && (
-                    <>
-                      <Handle
-                        type="target"
-                        position={Position.Left}
-                        id={inputPortHandleId(inPort.index)}
-                        className="flow-handle flow-handle-port flow-handle-in"
-                      />
-                      <span className="flow-port-index mono">{inPort.index}</span>
-                      {inPort.tallyColor && (
-                        <span
-                          className={`tally-led tally-led-${inPort.tallyColor.toLowerCase()}`}
-                        />
-                      )}
-                      <span className="flow-port-label">{inPort.label}</span>
-                      {inPort.mediaLabel && (
-                        <span className="port-media-tag">{inPort.mediaLabel}</span>
-                      )}
-                    </>
-                  )}
-                </div>
+          {PORT_GROUP_META.map(({ key: groupKey, title }) => {
+            const groupInputs = data.inputPorts.filter((p) => p.group === groupKey);
+            const groupOutputs = data.outputPorts.filter((p) => p.group === groupKey);
+            const groupRowCount = Math.max(groupInputs.length, groupOutputs.length);
+            if (groupRowCount === 0) return null;
 
-                <div
-                  className={`flow-port-cell flow-port-cell-out ${outPort ? '' : 'flow-port-empty'}`}
-                  title={
-                    outPort
-                      ? `Output ${outPort.index}: ${outPort.label}${
-                          outPort.routedSourceLabel ? ` ← ${outPort.routedSourceLabel}` : ''
-                        }${outPort.isLocked ? ' (Locked)' : ''}`
-                      : undefined
-                  }
-                  onClick={
-                    outPort && data.onPortClick
-                      ? (e) => {
-                          e.stopPropagation();
-                          data.onPortClick?.(data.deviceId, outPort.index, true);
+            return (
+              <div key={groupKey} className="flow-port-group">
+                <div className="flow-port-group-title">{title}</div>
+                {Array.from({ length: groupRowCount }, (_, idx) => {
+                  const inPort = groupInputs[idx];
+                  const outPort = groupOutputs[idx];
+                  const inHw = formatHwPill(inPort?.hardwareStatus);
+                  const outHw = formatHwPill(outPort?.hardwareStatus);
+                  const outDir = formatSerialDirPill(outPort?.serialDirection);
+                  const isOwnedLock = outPort?.lockOwnership === 'Owned';
+                  const isOtherLock = outPort?.lockOwnership === 'LockedByOther' || (outPort?.isLocked && !isOwnedLock);
+
+                  return (
+                    <div key={`${groupKey}-${idx}`} className="flow-port-row">
+                      <div
+                        className={`flow-port-cell flow-port-cell-in ${inPort ? '' : 'flow-port-empty'}`}
+                        title={
+                          inPort
+                            ? `Input ${inPort.index}: ${inPort.label}${inPort.hardwareStatus ? ` [${inPort.hardwareStatus}]` : ''}`
+                            : undefined
                         }
-                      : undefined
-                  }
-                >
-                  {outPort && (
-                    <>
-                      {outPort.isLocked && <span className="flow-port-lock">🔒</span>}
-                      {outPort.mediaLabel && (
-                        <span className="port-media-tag">{outPort.mediaLabel}</span>
-                      )}
-                      <span className="flow-port-label">{outPort.label}</span>
-                      <span className="flow-port-index mono">{outPort.index}</span>
-                      <Handle
-                        type="source"
-                        position={Position.Right}
-                        id={outputPortHandleId(outPort.index)}
-                        className="flow-handle flow-handle-port flow-handle-out"
-                      />
-                    </>
-                  )}
-                </div>
+                        onClick={
+                          inPort && data.onPortClick && inPort.group === 'video'
+                            ? (e) => {
+                                e.stopPropagation();
+                                data.onPortClick?.(data.deviceId, inPort.index, false);
+                              }
+                            : undefined
+                        }
+                      >
+                        {inPort && (
+                          <>
+                            <Handle
+                              type="target"
+                              position={Position.Left}
+                              id={inPort.handleId}
+                              className="flow-handle flow-handle-port flow-handle-in"
+                            />
+                            <span className="flow-port-index mono">{inPort.index}</span>
+                            {inPort.tallyColor && (
+                              <span
+                                className={`tally-led tally-led-${inPort.tallyColor.toLowerCase()}`}
+                              />
+                            )}
+                            <span className="flow-port-label">{inPort.label}</span>
+                            {inHw && <span className={`port-hw-pill ${inHw.cls}`}>{inHw.text}</span>}
+                            {inPort.mediaLabel && (
+                              <span className="port-media-tag">{inPort.mediaLabel}</span>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      <div
+                        className={`flow-port-cell flow-port-cell-out ${outPort ? '' : 'flow-port-empty'}`}
+                        title={
+                          outPort
+                            ? `Output ${outPort.index}: ${outPort.label}${
+                                outPort.routedSourceLabel ? ` ← ${outPort.routedSourceLabel}` : ''
+                              }${outPort.hardwareStatus ? ` [${outPort.hardwareStatus}]` : ''}${
+                                outPort.isLocked ? ` (${isOwnedLock ? 'Owned Lock O' : 'Locked L'})` : ''
+                              }`
+                            : undefined
+                        }
+                        onClick={
+                          outPort && data.onPortClick && outPort.group === 'video'
+                            ? (e) => {
+                                e.stopPropagation();
+                                data.onPortClick?.(data.deviceId, outPort.index, true);
+                              }
+                            : undefined
+                        }
+                      >
+                        {outPort && (
+                          <>
+                            {isOwnedLock && (
+                              <span className="flow-port-lock-owned" title="Owned by this client (O)">
+                                O
+                              </span>
+                            )}
+                            {isOtherLock && (
+                              <span className="flow-port-lock-other" title="Locked by another client (L)">
+                                L
+                              </span>
+                            )}
+                            {outDir && (
+                              <span className={`port-dir-pill ${outDir.cls}`}>{outDir.text}</span>
+                            )}
+                            {outHw && (
+                              <span className={`port-hw-pill ${outHw.cls}`}>{outHw.text}</span>
+                            )}
+                            {outPort.mediaLabel && (
+                              <span className="port-media-tag">{outPort.mediaLabel}</span>
+                            )}
+                            <span className="flow-port-label">{outPort.label}</span>
+                            <span className="flow-port-index mono">{outPort.index}</span>
+                            <Handle
+                              type="source"
+                              position={Position.Right}
+                              id={outPort.handleId}
+                              className="flow-handle flow-handle-port flow-handle-out"
+                            />
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
@@ -692,10 +984,12 @@ function TopologyViewInner({
   crosspointsByDevice,
   talliesByDevice,
   parametersByDevice,
+  routerConfigsByDevice,
   authStatus,
   topologyUpdateSeq,
   signalEssenceSeq,
   onInspectDevice,
+  onOpenVideohubSetup,
   onHydrateLiveState,
   onQuickRoute,
   onQuickToggleLock,
@@ -731,6 +1025,7 @@ function TopologyViewInner({
   const [linkValidation, setLinkValidation] = useState<PortCompatibilityResult | null>(null);
   const [edgeSignals, setEdgeSignals] = useState<Record<string, SignalEssence | null>>({});
   const [probeResult, setProbeResult] = useState<SignalProbeResult | null>(null);
+  const [portFilterByDevice, setPortFilterByDevice] = useState<Record<string, string>>({});
 
   const savedPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -796,22 +1091,110 @@ function TopologyViewInner({
     return map;
   }, [alarms]);
 
-  const portsDisplayByDevice = useMemo(() => {
-    const map = new Map<string, { inputPorts: InputPortDisplay[]; outputPorts: OutputPortDisplay[] }>();
-    for (const device of devices) {
-      map.set(
-        device.id,
-        buildDevicePorts(
-          device,
-          portsByDevice,
-          crosspointsByDevice,
-          talliesByDevice,
-          blueprintsByDeviceId.get(device.id),
-        ),
-      );
+  const handleChangePortFilter = useCallback(
+    (deviceId: string, filter: string) => {
+      setPortFilterByDevice((prev) => ({ ...prev, [deviceId]: filter }));
+      window.requestAnimationFrame(() => {
+        updateNodeInternals([deviceId]);
+      });
+    },
+    [updateNodeInternals],
+  );
+
+  const connectedHandlesByNode = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    const add = (nodeId: string, handleId: string) => {
+      let set = map.get(nodeId);
+      if (!set) {
+        set = new Set<string>();
+        map.set(nodeId, set);
+      }
+      set.add(handleId);
+    };
+
+    for (const edge of edgeMetas) {
+      const grp = groupFromLevel(edge.level);
+      if (edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined) {
+        add(edge.sourceDeviceId, outputPortHandleId(edge.sourcePortIndex, grp));
+        add(edge.sourceDeviceId, outputPortHandleId(edge.sourcePortIndex, 'aux'));
+      }
+      if (edge.targetPortIndex !== null && edge.targetPortIndex !== undefined) {
+        add(edge.targetDeviceId, inputPortHandleId(edge.targetPortIndex, grp === 'aux' ? 'aux' : 'video'));
+        add(edge.targetDeviceId, inputPortHandleId(edge.targetPortIndex, 'aux'));
+      }
     }
     return map;
-  }, [devices, portsByDevice, crosspointsByDevice, talliesByDevice, blueprintsByDeviceId]);
+  }, [edgeMetas]);
+
+  const portsDisplayByDevice = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        inputPorts: InputPortDisplay[];
+        outputPorts: OutputPortDisplay[];
+        allInputs: InputPortDisplay[];
+        allOutputs: OutputPortDisplay[];
+        totalPortCount: number;
+        videoBankCount: number;
+        activePortFilter: string;
+      }
+    >();
+    for (const device of devices) {
+      const raw = buildDevicePorts(
+        device,
+        portsByDevice,
+        crosspointsByDevice,
+        talliesByDevice,
+        blueprintsByDeviceId.get(device.id),
+        routerConfigsByDevice[device.id] ?? null,
+      );
+      const totalPortCount = raw.inputPorts.length + raw.outputPorts.length;
+      const maxVideoIdx = Math.max(
+        ...raw.inputPorts.filter((p) => p.group === 'video').map((p) => p.index),
+        ...raw.outputPorts.filter((p) => p.group === 'video').map((p) => p.index),
+        -1,
+      );
+      const videoBankCount = maxVideoIdx >= 0 ? Math.ceil((maxVideoIdx + 1) / BANK_SIZE) : 0;
+      const activePortFilter =
+        portFilterByDevice[device.id] ??
+        (totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 'bank-0' : 'all');
+
+      const connected = connectedHandlesByNode.get(device.id) ?? new Set<string>();
+      const matchesFilter = (port: { index: number; group: PortGroup; handleId: string }) => {
+        if (connected.has(port.handleId)) return true;
+        if (totalPortCount < LARGE_NODE_PORT_THRESHOLD || activePortFilter === 'all') return true;
+        if (activePortFilter === 'connected') return false;
+        if (activePortFilter.startsWith('bank-')) {
+          if (port.group !== 'video') return true;
+          const bankIdx = Number(activePortFilter.slice(5));
+          const start = bankIdx * BANK_SIZE;
+          const end = start + BANK_SIZE;
+          return port.index >= start && port.index < end;
+        }
+        return true;
+      };
+
+      map.set(device.id, {
+        inputPorts: raw.inputPorts.filter(matchesFilter),
+        outputPorts: raw.outputPorts.filter(matchesFilter),
+        allInputs: raw.inputPorts,
+        allOutputs: raw.outputPorts,
+        totalPortCount,
+        videoBankCount,
+        activePortFilter,
+      });
+    }
+    return map;
+  }, [
+    devices,
+    portsByDevice,
+    crosspointsByDevice,
+    talliesByDevice,
+    blueprintsByDeviceId,
+    routerConfigsByDevice,
+    portFilterByDevice,
+    connectedHandlesByNode,
+  ]);
 
   const availableHandlesByNode = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -819,8 +1202,8 @@ function TopologyViewInner({
       const set = new Set<string>([DEV_IN_HANDLE, DEV_OUT_HANDLE]);
       const p = portsDisplayByDevice.get(device.id);
       if (p) {
-        for (const ip of p.inputPorts) set.add(inputPortHandleId(ip.index));
-        for (const op of p.outputPorts) set.add(outputPortHandleId(op.index));
+        for (const ip of p.inputPorts) set.add(ip.handleId);
+        for (const op of p.outputPorts) set.add(op.handleId);
       }
       map.set(device.id, set);
     }
@@ -838,9 +1221,9 @@ function TopologyViewInner({
       devices
         .map((d) => {
           const p = portsDisplayByDevice.get(d.id);
-          return `${d.id}:${p?.inputPorts.map((x) => x.index).join(',') ?? ''}|${
-            p?.outputPorts.map((x) => x.index).join(',') ?? ''
-          }`;
+          return `${d.id}[${p?.activePortFilter ?? 'all'}]:${
+            p?.inputPorts.map((x) => x.handleId).join(',') ?? ''
+          }|${p?.outputPorts.map((x) => x.handleId).join(',') ?? ''}`;
         })
         .join(';'),
     [devices, portsDisplayByDevice],
@@ -1005,7 +1388,13 @@ function TopologyViewInner({
         const ports = portsDisplayByDevice.get(device.id) ?? {
           inputPorts: [],
           outputPorts: [],
+          allInputs: [],
+          allOutputs: [],
+          totalPortCount: 0,
+          videoBankCount: 0,
+          activePortFilter: 'all',
         };
+        const vhConfig = routerConfigsByDevice[device.id];
 
         const isTraced = activeTrace ? activeTrace.nodeIds.has(device.id) : false;
         const isDimmed = activeTrace ? !isTraced : false;
@@ -1028,11 +1417,16 @@ function TopologyViewInner({
             isDimmed,
             activeRoutesCount: xpts.length,
             lockedRoutesCount: lockedCount,
+            takeMode: vhConfig?.takeMode,
             tallyStates,
             kpis,
+            totalPortCount: ports.totalPortCount,
+            videoBankCount: ports.videoBankCount,
+            activePortFilter: ports.activePortFilter,
             inputPorts: ports.inputPorts,
             outputPorts: ports.outputPorts,
             onPortClick: handlePortClick,
+            onChangePortFilter: handleChangePortFilter,
           },
         };
       });
@@ -1069,6 +1463,9 @@ function TopologyViewInner({
             lockedRoutesCount: 0,
             tallyStates: [],
             kpis: [],
+            totalPortCount: 0,
+            videoBankCount: 0,
+            activePortFilter: 'all',
             inputPorts: [],
             outputPorts: [],
           },
@@ -1089,10 +1486,12 @@ function TopologyViewInner({
     crosspointsByDevice,
     talliesByDevice,
     parametersByDevice,
+    routerConfigsByDevice,
     portsDisplayByDevice,
     faultImpact,
     activeTrace,
     handlePortClick,
+    handleChangePortFilter,
     setNodes,
   ]);
 
@@ -1234,9 +1633,22 @@ function TopologyViewInner({
     if (!canEdit) return;
     const nodeHeights = new Map<string, number>();
     for (const node of nodes) {
-      const portRows = Math.max(node.data.inputPorts.length, node.data.outputPorts.length);
       if (node.data.kind === 'Device') {
-        nodeHeights.set(node.id, portRows > 0 ? 140 + portRows * 24 : 135);
+        let visibleRows = 0;
+        let visibleGroups = 0;
+        for (const { key } of PORT_GROUP_META) {
+          const gi = node.data.inputPorts.filter((p) => p.group === key).length;
+          const go = node.data.outputPorts.filter((p) => p.group === key).length;
+          if (gi > 0 || go > 0) {
+            visibleGroups += 1;
+            visibleRows += Math.max(gi, go);
+          }
+        }
+        const bankBarHeight = node.data.totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 34 : 0;
+        nodeHeights.set(
+          node.id,
+          visibleRows > 0 ? 140 + bankBarHeight + visibleGroups * 22 + visibleRows * 24 : 135,
+        );
       } else if (node.data.kind === 'VirtualSource' || node.data.kind === 'VirtualDestination') {
         nodeHeights.set(node.id, 95);
       }
@@ -1674,13 +2086,29 @@ function TopologyViewInner({
               const parsedDst = parsePortHandleId(connection.targetHandle);
               const srcPortIndex = parsedSrc?.direction === 'out' ? parsedSrc.index : null;
               const dstPortIndex = parsedDst?.direction === 'in' ? parsedDst.index : null;
+              const srcPorts = portsDisplayByDevice.get(connection.source)?.allOutputs ?? [];
+              const dstPorts = portsDisplayByDevice.get(connection.target)?.allInputs ?? [];
+              const srcPortMeta = srcPorts.find((p) => p.handleId === connection.sourceHandle);
+              const dstPortMeta = dstPorts.find((p) => p.handleId === connection.targetHandle);
               const targetDevice = devicesById.get(connection.target);
-              const hasPortBinding = srcPortIndex !== null || dstPortIndex !== null;
-              const defaultSignalType: SignalType = hasPortBinding
-                ? targetDevice?.capabilities.includes('TallyDisplay')
-                  ? 'Tally'
-                  : 'Sdi'
-                : 'Generic';
+              const resolvedSrcMedia: PortMediaType | undefined =
+                srcPortMeta?.mediaType ?? (parsedSrc?.group === 'serial' ? 'Rs422' : undefined);
+              const resolvedDstMedia: PortMediaType | undefined =
+                dstPortMeta?.mediaType ?? (targetDevice?.capabilities.includes('TallyDisplay') ? 'TslUmd' : undefined);
+
+              let defaultSignalType: SignalType = inferSignalTypeFromPortMedia(
+                resolvedSrcMedia,
+                resolvedDstMedia,
+              );
+              if (defaultSignalType === 'Generic' && (srcPortIndex !== null || dstPortIndex !== null)) {
+                defaultSignalType = targetDevice?.capabilities.includes('TallyDisplay') ? 'Tally' : 'Sdi';
+              }
+
+              const edgeLevel = parsedSrc
+                ? levelFromGroup(parsedSrc.group)
+                : parsedDst
+                  ? levelFromGroup(parsedDst.group)
+                  : 'Video';
 
               const newMeta: TopologyEdge = {
                 id: `edge-${connection.source}-${srcPortIndex ?? 'd'}-${connection.target}-${
@@ -1691,7 +2119,7 @@ function TopologyViewInner({
                 signalType: defaultSignalType,
                 sourcePortIndex: srcPortIndex,
                 targetPortIndex: dstPortIndex,
-                level: 'Video',
+                level: edgeLevel,
               };
               setEdgeMetas((prev) => [...prev, newMeta]);
               setEdges((eds) =>
@@ -1772,6 +2200,7 @@ function TopologyViewInner({
             portsByDevice={portsByDevice}
             crosspointsByDevice={crosspointsByDevice}
             talliesByDevice={talliesByDevice}
+            routerConfigsByDevice={routerConfigsByDevice}
             nodeLabelsById={nodeLabelsById}
             activeTrace={activeTrace}
             canEdit={canEdit}
@@ -1786,6 +2215,7 @@ function TopologyViewInner({
             onTraceEdge={(edgeId) => setTraceTarget({ kind: 'edge', edgeId })}
             onClearTrace={() => setTraceTarget(null)}
             onInspectDevice={onInspectDevice}
+            onOpenVideohubSetup={onOpenVideohubSetup}
             onQuickRoute={onQuickRoute}
             onQuickToggleLock={onQuickToggleLock}
             onSetSignalState={onSetSignalState}

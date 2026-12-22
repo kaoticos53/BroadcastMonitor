@@ -15,12 +15,16 @@ import type {
   LoginResponse,
   Parameter,
   PortCompatibilityResult,
+  RouterConfigurationSnapshot,
   RouterPort,
   RoutingSalvo,
   SalvoExecutionResult,
   SaveTopologyRequest,
   SendUmdRequest,
+  SetPortLabelRequest,
+  SetSerialDirectionRequest,
   SetSignalStateRequest,
+  SetTakeModeRequest,
   SignalEssence,
   SignalProbeResult,
   SnmpProfileSummary,
@@ -191,6 +195,40 @@ export const apiClient = {
         body: JSON.stringify({ level, forceUnlock }),
       },
     );
+  },
+
+  getRouterConfig(deviceId: string): Promise<RouterConfigurationSnapshot> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/router-config`);
+  },
+
+  setPortLabel(
+    deviceId: string,
+    payload: SetPortLabelRequest,
+  ): Promise<{ deviceId: string; direction: string; level: string; index: number; label: string }> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/ports/label`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  setTakeMode(
+    deviceId: string,
+    payload: SetTakeModeRequest,
+  ): Promise<RouterConfigurationSnapshot> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/router-config/take-mode`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  setSerialDirection(
+    deviceId: string,
+    payload: SetSerialDirectionRequest,
+  ): Promise<RouterConfigurationSnapshot> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/router-config/serial-direction`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
   },
 
   getSalvos(): Promise<RoutingSalvo[]> {

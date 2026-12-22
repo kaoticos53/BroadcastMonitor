@@ -1,4 +1,4 @@
-import type { SignalType, TopologyEdge, TopologyNodePosition } from '../types/broadcast';
+import type { PortMediaType, SignalType, TopologyEdge, TopologyNodePosition } from '../types/broadcast';
 
 export interface SignalTypeStyle {
   label: string;
@@ -67,6 +67,44 @@ export const SIGNAL_TYPE_STYLES: Record<SignalType, SignalTypeStyle> = {
 
 export function getSignalTypeStyle(signalType?: SignalType | null): SignalTypeStyle {
   return SIGNAL_TYPE_STYLES[signalType ?? 'Generic'] ?? SIGNAL_TYPE_STYLES.Generic;
+}
+
+export function inferSignalTypeFromPortMedia(
+  sourceMedia?: PortMediaType | null,
+  targetMedia?: PortMediaType | null,
+): SignalType {
+  if (
+    sourceMedia === 'Sdi3G' ||
+    sourceMedia === 'Sdi6G' ||
+    sourceMedia === 'Sdi12G' ||
+    sourceMedia === 'OpticalSdi'
+  ) {
+    return targetMedia === 'FiberSt2110' ? 'St2110' : 'Sdi';
+  }
+  if (sourceMedia === 'FiberSt2110') {
+    return 'St2110';
+  }
+  if (sourceMedia === 'AesAudio' || sourceMedia === 'Madi' || sourceMedia === 'Dante') {
+    return 'Audio';
+  }
+  if (sourceMedia === 'TslUmd') {
+    return 'Tally';
+  }
+  if (
+    sourceMedia === 'Rs232' ||
+    sourceMedia === 'Rs422' ||
+    sourceMedia === 'EthernetControl' ||
+    sourceMedia === 'Gpi'
+  ) {
+    return 'Control';
+  }
+  if (sourceMedia === 'Genlock' || sourceMedia === 'Ptp') {
+    return 'Reference';
+  }
+  if (sourceMedia === 'AcPower') {
+    return 'Power';
+  }
+  return 'Generic';
 }
 
 /**

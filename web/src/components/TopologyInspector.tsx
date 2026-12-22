@@ -5,6 +5,7 @@ import type {
   DeviceBlueprint,
   DeviceSummary,
   PortCompatibilityResult,
+  RouterConfigurationSnapshot,
   RouterPort,
   SetSignalStateRequest,
   SignalPresence,
@@ -30,6 +31,7 @@ interface TopologyInspectorProps {
   portsByDevice: Record<string, RouterPort[]>;
   crosspointsByDevice: Record<string, Crosspoint[]>;
   talliesByDevice: Record<string, UmdUpdate[]>;
+  routerConfigsByDevice?: Record<string, RouterConfigurationSnapshot>;
   nodeLabelsById: Map<string, string>;
   activeTrace: SignalTraceViewResult | null;
   canEdit: boolean;
@@ -42,6 +44,7 @@ interface TopologyInspectorProps {
   onTraceEdge: (edgeId: string) => void;
   onClearTrace: () => void;
   onInspectDevice: (deviceId: string) => void;
+  onOpenVideohubSetup?: (deviceId: string) => void;
   onQuickRoute?: (
     deviceId: string,
     destinationIndex: number,
@@ -76,6 +79,7 @@ export function TopologyInspector({
   portsByDevice,
   crosspointsByDevice,
   talliesByDevice,
+  routerConfigsByDevice,
   nodeLabelsById,
   activeTrace,
   canEdit,
@@ -88,6 +92,7 @@ export function TopologyInspector({
   onTraceEdge,
   onClearTrace,
   onInspectDevice,
+  onOpenVideohubSetup,
   onQuickRoute,
   onQuickToggleLock,
   onSetSignalState,
@@ -456,10 +461,41 @@ export function TopologyInspector({
   const renderDeviceInspector = (node: TopologyNodePosition, device: DeviceSummary) => {
     const devAlarms = (alarmsByDevice.get(device.id) ?? []).filter((a) => a.state === 'Active');
     const bp = blueprintsByDeviceId.get(device.id) ?? null;
+    const vhConfig = routerConfigsByDevice?.[device.id] ?? null;
+    const hasConfigControl = device.capabilities.includes('RouterConfigurationControl');
     const canRoute = device.capabilities.includes('RouterControl') && canOperate && Boolean(onQuickRoute);
     const canLock = device.capabilities.includes('RouterLockControl') && canOperate && Boolean(onQuickToggleLock);
     const canControlSignal =
       device.capabilities.includes('SignalSourceProvider') && canOperate && Boolean(onSetSignalState);
+
+    const bncCount = vhConfig
+      ? Object.values(vhConfig.videoInputStatuses).filter((s) => s === 'Bnc').length +
+        Object.values(vhConfig.videoOutputStatuses).filter((s) => s === 'Bnc').length
+      : 0;
+    const optCount = vhConfig
+      ? Object.values(vhConfig.videoInputStatuses).filter((s) => s === 'Optical').length +
+        Object.values(vhConfig.videoOutputStatuses).filter((s) => s === 'Optical').length
+      : 0;
+    const noneCount = vhConfig
+      ? Object.values(vhConfig.videoInputStatuses).filter((s) => s === 'None').length +
+        Object.values(vhConfig.videoOutputStatuses).filter((s) => s === 'None').length
+      : 0;
+    const ownedLocksCount = vhConfig
+      ? Object.values(vhConfig.videoOutputLocks).filter((l) => l === 'Owned').length +
+        Object.values(vhConfig.monitoringOutputLocks).filter((l) => l === 'Owned').length +
+        Object.values(vhConfig.serialPortLocks).filter((l) => l === 'Owned').length
+      : 0;
+    const otherLocksCount = vhConfig
+      ? Object.values(vhConfig.videoOutputLocks).filter((l) => l === 'LockedByOther').length +
+        Object.values(vhConfig.monitoringOutputLocks).filter((l) => l === 'LockedByOther').length +
+        Object.values(vhConfig.serialPortLocks).filter((l) => l === 'LockedByOther').length
+      : 0;
+    const serialSummary = vhConfig
+      ? Object.entries(vhConfig.serialPortDirections)
+          .sort((a, b) => Number(a[0]) - Number(b[0]))
+          .map(([idx, dir]) => `S${Number(idx) + 1}:${dir === 'Control' ? 'CTRL' : dir === 'Slave' ? 'SLV' : 'AUTO'}`)
+          .join(' ')
+      : '';
 
     const handleSignalPreset = async (presence: SignalPresence, syncLocked = true) => {
       if (!onSetSignalState) return;
@@ -493,6 +529,39 @@ export function TopologyInspector({
           <span>Active Alarms</span>
           <strong>{devAlarms.length}</strong>
         </div>
+
+        {hasConfigControl && vhConfig && (
+          <div className="blueprint-card blueprint-card-compact">
+            <div className="blueprint-card-header">
+              <strong>{vhConfig.modelName ?? device.name}</strong>
+              <span className={`badge ${vhConfig.takeMode ? 'badge-warning' : 'badge-connected'}`}>
+                Take: {vhConfig.takeMode ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            <div className="inspector-kv">
+              <span>Protocol</span>
+              <span className="mono">v{vhConfig.protocolVersion ?? '2.8'}</span>
+            </div>
+            {(bncCount > 0 || optCount > 0 || noneCount > 0) && (
+              <div className="inspector-kv">
+                <span>Ports HW</span>
+                <span className="mono">BNC:{bncCount} OPT:{optCount} NONE:{noneCount}</span>
+              </div>
+            )}
+            {(ownedLocksCount > 0 || otherLocksCount > 0) && (
+              <div className="inspector-kv">
+                <span>Locks</span>
+                <span className="mono">O:{ownedLocksCount} L:{otherLocksCount}</span>
+              </div>
+            )}
+            {serialSummary && (
+              <div className="inspector-kv">
+                <span>RS-422</span>
+                <span className="mono">{serialSummary}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {bp && (
           <div className="blueprint-card blueprint-card-compact">
@@ -533,6 +602,15 @@ export function TopologyInspector({
           >
             Open Operations
           </button>
+          {hasConfigControl && onOpenVideohubSetup && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenVideohubSetup(device.id)}
+            >
+              Open Internal Setup
+            </button>
+          )}
         </div>
 
         {canRoute && (

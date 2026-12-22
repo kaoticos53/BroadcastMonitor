@@ -12,6 +12,7 @@ import { StatusBar } from './components/StatusBar';
 import { StudioLabDrawer } from './components/StudioLabDrawer';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TopologyView } from './components/TopologyView';
+import { VideohubSetupPanel } from './components/VideohubSetupPanel';
 import { VirtualStudioView } from './components/VirtualStudioView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
 import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
@@ -23,10 +24,14 @@ import type {
   LoginResponse,
   Parameter,
   ParameterChangedEvent,
+  RouterConfigurationSnapshot,
   RouterPort,
   RoutingSalvo,
   SendUmdRequest,
+  SetPortLabelRequest,
+  SetSerialDirectionRequest,
   SetSignalStateRequest,
+  SetTakeModeRequest,
   SignalEssence,
   SwitcherState,
   UmdUpdate,
@@ -56,6 +61,7 @@ export function App() {
   const [parametersByDevice, setParametersByDevice] = useState<Record<string, Parameter[]>>({});
   const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
   const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
+  const [routerConfigByDevice, setRouterConfigByDevice] = useState<Record<string, RouterConfigurationSnapshot>>({});
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
   const [switcherByDevice, setSwitcherByDevice] = useState<Record<string, SwitcherState>>({});
   const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
@@ -126,6 +132,11 @@ export function App() {
         setCrosspointsByDevice((prev) => ({ ...prev, [device.id]: crosspoints }));
       }
 
+      if (device.capabilities.includes('RouterConfigurationControl')) {
+        const routerCfg = await apiClient.getRouterConfig(device.id);
+        setRouterConfigByDevice((prev) => ({ ...prev, [device.id]: routerCfg }));
+      }
+
       if (device.capabilities.includes('TallyDisplay')) {
         const displays = await apiClient.getTallies(device.id);
         setTalliesByDevice((prev) => ({ ...prev, [device.id]: displays }));
@@ -158,6 +169,9 @@ export function App() {
       setCrosspointsByDevice((prev) => ({ ...prev, ...live.crosspointsByDevice }));
       setTalliesByDevice((prev) => ({ ...prev, ...live.talliesByDevice }));
       setParametersByDevice((prev) => ({ ...prev, ...live.parametersByDevice }));
+      if (live.routerConfigsByDevice) {
+        setRouterConfigByDevice((prev) => ({ ...prev, ...live.routerConfigsByDevice }));
+      }
       return;
     } catch {
       // Fall back to per-device REST endpoints (e.g. if an older API instance is running).
@@ -250,6 +264,9 @@ export function App() {
     },
     onRouterInventoryChanged: (event) => {
       setPortsByDevice((prev) => ({ ...prev, [event.deviceId]: event.ports }));
+    },
+    onRouterConfigurationChanged: (event) => {
+      setRouterConfigByDevice((prev) => ({ ...prev, [event.deviceId]: event.configuration }));
     },
     onTallyChanged: (event) => {
       setTalliesByDevice((prev) => ({
@@ -398,12 +415,14 @@ export function App() {
       destinationIndex: number,
       isLocked: boolean,
       level: string,
+      forceUnlock = false,
     ) => {
       const updated = await apiClient.setOutputLock(
         deviceId,
         destinationIndex,
         isLocked,
         level,
+        forceUnlock,
       );
       setCrosspointsByDevice((prev) => {
         const current = prev[deviceId] ?? [];
@@ -424,7 +443,11 @@ export function App() {
           p.direction === 'Output' &&
           p.index === destinationIndex &&
           (!p.level || p.level.toLowerCase() === level.toLowerCase())
-            ? { ...p, isLocked: updated.isLocked }
+            ? {
+                ...p,
+                isLocked: updated.isLocked,
+                lockOwnership: updated.lockOwnership,
+              }
             : p,
         ),
       }));
@@ -436,10 +459,47 @@ export function App() {
     destinationIndex: number,
     isLocked: boolean,
     level: string,
+    forceUnlock = false,
   ) => {
     if (!selectedDevice) return;
-    await handleToggleLockForDevice(selectedDevice.id, destinationIndex, isLocked, level);
+    await handleToggleLockForDevice(selectedDevice.id, destinationIndex, isLocked, level, forceUnlock);
   };
+
+  const handleSetPortLabel = async (payload: SetPortLabelRequest) => {
+    if (!selectedDevice) return;
+    await apiClient.setPortLabel(selectedDevice.id, payload);
+    const ports = await apiClient.getPorts(selectedDevice.id);
+    setPortsByDevice((prev) => ({ ...prev, [selectedDevice.id]: ports }));
+  };
+
+  const handleSetTakeMode = async (payload: SetTakeModeRequest) => {
+    if (!selectedDevice) return;
+    const updated = await apiClient.setTakeMode(selectedDevice.id, payload);
+    setRouterConfigByDevice((prev) => ({ ...prev, [selectedDevice.id]: updated }));
+  };
+
+  const handleSetSerialDirection = async (payload: SetSerialDirectionRequest) => {
+    if (!selectedDevice) return;
+    const updated = await apiClient.setSerialDirection(selectedDevice.id, payload);
+    setRouterConfigByDevice((prev) => ({ ...prev, [selectedDevice.id]: updated }));
+  };
+
+  const handleRefreshRouterConfig = async () => {
+    if (!selectedDevice) return;
+    const cfg = await apiClient.getRouterConfig(selectedDevice.id);
+    setRouterConfigByDevice((prev) => ({ ...prev, [selectedDevice.id]: cfg }));
+  };
+
+  const handleOpenVideohubSetup = useCallback((deviceId: string) => {
+    setSelectedDeviceId(deviceId);
+    setActiveView('operations');
+    window.setTimeout(() => {
+      document.getElementById('videohub-setup-panel')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 80);
+  }, []);
 
   const handleSaveSalvo = async (id: string | null, payload: UpsertSalvoRequest) => {
     const saved = id
@@ -625,6 +685,7 @@ export function App() {
             crosspointsByDevice={crosspointsByDevice}
             talliesByDevice={talliesByDevice}
             parametersByDevice={parametersByDevice}
+            routerConfigsByDevice={routerConfigByDevice}
             authStatus={authStatus}
             topologyUpdateSeq={topologyUpdateSeq}
             signalEssenceSeq={signalEssenceSeq}
@@ -632,6 +693,7 @@ export function App() {
               setSelectedDeviceId(deviceId);
               setActiveView('operations');
             }}
+            onOpenVideohubSetup={handleOpenVideohubSetup}
             onHydrateLiveState={loadTopologyLiveState}
             onQuickRoute={handleRouteForDevice}
             onQuickToggleLock={handleToggleLockForDevice}
@@ -671,8 +733,24 @@ export function App() {
                 ports={portsByDevice[selectedDevice.id] ?? []}
                 crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
                 error={panelError}
+                isAdmin={!authStatus?.authEnabled || authStatus.role === 'Admin'}
                 onRoute={handleRoute}
                 onToggleLock={handleToggleLock}
+                onForceUnlock={(dest, level) => handleToggleLock(dest, false, level, true)}
+              />
+            )}
+
+            {selectedDevice?.capabilities.includes('RouterConfigurationControl') && (
+              <VideohubSetupPanel
+                device={selectedDevice}
+                config={routerConfigByDevice[selectedDevice.id] ?? null}
+                ports={portsByDevice[selectedDevice.id] ?? []}
+                authStatus={authStatus}
+                onSetPortLabel={handleSetPortLabel}
+                onSetTakeMode={handleSetTakeMode}
+                onSetSerialDirection={handleSetSerialDirection}
+                onSetOutputLock={handleToggleLock}
+                onRefreshConfig={handleRefreshRouterConfig}
               />
             )}
 

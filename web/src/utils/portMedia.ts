@@ -4,8 +4,14 @@ export function formatPortMediaLabel(media?: PortMediaType | null): string {
   switch (media) {
     case 'Sdi3G':
       return '3G-SDI';
+    case 'Sdi6G':
+      return '6G-SDI';
     case 'Sdi12G':
       return '12G-SDI';
+    case 'OpticalSdi':
+      return 'OPT-SDI';
+    case 'UsbVideo':
+      return 'USB-C';
     case 'FiberSt2110':
       return 'ST 2110';
     case 'AesAudio':
@@ -46,7 +52,7 @@ export function validatePortMediaLocal(
     return { isCompatible: true, severity: 'Ok' };
   }
 
-  const isSdi = (m: PortMediaType) => m === 'Sdi3G' || m === 'Sdi12G';
+  const isSdi = (m: PortMediaType) => m === 'Sdi3G' || m === 'Sdi6G' || m === 'Sdi12G';
   const isAudio = (m: PortMediaType) => m === 'AesAudio' || m === 'Madi' || m === 'Dante';
 
   if (isSdi(s) && isSdi(t)) {
@@ -55,6 +61,15 @@ export function validatePortMediaLocal(
       severity: 'Info',
       warningMessage: `SDI bandwidth mismatch (${formatPortMediaLabel(s)} → ${formatPortMediaLabel(t)}).`,
       suggestion: 'Verify both endpoints support format auto-negotiation or down/up-conversion.',
+    };
+  }
+
+  if ((isSdi(s) && t === 'OpticalSdi') || (s === 'OpticalSdi' && isSdi(t))) {
+    return {
+      isCompatible: false,
+      severity: 'Warning',
+      warningMessage: 'Optical SDI and electrical coaxial SDI require optical-to-electrical conversion.',
+      suggestion: 'Insert an Optical-to-SDI transceiver/converter.',
     };
   }
 
