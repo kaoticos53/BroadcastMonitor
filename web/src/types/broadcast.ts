@@ -857,3 +857,21 @@ export interface NotificationDeliveryResult {
   message?: string | null;
   deliveredAt: string;
 }
+
+export type AvailabilityWindow = '1h' | '24h' | '7d';
+
+export interface DeviceAvailabilitySummary {
+  deviceId: string;
+  deviceName: string;
+  uptimePercent: number;
+  downtimeSeconds: number;
+  criticalAlarmCount: number;
+  connectionState: ConnectionState;
+}
+
+export interface AvailabilityMetricsReport {
+  window: AvailabilityWindow;
+  generatedAt: string;
+  overallUptimePercent: number;
+  devices: DeviceAvailabilitySummary[];
+}

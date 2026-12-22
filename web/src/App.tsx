@@ -6,6 +6,7 @@ import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { LoginModal } from './components/LoginModal';
+import { McrWallView } from './components/McrWallView';
 import { MediaRecorderPanel } from './components/MediaRecorderPanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
@@ -89,7 +90,7 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'notifications' | 'audit'>('operations');
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'notifications' | 'audit' | 'mcr-wall'>('operations');
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
   const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
@@ -666,6 +667,25 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {activeView === 'mcr-wall' && (
+        <McrWallView
+          devices={devices}
+          alarms={alarms}
+          portsByDevice={portsByDevice}
+          crosspointsByDevice={crosspointsByDevice}
+          talliesByDevice={talliesByDevice}
+          parametersByDevice={parametersByDevice}
+          routerConfigsByDevice={routerConfigByDevice}
+          switcherByDevice={switcherByDevice}
+          signalEssencesByDevice={signalEssencesByDevice}
+          topologyUpdateSeq={topologyUpdateSeq}
+          signalEssenceSeq={signalEssenceSeq}
+          alarmEventSeq={alarmEventSeq}
+          onHydrateLiveState={hydrateStudioState}
+          onExit={() => setActiveView('operations')}
+        />
+      )}
+
       <StatusBar
         hubStatus={hub.status}
         lastEventAt={hub.lastEventAt}
@@ -676,6 +696,7 @@ export function App() {
         authStatus={authStatus}
         labAvailable={labAvailable}
         onOpenLab={() => setLabOpen(true)}
+        onOpenMcrWall={() => setActiveView('mcr-wall')}
         onRefresh={() => void loadSnapshot()}
         onOpenLogin={() => setLoginOpen(true)}
         onLogout={handleLogout}

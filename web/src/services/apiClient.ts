@@ -6,6 +6,8 @@ import type {
   AuthStatus,
   AutomationExecutionRecord,
   AutomationRule,
+  AvailabilityMetricsReport,
+  AvailabilityWindow,
   CaptureRouterSnapshotRequest,
   CommandResult,
   Crosspoint,
@@ -645,5 +647,9 @@ export const apiClient = {
     return request(`/api/notifications/channels/${encodeURIComponent(id)}/test`, {
       method: 'POST',
     });
+  },
+
+  getAvailabilityMetrics(window: AvailabilityWindow = '24h'): Promise<AvailabilityMetricsReport> {
+    return request(`/api/metrics/availability?window=${encodeURIComponent(window)}`);
   },
 };

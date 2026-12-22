@@ -68,6 +68,7 @@ public static class MonitoringEndpoints
         api.MapPost("/salvos/{salvoId}/execute", ExecuteSalvoAsync).RequireAuthorization(BroadcastPolicies.Operator);
 
         api.MapGet("/audit", GetAuditLogsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/metrics/availability", GetAvailabilityMetricsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
 
         return app;
     }
@@ -1696,6 +1697,56 @@ public static class MonitoringEndpoints
             .ConfigureAwait(false);
 
         return Results.Ok(entries);
+    }
+
+    private static async Task<IResult> GetAvailabilityMetricsAsync(
+        string? window,
+        IDeviceRepository deviceRepository,
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        IAlarmRepository alarmRepository,
+        IAlarmHistoryRepository alarmHistoryRepository,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (!AvailabilityCalculator.TryParseWindow(window, out var normalizedWindow, out var duration))
+        {
+            return Results.BadRequest(new { error = "Invalid window. Supported values: 1h, 24h, 7d." });
+        }
+
+        var persisted = await deviceRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var byId = new Dictionary<string, Device>(StringComparer.Ordinal);
+        foreach (var device in persisted)
+        {
+            var driver = deviceRegistry.GetDriver(device.Id);
+            var connState = driver?.ConnectionState
+                ?? stateStore.GetConnectionState(device.Id)
+                ?? device.ConnectionState;
+            byId[device.Id] = device with { ConnectionState = connState };
+        }
+
+        foreach (var driver in deviceRegistry.GetDrivers())
+        {
+            if (!byId.ContainsKey(driver.Device.Id))
+            {
+                byId[driver.Device.Id] = driver.Device with { ConnectionState = driver.ConnectionState };
+            }
+        }
+
+        var history = await alarmHistoryRepository.QueryAsync(deviceId: null, limit: 1000, cancellationToken)
+            .ConfigureAwait(false);
+        var activeAlarms = await alarmRepository.GetAllAsync(deviceId: null, state: null, cancellationToken)
+            .ConfigureAwait(false);
+
+        var report = AvailabilityCalculator.Calculate(
+            normalizedWindow,
+            duration,
+            timeProvider.GetUtcNow(),
+            byId.Values.ToArray(),
+            history,
+            activeAlarms);
+
+        return Results.Ok(report);
     }
 
     private static DeviceSummaryDto ToSummary(

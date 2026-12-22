@@ -191,6 +191,7 @@ interface TopologyViewProps {
   parametersByDevice: Record<string, Parameter[]>;
   routerConfigsByDevice: Record<string, RouterConfigurationSnapshot>;
   authStatus: AuthStatus | null;
+  kioskMode?: boolean;
   topologyUpdateSeq: number;
   signalEssenceSeq: number;
   onInspectDevice: (deviceId: string) => void;
@@ -986,6 +987,7 @@ function TopologyViewInner({
   parametersByDevice,
   routerConfigsByDevice,
   authStatus,
+  kioskMode = false,
   topologyUpdateSeq,
   signalEssenceSeq,
   onInspectDevice,
@@ -1033,9 +1035,10 @@ function TopologyViewInner({
   const traceModeRef = useRef(traceMode);
   traceModeRef.current = traceMode;
 
-  const canEdit = !authStatus?.authEnabled || authStatus.role === 'Admin';
+  const canEdit = !kioskMode && (!authStatus?.authEnabled || authStatus.role === 'Admin');
   const canOperate =
-    !authStatus?.authEnabled || authStatus.role === 'Operator' || authStatus.role === 'Admin';
+    !kioskMode &&
+    (!authStatus?.authEnabled || authStatus.role === 'Operator' || authStatus.role === 'Admin');
 
   const handlePortClick = useCallback(
     (deviceId: string, portIndex: number, isOutputPort: boolean) => {
@@ -1864,13 +1867,15 @@ function TopologyViewInner({
         <div>
           <div className="topology-title-row">
             <h2>Signal Flow Topology</h2>
-            {!canEdit && <span className="badge badge-info">Read-Only</span>}
+            {!canEdit && <span className="badge badge-info">{kioskMode ? 'Kiosk' : 'Read-Only'}</span>}
           </div>
+          {!kioskMode && (
           <p className="panel-subtitle">
             Wire individual input/output ports, trace multi-hop paths, inspect fault impact, and
             persist multi-view layouts.
             {lastSavedAt ? ` Saved ${new Date(lastSavedAt).toLocaleTimeString()}.` : ''}
           </p>
+          )}
         </div>
 
         <div className="topology-toolbar">
