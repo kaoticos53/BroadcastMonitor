@@ -37,6 +37,9 @@ jobs:
       - name: Install web dependencies
         run: npm ci --prefix web
 
+      - name: Run React frontend tests (Vitest)
+        run: npm test --prefix web
+
       - name: Build React frontend
         run: npm run build --prefix web
 
