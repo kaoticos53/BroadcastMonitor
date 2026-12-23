@@ -87,4 +87,36 @@ describe('TopologyContextMenu', () => {
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it('submits FollowUpstream port label mode via onConfigurePortLabel', async () => {
+    const user = userEvent.setup();
+    const onConfigurePortLabel = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    render(
+      <TopologyContextMenu
+        x={120}
+        y={120}
+        target={PORT_UNLOCKED}
+        role="Operator"
+        onClose={onClose}
+        onProbePort={vi.fn().mockResolvedValue(undefined)}
+        onTracePort={vi.fn()}
+        onRenameLabel={vi.fn().mockResolvedValue(undefined)}
+        onConfigurePortLabel={onConfigurePortLabel}
+        onToggleLock={vi.fn().mockResolvedValue(undefined)}
+        onToggleTakeMode={vi.fn().mockResolvedValue(undefined)}
+        onOpenInternalSetup={vi.fn()}
+        onOpenOperations={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('menuitem', { name: 'Rename Label…' }));
+    await user.selectOptions(screen.getByLabelText('Port label mode'), 'FollowUpstream');
+    await user.clear(screen.getByLabelText('New port label'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onConfigurePortLabel).toHaveBeenCalledWith(PORT_UNLOCKED, null, 'FollowUpstream');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

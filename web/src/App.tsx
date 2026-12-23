@@ -53,6 +53,8 @@ import type {
   MediaRecorderState,
   Parameter,
   ParameterChangedEvent,
+  PortLabelMode,
+  ResolvedPortLabel,
   RouterConfigurationSnapshot,
   RouterPort,
   RoutingSalvo,
@@ -66,6 +68,7 @@ import type {
   UmdUpdate,
   UpsertAutomationRuleRequest,
   UpsertDeviceRequest,
+  UpsertPortLabelConfigRequest,
   UpsertSalvoRequest,
 } from './types/broadcast';
 
@@ -92,6 +95,7 @@ export function App() {
   const [portsByDevice, setPortsByDevice] = useState<Record<string, RouterPort[]>>({});
   const [crosspointsByDevice, setCrosspointsByDevice] = useState<Record<string, Crosspoint[]>>({});
   const [routerConfigByDevice, setRouterConfigByDevice] = useState<Record<string, RouterConfigurationSnapshot>>({});
+  const [resolvedPortLabelsByDevice, setResolvedPortLabelsByDevice] = useState<Record<string, ResolvedPortLabel[]>>({});
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
   const [switcherByDevice, setSwitcherByDevice] = useState<Record<string, SwitcherState>>({});
   const [recorderByDevice, setRecorderByDevice] = useState<Record<string, MediaRecorderState>>({});
@@ -224,6 +228,9 @@ export function App() {
       if (live.routerConfigsByDevice) {
         setRouterConfigByDevice((prev) => ({ ...prev, ...live.routerConfigsByDevice }));
       }
+      if (live.resolvedPortLabelsByDevice) {
+        setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+      }
       return;
     } catch {
       // Fall back to per-device REST endpoints (e.g. if an older API instance is running).
@@ -313,6 +320,14 @@ export function App() {
         });
         return { ...prev, [event.deviceId]: next };
       });
+      void apiClient
+        .getTopologyLiveState()
+        .then((live) => {
+          if (live.resolvedPortLabelsByDevice) {
+            setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+          }
+        })
+        .catch(() => {});
     },
     onRouterInventoryChanged: (event) => {
       setPortsByDevice((prev) => ({ ...prev, [event.deviceId]: event.ports }));
@@ -357,6 +372,16 @@ export function App() {
         const next = [event.execution, ...prev.filter((e) => e.id !== event.execution.id)];
         return next.slice(0, 100);
       });
+    },
+    onPortLabelChanged: () => {
+      void apiClient
+        .getTopologyLiveState()
+        .then((live) => {
+          if (live.resolvedPortLabelsByDevice) {
+            setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+          }
+        })
+        .catch(() => {});
     },
     onReconnected: () => {
       void loadSnapshot();
@@ -533,6 +558,44 @@ export function App() {
       setPortsByDevice((prev) => ({ ...prev, [deviceId]: ports }));
     },
     [],
+  );
+
+  const handleConfigurePortLabelForDevice = useCallback(
+    async (deviceId: string, payload: UpsertPortLabelConfigRequest) => {
+      await apiClient.upsertPortLabel(deviceId, payload);
+      const live = await apiClient.getTopologyLiveState();
+      if (live.portsByDevice[deviceId]) {
+        setPortsByDevice((prev) => ({ ...prev, [deviceId]: live.portsByDevice[deviceId] }));
+      }
+      if (live.resolvedPortLabelsByDevice) {
+        setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+      }
+    },
+    [],
+  );
+
+  const handleQuickConfigurePortLabel = useCallback(
+    async (
+      deviceId: string,
+      info: {
+        direction: 'Input' | 'Output';
+        portIndex: number;
+        level: string;
+        fixedLabel: string | null;
+        mode: PortLabelMode;
+        syncToHardware?: boolean;
+      },
+    ) => {
+      await handleConfigurePortLabelForDevice(deviceId, {
+        direction: info.direction,
+        portIndex: info.portIndex,
+        level: info.level,
+        fixedLabel: info.fixedLabel,
+        mode: info.mode,
+        syncToHardware: info.syncToHardware,
+      });
+    },
+    [handleConfigurePortLabelForDevice],
   );
 
   const handleSetTakeModeForDevice = useCallback(
@@ -714,6 +777,7 @@ export function App() {
             routerConfigsByDevice={routerConfigByDevice}
             switcherByDevice={switcherByDevice}
             signalEssencesByDevice={signalEssencesByDevice}
+            resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
             topologyUpdateSeq={topologyUpdateSeq}
             signalEssenceSeq={signalEssenceSeq}
             alarmEventSeq={alarmEventSeq}
@@ -824,6 +888,7 @@ export function App() {
               talliesByDevice={talliesByDevice}
               switcherByDevice={switcherByDevice}
               signalEssencesByDevice={signalEssencesByDevice}
+              resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
               salvos={salvos}
               authStatus={authStatus}
               onHydrate={hydrateStudioState}
@@ -849,6 +914,7 @@ export function App() {
               talliesByDevice={talliesByDevice}
               parametersByDevice={parametersByDevice}
               routerConfigsByDevice={routerConfigByDevice}
+              resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
               authStatus={authStatus}
               topologyUpdateSeq={topologyUpdateSeq}
               signalEssenceSeq={signalEssenceSeq}
@@ -861,6 +927,7 @@ export function App() {
               onQuickRoute={handleRouteForDevice}
               onQuickToggleLock={handleToggleLockForDevice}
               onQuickSetPortLabel={handleSetPortLabelForDevice}
+              onQuickConfigurePortLabel={handleQuickConfigurePortLabel}
               onQuickSetTakeMode={handleSetTakeModeForDevice}
               onSetSignalState={handleSetSignalState}
             />
@@ -900,6 +967,7 @@ export function App() {
                 device={selectedDevice}
                 ports={portsByDevice[selectedDevice.id] ?? []}
                 crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
+                resolvedPortLabels={resolvedPortLabelsByDevice[selectedDevice.id]}
                 error={panelError}
                 isAdmin={!authStatus?.authEnabled || authStatus.role === 'Admin'}
                 onRoute={handleRoute}

@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
-import type { Crosspoint, DeviceSummary, RouterPort } from '../types/broadcast';
+import type { Crosspoint, DeviceSummary, ResolvedPortLabel, RouterPort } from '../types/broadcast';
 
 interface RouterMatrixPanelProps {
   device: DeviceSummary;
   ports: RouterPort[];
   crosspoints: Crosspoint[];
+  resolvedPortLabels?: ResolvedPortLabel[];
   error: string | null;
   isAdmin?: boolean;
   onRoute: (destinationIndex: number, sourceIndex: number, level: string) => Promise<void>;
@@ -13,7 +14,7 @@ interface RouterMatrixPanelProps {
 }
 
 type MatrixViewMode = 'xy' | 'table';
-type LabelDisplayMode = 'mnemonic' | 'number';
+type LabelDisplayMode = 'mnemonic' | 'traced' | 'number';
 
 interface HoveredCell {
   outIndex: number;
@@ -24,11 +25,17 @@ function formatPortMnemonic(port: RouterPort): string {
   return port.label.trim() || String(port.index + 1);
 }
 
+function makeResolvedKey(direction: 'Input' | 'Output', level: string, index: number): string {
+  return `${direction}|${level.toLowerCase()}|${index}`;
+}
+
 interface XyMatrixGridProps {
   labelMode: LabelDisplayMode;
+  selectedLevel: string;
   filteredInputs: RouterPort[];
   filteredOutputs: RouterPort[];
   crosspointByDest: Map<number, Crosspoint>;
+  resolvedByKey: Map<string, ResolvedPortLabel>;
   canLock: boolean;
   isAdmin: boolean;
   hasForceUnlock: boolean;
@@ -42,9 +49,11 @@ interface XyMatrixGridProps {
 
 const XyMatrixGrid = memo(function XyMatrixGrid({
   labelMode,
+  selectedLevel,
   filteredInputs,
   filteredOutputs,
   crosspointByDest,
+  resolvedByKey,
   canLock,
   isAdmin,
   hasForceUnlock,
@@ -86,19 +95,30 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
             <th className="xy-corner" title="Outputs (rows) / Inputs (columns)">
               O/I
             </th>
-            {filteredInputs.map((input) => (
-              <th
-                key={input.index}
-                className="xy-col-header"
-                title={`IN ${input.index + 1}: ${input.label}`}
-              >
-                {isNumberMode ? (
-                  <span className="xy-port-index mono">{input.index + 1}</span>
-                ) : (
-                  <span className="xy-port-label">{formatPortMnemonic(input)}</span>
-                )}
-              </th>
-            ))}
+            {filteredInputs.map((input) => {
+              const resolved = resolvedByKey.get(
+                makeResolvedKey('Input', input.level || selectedLevel, input.index),
+              );
+              const tracedLabel = resolved?.isLostOrImpacted
+                ? 'NO SIGNAL'
+                : (resolved?.tracedSourceLabel ?? resolved?.effectiveLabel ?? formatPortMnemonic(input));
+              const colDisplay = labelMode === 'traced' ? tracedLabel : formatPortMnemonic(input);
+              const titleText = `IN ${input.index + 1}: ${input.label}${
+                resolved?.tracedSourceLabel && resolved.tracedSourceLabel !== input.label
+                  ? ` ← ${resolved.tracedSourceLabel}`
+                  : ''
+              }`;
+
+              return (
+                <th key={input.index} className="xy-col-header" title={titleText}>
+                  {isNumberMode ? (
+                    <span className="xy-port-index mono">{input.index + 1}</span>
+                  ) : (
+                    <span className="xy-port-label">{colDisplay}</span>
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody onMouseOver={handleMouseOver} onMouseLeave={handleMouseLeave}>
@@ -116,18 +136,28 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
                   ? 'Locked by another client (L)'
                   : `Lock ${output.label}`;
 
+            const resolvedOut = resolvedByKey.get(
+              makeResolvedKey('Output', output.level || selectedLevel, output.index),
+            );
+            const tracedOutLabel = resolvedOut?.isLostOrImpacted
+              ? 'NO SIGNAL'
+              : (resolvedOut?.tracedSourceLabel ?? resolvedOut?.effectiveLabel ?? formatPortMnemonic(output));
+            const rowDisplay = labelMode === 'traced' ? tracedOutLabel : formatPortMnemonic(output);
+
             return (
               <tr key={output.index} className={isLocked ? 'xy-row-locked' : undefined}>
                 <th
                   scope="row"
                   className="xy-row-header"
-                  title={`OUT ${output.index + 1}: ${output.label}${isLocked ? ` (Locked: ${ownership})` : ''}`}
+                  title={`OUT ${output.index + 1}: ${output.label}${
+                    resolvedOut?.tracedSourceLabel ? ` ← ${resolvedOut.tracedSourceLabel}` : ''
+                  }${isLocked ? ` (Locked: ${ownership})` : ''}`}
                 >
                   <div className="xy-row-title">
                     {isNumberMode ? (
                       <span className="xy-port-index mono">{output.index + 1}</span>
                     ) : (
-                      <span className="xy-port-label">{formatPortMnemonic(output)}</span>
+                      <span className="xy-port-label">{rowDisplay}</span>
                     )}
                   </div>
                   {canLock ? (
@@ -229,6 +259,7 @@ export function RouterMatrixPanel({
   device,
   ports,
   crosspoints,
+  resolvedPortLabels,
   error,
   isAdmin = false,
   onRoute,
@@ -401,6 +432,14 @@ export function RouterMatrixPanel({
   const sourceLabel = (index: number): string =>
     inputLabelByIndex.get(index) ?? `Input ${index + 1}`;
 
+  const resolvedByKey = useMemo(() => {
+    const map = new Map<string, ResolvedPortLabel>();
+    for (const r of resolvedPortLabels ?? []) {
+      map.set(makeResolvedKey(r.direction, r.level, r.portIndex), r);
+    }
+    return map;
+  }, [resolvedPortLabels]);
+
   const hoveredSummary = useMemo(() => {
     if (!hoveredCell) return null;
     const input = inputByIndex.get(hoveredCell.inIndex);
@@ -409,9 +448,19 @@ export function RouterMatrixPanel({
     const xpt = crosspointByDest.get(output.index);
     const isActive = xpt?.sourceIndex === input.index;
     const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+    const resolvedIn = resolvedByKey.get(makeResolvedKey('Input', input.level || selectedLevel, input.index));
+    const resolvedOut = resolvedByKey.get(makeResolvedKey('Output', output.level || selectedLevel, output.index));
+    const inTag =
+      resolvedIn?.tracedSourceLabel && resolvedIn.tracedSourceLabel !== input.label
+        ? `${input.label} ← ${resolvedIn.tracedSourceLabel}`
+        : input.label;
+    const outTag =
+      resolvedOut?.tracedSourceLabel && resolvedOut.tracedSourceLabel !== output.label
+        ? `${output.label} ← ${resolvedOut.tracedSourceLabel}`
+        : output.label;
     const status = isLocked ? ' [Locked]' : isActive ? ' [Active]' : '';
-    return `IN ${input.index + 1} (${input.label}) → OUT ${output.index + 1} (${output.label})${status}`;
-  }, [hoveredCell, inputByIndex, outputByIndex, crosspointByDest]);
+    return `IN ${input.index + 1} (${inTag}) → OUT ${output.index + 1} (${outTag})${status}`;
+  }, [hoveredCell, inputByIndex, outputByIndex, crosspointByDest, resolvedByKey, selectedLevel]);
 
   const handleHoverCell = useCallback((cell: HoveredCell | null) => {
     setHoveredCell((prev) => {
@@ -585,6 +634,15 @@ export function RouterMatrixPanel({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={labelMode === 'traced'}
+                  className={`btn btn-sm ${labelMode === 'traced' ? 'btn-primary' : 'btn-secondary'}`}
+                  title="Show upstream traced signal names"
+                  onClick={() => setLabelMode('traced')}
+                >
+                  Traced
+                </button>
+                <button
+                  type="button"
                   aria-pressed={labelMode === 'number'}
                   className={`btn btn-sm ${labelMode === 'number' ? 'btn-primary' : 'btn-secondary'}`}
                   title="Show port numbers only"
@@ -612,9 +670,11 @@ export function RouterMatrixPanel({
       ) : viewMode === 'xy' ? (
         <XyMatrixGrid
           labelMode={labelMode}
+          selectedLevel={selectedLevel}
           filteredInputs={filteredInputs}
           filteredOutputs={filteredOutputs}
           crosspointByDest={crosspointByDest}
+          resolvedByKey={resolvedByKey}
           canLock={canLock}
           isAdmin={isAdmin}
           hasForceUnlock={Boolean(onForceUnlock)}

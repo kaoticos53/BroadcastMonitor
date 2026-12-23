@@ -522,12 +522,56 @@ export interface TopologyUpdatedEvent {
   updatedAt: string;
 }
 
+export type PortLabelMode = 'Fixed' | 'FollowUpstream';
+
+export interface PortLabelConfig {
+  deviceId: string;
+  direction: RouterPortDirection;
+  level: string;
+  portIndex: number;
+  fixedLabel?: string | null;
+  mode: PortLabelMode;
+  updatedAt?: string | null;
+}
+
+export interface ResolvedPortLabel {
+  deviceId: string;
+  direction: RouterPortDirection;
+  level: string;
+  portIndex: number;
+  fixedLabel?: string | null;
+  nativeLabel?: string | null;
+  tracedSourceLabel?: string | null;
+  tracedSourceDeviceId?: string | null;
+  tracedSourcePortIndex?: number | null;
+  mode: PortLabelMode;
+  effectiveLabel: string;
+  isLostOrImpacted: boolean;
+}
+
+export interface PortLabelChangedEvent {
+  deviceId: string;
+  config?: PortLabelConfig | null;
+  occurredAt: string;
+  deletedKey?: string | null;
+}
+
+export interface UpsertPortLabelConfigRequest {
+  direction: RouterPortDirection;
+  portIndex: number;
+  fixedLabel?: string | null;
+  mode: PortLabelMode;
+  level?: string;
+  syncToHardware?: boolean;
+}
+
 export interface TopologyLiveState {
   portsByDevice: Record<string, RouterPort[]>;
   crosspointsByDevice: Record<string, Crosspoint[]>;
   talliesByDevice: Record<string, UmdUpdate[]>;
   parametersByDevice: Record<string, Parameter[]>;
   routerConfigsByDevice?: Record<string, RouterConfigurationSnapshot>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
 }
 
 export interface SalvoEntry {

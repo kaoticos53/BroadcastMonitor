@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   Crosspoint,
   DeviceSummary,
+  ResolvedPortLabel,
   RouterPort,
   RoutingSalvo,
   SalvoExecutionResult,
@@ -22,6 +23,7 @@ interface VirtualStudioViewProps {
   talliesByDevice: Record<string, UmdUpdate[]>;
   switcherByDevice: Record<string, SwitcherState>;
   signalEssencesByDevice?: Record<string, SignalEssence[]>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
   salvos: RoutingSalvo[];
   authStatus: AuthStatus | null;
   onHydrate: () => Promise<void>;
@@ -52,6 +54,7 @@ export function VirtualStudioView({
   talliesByDevice,
   switcherByDevice,
   signalEssencesByDevice,
+  resolvedPortLabelsByDevice,
   salvos,
   authStatus,
   onHydrate,
@@ -81,6 +84,7 @@ export function VirtualStudioView({
         crosspointsByDevice={crosspointsByDevice}
         switcherByDevice={switcherByDevice}
         signalEssencesByDevice={signalEssencesByDevice}
+        resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
         canOperate={canOperate}
         onSendTally={onSendTally}
       />

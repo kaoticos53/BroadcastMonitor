@@ -188,4 +188,52 @@ describe('RouterMatrixPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Route CAM 2 to AUX 1' }));
     expect(onRoute).toHaveBeenCalledWith(2, 1, 'Video');
   });
+
+  it('supports Traced mode showing upstream traced signal labels', async () => {
+    const user = userEvent.setup();
+    render(
+      <RouterMatrixPanel
+        device={DEVICE}
+        ports={PORTS}
+        crosspoints={CROSSPOINTS}
+        resolvedPortLabels={[
+          {
+            deviceId: 'vh-1',
+            direction: 'Input',
+            level: 'Video',
+            portIndex: 0,
+            fixedLabel: 'CAM 1',
+            nativeLabel: 'CAM 1',
+            tracedSourceLabel: 'STUDIO A CAM 1',
+            mode: 'Fixed',
+            effectiveLabel: 'CAM 1',
+            isLostOrImpacted: false,
+          },
+          {
+            deviceId: 'vh-1',
+            direction: 'Output',
+            level: 'Video',
+            portIndex: 2,
+            fixedLabel: 'AUX 1',
+            nativeLabel: 'AUX 1',
+            tracedSourceLabel: 'STUDIO A CAM 1',
+            mode: 'FollowUpstream',
+            effectiveLabel: 'STUDIO A CAM 1',
+            isLostOrImpacted: false,
+          },
+        ]}
+        error={null}
+        isAdmin={false}
+        onRoute={vi.fn().mockResolvedValue(undefined)}
+        onToggleLock={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    const labelGroup = screen.getByRole('group', { name: 'Port label mode' });
+    await user.click(within(labelGroup).getByRole('button', { name: 'Traced' }));
+
+    const table = screen.getByRole('table', { name: 'XY router crosspoint matrix' });
+    expect(within(table).getAllByText('STUDIO A CAM 1').length).toBeGreaterThanOrEqual(2);
+    expect(within(table).getByTitle(/OUT 3: AUX 1 ← STUDIO A CAM 1/)).toBeInTheDocument();
+  });
 });

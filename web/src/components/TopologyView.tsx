@@ -31,7 +31,9 @@ import type {
   Parameter,
   PortCompatibilityResult,
   PortHardwareStatus,
+  PortLabelMode,
   PortMediaType,
+  ResolvedPortLabel,
   RouterConfigurationSnapshot,
   RouterLockOwnership,
   RouterPort,
@@ -146,6 +148,9 @@ interface InputPortDisplay {
   mediaType?: PortMediaType;
   mediaLabel?: string;
   hardwareStatus?: PortHardwareStatus;
+  tracedSourceLabel?: string;
+  labelMode?: PortLabelMode;
+  isLostOrImpacted?: boolean;
 }
 
 interface OutputPortDisplay {
@@ -160,6 +165,9 @@ interface OutputPortDisplay {
   mediaLabel?: string;
   hardwareStatus?: PortHardwareStatus;
   serialDirection?: SerialPortDirection;
+  tracedSourceLabel?: string;
+  labelMode?: PortLabelMode;
+  isLostOrImpacted?: boolean;
 }
 
 interface FlowNodeData extends Record<string, unknown> {
@@ -198,6 +206,7 @@ interface FlowNodeData extends Record<string, unknown> {
       portLabel: string;
       direction: 'Input' | 'Output';
       group: PortGroup;
+      portLabelMode?: PortLabelMode;
       isLocked: boolean;
       lockOwnership?: RouterLockOwnership;
     },
@@ -214,6 +223,7 @@ interface TopologyViewProps {
   talliesByDevice: Record<string, UmdUpdate[]>;
   parametersByDevice: Record<string, Parameter[]>;
   routerConfigsByDevice: Record<string, RouterConfigurationSnapshot>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
   authStatus: AuthStatus | null;
   kioskMode?: boolean;
   topologyUpdateSeq: number;
@@ -235,6 +245,17 @@ interface TopologyViewProps {
     forceUnlock?: boolean,
   ) => Promise<void>;
   onQuickSetPortLabel?: (deviceId: string, payload: SetPortLabelRequest) => Promise<void>;
+  onQuickConfigurePortLabel?: (
+    deviceId: string,
+    payload: {
+      direction: 'Input' | 'Output';
+      portIndex: number;
+      level: string;
+      fixedLabel: string | null;
+      mode: PortLabelMode;
+      syncToHardware?: boolean;
+    },
+  ) => Promise<void>;
   onQuickSetTakeMode?: (deviceId: string, payload: SetTakeModeRequest) => Promise<void>;
   onSetSignalState?: (deviceId: string, payload: SetSignalStateRequest) => Promise<void>;
 }
@@ -421,7 +442,14 @@ export function buildDevicePorts(
   talliesByDevice: Record<string, UmdUpdate[]>,
   blueprint?: DeviceBlueprint | null,
   routerConfig?: RouterConfigurationSnapshot | null,
+  resolvedPortLabels?: ResolvedPortLabel[],
 ): { inputPorts: InputPortDisplay[]; outputPorts: OutputPortDisplay[] } {
+  const resolvedMap = new Map<string, ResolvedPortLabel>();
+  for (const r of resolvedPortLabels ?? []) {
+    resolvedMap.set(`${r.direction}|${r.level.toLowerCase()}|${r.portIndex}`, r);
+  }
+  const getResolved = (direction: 'Input' | 'Output', level: string, index: number) =>
+    resolvedMap.get(`${direction}|${level.toLowerCase()}|${index}`);
   const bpPorts = blueprint?.ports ?? [];
   const isNonVideoMedia = (m?: PortMediaType) =>
     m === 'Genlock' ||
@@ -458,6 +486,8 @@ export function buildDevicePorts(
 
     const inputDisplays: InputPortDisplay[] = inputs.map((p) => {
       const group = groupFromLevel(p.level);
+      const level = p.level || levelFromGroup(group);
+      const resolved = getResolved('Input', level, p.index);
       const bpPort = group === 'video' ? findBpPort('Input', p.index) : undefined;
       const hwStatus =
         group === 'video' ? routerConfig?.videoInputStatuses[String(p.index)] : undefined;
@@ -469,12 +499,15 @@ export function buildDevicePorts(
             : bpPort?.mediaType;
       return {
         index: p.index,
-        label: p.label,
+        label: resolved?.effectiveLabel ?? p.label,
         group,
         handleId: inputPortHandleId(p.index, group),
         mediaType,
         mediaLabel: formatPortMediaLabel(mediaType) || undefined,
         hardwareStatus: hwStatus,
+        tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+        labelMode: resolved?.mode,
+        isLostOrImpacted: resolved?.isLostOrImpacted,
       };
     });
 
@@ -511,10 +544,11 @@ export function buildDevicePorts(
             : bpPort?.mediaType;
       const serialDirection =
         group === 'serial' ? routerConfig?.serialPortDirections[String(p.index)] : undefined;
+      const resolved = getResolved('Output', p.level || levelFromGroup(group), p.index);
 
       return {
         index: p.index,
-        label: p.label,
+        label: resolved?.effectiveLabel ?? p.label,
         group,
         handleId: outputPortHandleId(p.index, group),
         isLocked,
@@ -524,6 +558,9 @@ export function buildDevicePorts(
         mediaLabel: formatPortMediaLabel(mediaType) || undefined,
         hardwareStatus: hwStatus,
         serialDirection,
+        tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+        labelMode: resolved?.mode,
+        isLostOrImpacted: resolved?.isLostOrImpacted,
       };
     });
 
@@ -862,6 +899,7 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                                   portLabel: inPort.label,
                                   direction: 'Input',
                                   group: inPort.group,
+                                  portLabelMode: inPort.labelMode,
                                   isLocked: false,
                                 });
                               }
@@ -883,6 +921,21 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               />
                             )}
                             <span className="flow-port-label">{inPort.label}</span>
+                            {inPort.isLostOrImpacted ? (
+                              <span className="flow-port-los-tag" title="Signal lost or impacted">
+                                LOS
+                              </span>
+                            ) : (
+                              inPort.tracedSourceLabel &&
+                              inPort.tracedSourceLabel !== inPort.label && (
+                                <span
+                                  className="flow-port-traced-tag"
+                                  title={`Upstream source: ${inPort.tracedSourceLabel}`}
+                                >
+                                  ← {inPort.tracedSourceLabel}
+                                </span>
+                              )
+                            )}
                             {inHw && (
                               <span className={`port-hw-pill ${inHw.cls}`} title={inHw.title}>
                                 {inHw.text}
@@ -925,6 +978,7 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                                   portLabel: outPort.label,
                                   direction: 'Output',
                                   group: outPort.group,
+                                  portLabelMode: outPort.labelMode,
                                   isLocked: Boolean(outPort.isLocked),
                                   lockOwnership: outPort.lockOwnership,
                                 });
@@ -954,6 +1008,21 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                             )}
                             {outPort.mediaLabel && (
                               <span className="port-media-tag">{outPort.mediaLabel}</span>
+                            )}
+                            {outPort.isLostOrImpacted ? (
+                              <span className="flow-port-los-tag" title="Signal lost or impacted">
+                                LOS
+                              </span>
+                            ) : (
+                              outPort.tracedSourceLabel &&
+                              outPort.tracedSourceLabel !== outPort.label && (
+                                <span
+                                  className="flow-port-traced-tag"
+                                  title={`Upstream source: ${outPort.tracedSourceLabel}`}
+                                >
+                                  ← {outPort.tracedSourceLabel}
+                                </span>
+                              )
                             )}
                             <span className="flow-port-label">{outPort.label}</span>
                             <span className="flow-port-index mono">{outPort.index}</span>
@@ -1074,6 +1143,7 @@ function TopologyViewInner({
   talliesByDevice,
   parametersByDevice,
   routerConfigsByDevice,
+  resolvedPortLabelsByDevice,
   authStatus,
   kioskMode = false,
   topologyUpdateSeq,
@@ -1084,6 +1154,7 @@ function TopologyViewInner({
   onQuickRoute,
   onQuickToggleLock,
   onQuickSetPortLabel,
+  onQuickConfigurePortLabel,
   onQuickSetTakeMode,
   onSetSignalState,
 }: TopologyViewProps) {
@@ -1253,6 +1324,7 @@ function TopologyViewInner({
         talliesByDevice,
         blueprintsByDeviceId.get(device.id),
         routerConfigsByDevice[device.id] ?? null,
+        resolvedPortLabelsByDevice?.[device.id],
       );
       const totalPortCount = raw.inputPorts.length + raw.outputPorts.length;
       const maxVideoIdx = Math.max(
@@ -1298,6 +1370,7 @@ function TopologyViewInner({
     talliesByDevice,
     blueprintsByDeviceId,
     routerConfigsByDevice,
+    resolvedPortLabelsByDevice,
     portFilterByDevice,
     connectedHandlesByNode,
   ]);
@@ -1553,11 +1626,13 @@ function TopologyViewInner({
                       portLabel: info.portLabel,
                       direction: info.direction,
                       level,
+                      portLabelMode: info.portLabelMode,
                       isLocked: info.isLocked,
                       lockOwnership: info.lockOwnership,
                       canConfigureLabels:
-                        Boolean(onQuickSetPortLabel) &&
-                        device.capabilities.includes('RouterConfigurationControl'),
+                        Boolean(onQuickConfigurePortLabel) ||
+                        (Boolean(onQuickSetPortLabel) &&
+                          device.capabilities.includes('RouterConfigurationControl')),
                       canLockOutputs:
                         Boolean(onQuickToggleLock) &&
                         device.capabilities.includes('RouterLockControl'),
@@ -2422,6 +2497,23 @@ function TopologyViewInner({
               level: target.level,
             });
           }}
+          onConfigurePortLabel={
+            onQuickConfigurePortLabel
+              ? async (target, fixedLabel, mode) => {
+                  const dev = devicesById.get(target.deviceId);
+                  await onQuickConfigurePortLabel(target.deviceId, {
+                    direction: target.direction,
+                    portIndex: target.portIndex,
+                    level: target.level,
+                    fixedLabel,
+                    mode,
+                    syncToHardware: Boolean(
+                      fixedLabel && dev?.capabilities.includes('RouterConfigurationControl'),
+                    ),
+                  });
+                }
+              : undefined
+          }
           onToggleLock={async (target, isLocked, forceUnlock) => {
             if (!onQuickToggleLock) return;
             await onQuickToggleLock(

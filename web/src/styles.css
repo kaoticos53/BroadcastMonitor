@@ -2318,6 +2318,25 @@ th {
   border: 1px solid rgba(57, 197, 207, 0.45);
 }
 
+.flow-port-traced-tag {
+  font-size: 0.56rem;
+  color: var(--accent, #58a6ff);
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flow-port-los-tag {
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: #ff948e;
+  background: rgba(248, 81, 73, 0.18);
+  border: 1px solid rgba(248, 81, 73, 0.45);
+  border-radius: 3px;
+  padding: 0 0.2rem;
+}
+
 .port-dir-ctrl {
   background: rgba(163, 113, 247, 0.22);
   color: #d2a8ff;

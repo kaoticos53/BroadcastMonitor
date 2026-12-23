@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type {
   Crosspoint,
   DeviceSummary,
+  ResolvedPortLabel,
   RouterPort,
   SendUmdRequest,
   SignalEssence,
@@ -17,6 +18,7 @@ interface MultiviewerWallPanelProps {
   crosspointsByDevice: Record<string, Crosspoint[]>;
   switcherByDevice: Record<string, SwitcherState>;
   signalEssencesByDevice?: Record<string, SignalEssence[]>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
   canOperate: boolean;
   onSendTally: (deviceId: string, payload: SendUmdRequest) => Promise<void>;
 }
@@ -47,6 +49,7 @@ export function MultiviewerWallPanel({
   crosspointsByDevice,
   switcherByDevice,
   signalEssencesByDevice,
+  resolvedPortLabelsByDevice,
   canOperate,
   onSendTally,
 }: MultiviewerWallPanelProps) {
@@ -89,10 +92,17 @@ export function MultiviewerWallPanel({
     if (selectedTallyId && tallyDevices.some((d) => d.id === selectedTallyId)) {
       const updates = talliesByDevice[selectedTallyId] ?? [];
       const byIdx = new Map(updates.map((u) => [u.index, u]));
+      const resolvedByIdx = new Map(
+        (resolvedPortLabelsByDevice?.[selectedTallyId] ?? [])
+          .filter((r) => r.direction === 'Input' && r.level.toLowerCase() === 'video')
+          .map((r) => [r.portIndex, r]),
+      );
       return Array.from({ length: tileCount }, (_, idx) => {
         const umd = byIdx.get(idx);
-        const title = umd?.text || `WIN ${idx + 1}`;
+        const resolved = resolvedByIdx.get(idx);
+        const title = resolved?.effectiveLabel || umd?.text || `WIN ${idx + 1}`;
         const ess = matchEssence(title, idx);
+        const isLos = Boolean(resolved?.isLostOrImpacted || ess?.presence === 'LossOfSignal');
         return {
           index: idx,
           screen: umd?.screen ?? 0,
@@ -101,12 +111,12 @@ export function MultiviewerWallPanel({
           leftTally: umd?.leftTally ?? 'Off',
           rightTally: umd?.rightTally ?? 'Off',
           isTallyBacked: true,
-          signalChip: ess
-            ? ess.presence === 'LossOfSignal'
-              ? 'NO SIGNAL'
-              : `${ess.videoFormat} · ${ess.presence === 'Present' ? 'LIVE' : ess.presence.toUpperCase()}`
-            : undefined,
-          isLos: ess?.presence === 'LossOfSignal',
+          signalChip: isLos
+            ? 'NO SIGNAL'
+            : ess
+              ? `${ess.videoFormat} · ${ess.presence === 'Present' ? 'LIVE' : ess.presence.toUpperCase()}`
+              : undefined,
+          isLos,
         };
       });
     }
@@ -134,6 +144,11 @@ export function MultiviewerWallPanel({
 
     const rDevice = routerDevices[0];
     const rPorts = rDevice ? portsByDevice[rDevice.id] ?? [] : [];
+    const rResolvedOut = new Map(
+      (rDevice ? resolvedPortLabelsByDevice?.[rDevice.id] ?? [] : [])
+        .filter((r) => r.direction === 'Output' && r.level.toLowerCase() === 'video')
+        .map((r) => [r.portIndex, r]),
+    );
     const inputs = rPorts.filter((p) => p.direction === 'Input');
     const outputs = rPorts
       .filter((p) => p.direction === 'Output')
@@ -144,10 +159,13 @@ export function MultiviewerWallPanel({
 
     return Array.from({ length: tileCount }, (_, idx) => {
       const out = outputs[idx];
+      const resolved = out ? rResolvedOut.get(out.index) : undefined;
       const xpt = out ? xptByDest.get(out.index) : undefined;
-      const srcLabel = xpt ? inputByIdx.get(xpt.sourceIndex) ?? `IN ${xpt.sourceIndex}` : '—';
-      const isPgm = out?.label.toUpperCase().includes('PGM');
-      const isPvw = out?.label.toUpperCase().includes('PVW');
+      const srcLabel =
+        resolved?.tracedSourceLabel ??
+        (xpt ? inputByIdx.get(xpt.sourceIndex) ?? `IN ${xpt.sourceIndex}` : '—');
+      const isPgm = (resolved?.effectiveLabel ?? out?.label ?? '').toUpperCase().includes('PGM');
+      const isPvw = (resolved?.effectiveLabel ?? out?.label ?? '').toUpperCase().includes('PVW');
       const tally: TallyState = out?.isLocked
         ? 'Amber'
         : isPgm
@@ -158,15 +176,17 @@ export function MultiviewerWallPanel({
       return {
         index: idx,
         screen: 0,
-        title: out ? out.label : `PIP ${idx + 1}`,
+        title: resolved?.effectiveLabel ?? (out ? out.label : `PIP ${idx + 1}`),
         subtitle: out ? `SRC: ${srcLabel}${out.isLocked ? ' 🔒' : ''}` : 'NO FEED',
         leftTally: tally,
         rightTally: tally,
         isTallyBacked: false,
+        isLos: resolved?.isLostOrImpacted,
       };
     });
   }, [
     allEssences,
+    resolvedPortLabelsByDevice,
     selectedTallyId,
     tallyDevices,
     talliesByDevice,

@@ -27,6 +27,7 @@ public class AppDbContext : DbContext
     public DbSet<AutomationExecutionEntity> AutomationExecutions => Set<AutomationExecutionEntity>();
     public DbSet<RouterSnapshotEntity> RouterSnapshots => Set<RouterSnapshotEntity>();
     public DbSet<NotificationChannelEntity> NotificationChannels => Set<NotificationChannelEntity>();
+    public DbSet<PortLabelEntity> PortLabels => Set<PortLabelEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -212,6 +213,22 @@ public class AppDbContext : DbContext
             entity.Property(e => e.CooldownSeconds).IsRequired();
             entity.Property(e => e.Enabled).IsRequired();
             entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+        });
+
+        modelBuilder.Entity<PortLabelEntity>(entity =>
+        {
+            entity.ToTable("PortLabels");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.DeviceId).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Direction).HasConversion<int>().IsRequired();
+            entity.Property(e => e.Level).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.PortIndex).IsRequired();
+            entity.Property(e => e.FixedLabel).HasMaxLength(256);
+            entity.Property(e => e.Mode).HasConversion<int>().IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => e.DeviceId);
         });
     }
 }

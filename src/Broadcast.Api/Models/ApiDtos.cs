@@ -78,7 +78,8 @@ public sealed record TopologyLiveStateDto(
     IReadOnlyDictionary<string, IReadOnlyList<Crosspoint>> CrosspointsByDevice,
     IReadOnlyDictionary<string, IReadOnlyList<UmdUpdate>> TalliesByDevice,
     IReadOnlyDictionary<string, IReadOnlyList<Parameter>> ParametersByDevice,
-    IReadOnlyDictionary<string, RouterConfigurationSnapshot>? RouterConfigsByDevice = null);
+    IReadOnlyDictionary<string, RouterConfigurationSnapshot>? RouterConfigsByDevice = null,
+    IReadOnlyDictionary<string, IReadOnlyList<ResolvedPortLabel>>? ResolvedPortLabelsByDevice = null);
 
 public sealed record ValidateTopologyLinkRequest(
     string? SourceBlueprintId,
@@ -105,6 +106,14 @@ public sealed record SetPortLabelRequest(
     int Index,
     string Label,
     string Level = "Video");
+
+public sealed record UpsertPortLabelConfigRequest(
+    RouterPortDirection Direction,
+    int PortIndex,
+    string? FixedLabel,
+    PortLabelMode Mode = PortLabelMode.Fixed,
+    string Level = "Video",
+    bool SyncToHardware = false);
 
 public sealed record SetTakeModeRequest(
     bool Enabled,

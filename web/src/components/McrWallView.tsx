@@ -7,6 +7,7 @@ import type {
   Crosspoint,
   DeviceSummary,
   Parameter,
+  ResolvedPortLabel,
   RouterConfigurationSnapshot,
   RouterPort,
   SignalEssence,
@@ -28,6 +29,7 @@ interface McrWallViewProps {
   routerConfigsByDevice: Record<string, RouterConfigurationSnapshot>;
   switcherByDevice: Record<string, SwitcherState>;
   signalEssencesByDevice: Record<string, SignalEssence[]>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
   topologyUpdateSeq: number;
   signalEssenceSeq: number;
   alarmEventSeq: number;
@@ -55,6 +57,7 @@ export function McrWallView({
   routerConfigsByDevice,
   switcherByDevice,
   signalEssencesByDevice,
+  resolvedPortLabelsByDevice,
   topologyUpdateSeq,
   signalEssenceSeq,
   alarmEventSeq,
@@ -329,6 +332,7 @@ export function McrWallView({
               crosspointsByDevice={crosspointsByDevice}
               switcherByDevice={switcherByDevice}
               signalEssencesByDevice={signalEssencesByDevice}
+              resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
               canOperate={false}
               onSendTally={noopAsync}
             />

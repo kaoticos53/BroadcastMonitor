@@ -98,6 +98,7 @@ public sealed class EventBusBridgeService(
             MediaRecorderStateChangedEvent => MonitoringHubEvents.MediaRecorderStateChanged,
             SignalEssenceChangedEvent => MonitoringHubEvents.SignalEssenceChanged,
             AutomationRuleTriggeredEvent => MonitoringHubEvents.AutomationRuleTriggered,
+            PortLabelChangedEvent => MonitoringHubEvents.PortLabelChanged,
             _ => null
         };
 

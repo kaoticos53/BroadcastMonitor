@@ -35,6 +35,9 @@ public static class MonitoringEndpoints
         api.MapPost("/devices/{deviceId}/outputs/{destinationIndex:int}/unlock", UnlockOutputAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapGet("/devices/{deviceId}/router-config", GetRouterConfigAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPut("/devices/{deviceId}/ports/label", SetPortLabelAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapGet("/devices/{deviceId}/port-labels", GetDevicePortLabelsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapPut("/devices/{deviceId}/port-labels", UpsertDevicePortLabelAsync).RequireAuthorization(BroadcastPolicies.Operator);
+        api.MapDelete("/devices/{deviceId}/port-labels", DeleteDevicePortLabelAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapPut("/devices/{deviceId}/router-config/take-mode", SetTakeModeAsync).RequireAuthorization(BroadcastPolicies.Admin);
         api.MapPut("/devices/{deviceId}/router-config/serial-direction", SetSerialDirectionAsync).RequireAuthorization(BroadcastPolicies.Admin);
         api.MapGet("/devices/{deviceId}/tallies", GetTalliesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -1589,9 +1592,149 @@ public static class MonitoringEndpoints
         return (deviceStates, sourceEssences);
     }
 
+    private static async Task<IResult> GetDevicePortLabelsAsync(
+        string deviceId,
+        IPortLabelRepository portLabelRepository,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new { error = "'deviceId' is required." });
+        }
+
+        var labels = await portLabelRepository.GetByDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        return Results.Ok(labels);
+    }
+
+    private static async Task<IResult> UpsertDevicePortLabelAsync(
+        string deviceId,
+        UpsertPortLabelConfigRequest request,
+        IPortLabelRepository portLabelRepository,
+        IDeviceRegistry deviceRegistry,
+        IEventBus eventBus,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new { error = "'deviceId' is required." });
+        }
+
+        if (request.PortIndex < 0)
+        {
+            return Results.BadRequest(new { error = "'portIndex' must be non-negative." });
+        }
+
+        if (request.FixedLabel is not null &&
+            (request.FixedLabel.Contains('\r') || request.FixedLabel.Contains('\n')))
+        {
+            return Results.BadRequest(new { error = "'fixedLabel' cannot contain newline characters." });
+        }
+
+        var normalizedLevel = SignalLabelResolver.NormalizeLevel(request.Level);
+        var cleanedLabel = string.IsNullOrWhiteSpace(request.FixedLabel) ? null : request.FixedLabel.Trim();
+        var now = timeProvider.GetUtcNow();
+        var config = new PortLabelConfig(
+            DeviceId: deviceId,
+            Direction: request.Direction,
+            Level: normalizedLevel,
+            PortIndex: request.PortIndex,
+            FixedLabel: cleanedLabel,
+            Mode: request.Mode,
+            UpdatedAt: now);
+
+        await portLabelRepository.UpsertAsync(config, cancellationToken).ConfigureAwait(false);
+
+        if (request.SyncToHardware &&
+            cleanedLabel is not null &&
+            deviceRegistry.GetDriver(deviceId) is IRouterConfigurationControl configControl)
+        {
+            await configControl
+                .SetPortLabelAsync(request.Direction, request.PortIndex, cleanedLabel, normalizedLevel, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository,
+                httpContext,
+                timeProvider,
+                action: "PORT_LABEL_UPDATED",
+                targetId: deviceId,
+                details: $"{request.Direction} {normalizedLevel} {request.PortIndex}: '{cleanedLabel ?? string.Empty}' ({request.Mode})",
+                succeeded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await eventBus.PublishAsync(new PortLabelChangedEvent(deviceId, config, now), cancellationToken).ConfigureAwait(false);
+        return Results.Ok(config);
+    }
+
+    private static async Task<IResult> DeleteDevicePortLabelAsync(
+        string deviceId,
+        RouterPortDirection direction,
+        int portIndex,
+        string? level,
+        IPortLabelRepository portLabelRepository,
+        IEventBus eventBus,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return Results.BadRequest(new { error = "'deviceId' is required." });
+        }
+
+        if (portIndex < 0)
+        {
+            return Results.BadRequest(new { error = "'portIndex' must be non-negative." });
+        }
+
+        var normalizedLevel = SignalLabelResolver.NormalizeLevel(level);
+        var deleted = await portLabelRepository
+            .DeleteAsync(deviceId, direction, normalizedLevel, portIndex, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!deleted)
+        {
+            return Results.NotFound(new { error = "Port label configuration not found." });
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var deletedKey = $"{deviceId}|{direction}|{normalizedLevel.ToUpperInvariant()}|{portIndex}";
+
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository,
+                httpContext,
+                timeProvider,
+                action: "PORT_LABEL_DELETED",
+                targetId: deviceId,
+                details: deletedKey,
+                succeeded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        await eventBus.PublishAsync(
+                new PortLabelChangedEvent(deviceId, Config: null, now, DeletedKey: deletedKey),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> GetTopologyLiveStateAsync(
+        string? topologyId,
         IDeviceRegistry deviceRegistry,
         IMonitoringStateStore stateStore,
+        ITopologyRepository topologyRepository,
+        IPortLabelRepository portLabelRepository,
+        IAlarmRepository alarmRepository,
+        IDeviceConfigurationRepository deviceConfigurationRepository,
+        IDeviceCatalogProvider deviceCatalogProvider,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var portsByDevice = new Dictionary<string, IReadOnlyList<RouterPort>>(StringComparer.Ordinal);
@@ -1671,12 +1814,59 @@ public static class MonitoringEndpoints
             }
         }
 
+        IReadOnlyDictionary<string, IReadOnlyList<ResolvedPortLabel>> resolvedPortLabelsByDevice;
+        try
+        {
+            var effectiveTopologyId = string.IsNullOrWhiteSpace(topologyId) ? "default" : topologyId.Trim();
+            var layout = await LoadTopologyLayoutForSignalsAsync(effectiveTopologyId, topologyRepository, cancellationToken)
+                .ConfigureAwait(false)
+                ?? new TopologyLayout([], [], timeProvider.GetUtcNow(), Id: effectiveTopologyId);
+
+            var customLabels = await portLabelRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            var (deviceStates, sourceEssences) = await BuildSignalResolutionContextAsync(
+                    deviceRegistry,
+                    stateStore,
+                    alarmRepository,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            var configs = await deviceConfigurationRepository.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var catalog = await deviceCatalogProvider.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            var catalogById = catalog.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+            var blueprintsByDevice = new Dictionary<string, DeviceBlueprint>(StringComparer.Ordinal);
+            foreach (var cfg in configs)
+            {
+                if (!string.IsNullOrWhiteSpace(cfg.BlueprintId) &&
+                    catalogById.TryGetValue(cfg.BlueprintId, out var bp))
+                {
+                    blueprintsByDevice[cfg.Id] = bp;
+                }
+            }
+
+            resolvedPortLabelsByDevice = SignalLabelResolver.ResolveTopologyPortLabels(
+                layout,
+                deviceStates,
+                sourceEssences,
+                customLabels,
+                portsByDevice,
+                blueprintsByDevice);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            resolvedPortLabelsByDevice = new Dictionary<string, IReadOnlyList<ResolvedPortLabel>>(StringComparer.Ordinal);
+        }
+
         return Results.Ok(new TopologyLiveStateDto(
             portsByDevice,
             crosspointsByDevice,
             talliesByDevice,
             parametersByDevice,
-            routerConfigsByDevice));
+            routerConfigsByDevice,
+            resolvedPortLabelsByDevice));
     }
 
     private static async Task<IResult> GetAuditLogsAsync(

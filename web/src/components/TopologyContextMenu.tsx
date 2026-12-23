@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RouterLockOwnership } from '../types/broadcast';
+import type { PortLabelMode, RouterLockOwnership } from '../types/broadcast';
 
 export type ContextRole = 'Viewer' | 'Operator' | 'Admin';
 
@@ -23,6 +23,7 @@ export type TopologyContextTarget =
       portLabel: string;
       direction: 'Input' | 'Output';
       level: string;
+      portLabelMode?: PortLabelMode;
       isLocked: boolean;
       lockOwnership?: RouterLockOwnership;
       canConfigureLabels: boolean;
@@ -98,6 +99,11 @@ interface TopologyContextMenuProps {
     target: Extract<TopologyContextTarget, { kind: 'port' }>,
     nextLabel: string,
   ) => Promise<void>;
+  onConfigurePortLabel?: (
+    target: Extract<TopologyContextTarget, { kind: 'port' }>,
+    fixedLabel: string | null,
+    mode: PortLabelMode,
+  ) => Promise<void>;
   onToggleLock: (
     target: Extract<TopologyContextTarget, { kind: 'port' }>,
     isLocked: boolean,
@@ -117,6 +123,7 @@ export function TopologyContextMenu({
   onProbePort,
   onTracePort,
   onRenameLabel,
+  onConfigurePortLabel,
   onToggleLock,
   onToggleTakeMode,
   onOpenInternalSetup,
@@ -125,12 +132,16 @@ export function TopologyContextMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [labelDraft, setLabelDraft] = useState(target.kind === 'port' ? target.portLabel : '');
+  const [modeDraft, setModeDraft] = useState<PortLabelMode>(
+    target.kind === 'port' ? (target.portLabelMode ?? 'Fixed') : 'Fixed',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setRenaming(false);
     setLabelDraft(target.kind === 'port' ? target.portLabel : '');
+    setModeDraft(target.kind === 'port' ? (target.portLabelMode ?? 'Fixed') : 'Fixed');
     setError(null);
   }, [target]);
 
@@ -221,6 +232,14 @@ export function TopologyContextMenu({
     e.preventDefault();
     if (target.kind !== 'port') return;
     const trimmed = labelDraft.trim();
+    if (onConfigurePortLabel) {
+      if (modeDraft === 'Fixed' && !trimmed) {
+        setError('Fixed label cannot be empty.');
+        return;
+      }
+      void runAsync(() => onConfigurePortLabel(target, trimmed || null, modeDraft));
+      return;
+    }
     if (!trimmed) {
       setError('Label cannot be empty.');
       return;
@@ -249,12 +268,25 @@ export function TopologyContextMenu({
 
       {renaming && target.kind === 'port' ? (
         <form className="topo-ctx-rename" onSubmit={handleRenameSubmit}>
+          {onConfigurePortLabel && (
+            <select
+              className="inline-select"
+              value={modeDraft}
+              onChange={(e) => setModeDraft(e.target.value as PortLabelMode)}
+              disabled={busy}
+              aria-label="Port label mode"
+            >
+              <option value="Fixed">Fixed</option>
+              <option value="FollowUpstream">Follow Upstream</option>
+            </select>
+          )}
           <input
             type="text"
             autoFocus
             value={labelDraft}
             onChange={(e) => setLabelDraft(e.target.value)}
             disabled={busy}
+            placeholder={modeDraft === 'FollowUpstream' ? 'Optional fallback label…' : 'Port label…'}
             aria-label="New port label"
           />
           <div className="topo-ctx-rename-actions">

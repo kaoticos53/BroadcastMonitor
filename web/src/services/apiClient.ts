@@ -23,9 +23,11 @@ import type {
   NotificationDeliveryResult,
   Parameter,
   PortCompatibilityResult,
+  PortLabelConfig,
   RestoreRouterSnapshotRequest,
   RouterConfigurationSnapshot,
   RouterPort,
+  RouterPortDirection,
   RouterRestoreResult,
   RouterSnapshot,
   RouterSnapshotDiff,
@@ -53,6 +55,7 @@ import type {
   UpsertAutomationRuleRequest,
   UpsertDeviceRequest,
   UpsertNotificationChannelRequest,
+  UpsertPortLabelConfigRequest,
   UpsertSalvoRequest,
   ValidateTopologyLinkRequest,
 } from '../types/broadcast';
@@ -383,8 +386,36 @@ export const apiClient = {
     });
   },
 
-  getTopologyLiveState(): Promise<TopologyLiveState> {
-    return request('/api/topology/live-state');
+  getTopologyLiveState(topologyId?: string): Promise<TopologyLiveState> {
+    const query = topologyId ? `?topologyId=${encodeURIComponent(topologyId)}` : '';
+    return request(`/api/topology/live-state${query}`);
+  },
+
+  getPortLabels(deviceId: string): Promise<PortLabelConfig[]> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/port-labels`);
+  },
+
+  upsertPortLabel(deviceId: string, payload: UpsertPortLabelConfigRequest): Promise<PortLabelConfig> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/port-labels`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePortLabel(
+    deviceId: string,
+    direction: RouterPortDirection,
+    portIndex: number,
+    level = 'Video',
+  ): Promise<void> {
+    const params = new URLSearchParams({
+      direction,
+      portIndex: String(portIndex),
+      level,
+    });
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/port-labels?${params.toString()}`, {
+      method: 'DELETE',
+    });
   },
 
   getCatalog(): Promise<DeviceBlueprint[]> {

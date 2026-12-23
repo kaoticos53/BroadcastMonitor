@@ -133,6 +133,7 @@ builder.Services.AddScoped<ITieLineRoutingService, TieLineRoutingService>();
 builder.Services.AddScoped<IRouterSnapshotRepository, SqliteRouterSnapshotRepository>();
 builder.Services.AddScoped<IRouterSnapshotService, RouterSnapshotService>();
 builder.Services.AddScoped<INotificationChannelRepository, SqliteNotificationChannelRepository>();
+builder.Services.AddScoped<IPortLabelRepository, SqlitePortLabelRepository>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<INotificationSender, DefaultNotificationSender>();
@@ -286,6 +287,18 @@ using (var scope = app.Services.CreateScope())
             "Enabled" INTEGER NOT NULL,
             "UpdatedAt" INTEGER NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS "PortLabels" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_PortLabels" PRIMARY KEY,
+            "DeviceId" TEXT NOT NULL,
+            "Direction" INTEGER NOT NULL,
+            "Level" TEXT NOT NULL,
+            "PortIndex" INTEGER NOT NULL,
+            "FixedLabel" TEXT NULL,
+            "Mode" INTEGER NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_PortLabels_DeviceId" ON "PortLabels" ("DeviceId");
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);

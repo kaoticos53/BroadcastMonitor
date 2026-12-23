@@ -14,6 +14,7 @@ import type {
   CrosspointChangedEvent,
   MediaRecorderStateChangedEvent,
   ParameterChangedEvent,
+  PortLabelChangedEvent,
   RouterConfigurationChangedEvent,
   RouterInventoryChangedEvent,
   SignalEssenceChangedEvent,
@@ -38,6 +39,7 @@ export interface MonitoringHubHandlers {
   onMediaRecorderStateChanged?: (event: MediaRecorderStateChangedEvent) => void;
   onSignalEssenceChanged?: (event: SignalEssenceChangedEvent) => void;
   onAutomationRuleTriggered?: (event: AutomationRuleTriggeredEvent) => void;
+  onPortLabelChanged?: (event: PortLabelChangedEvent) => void;
   onReconnected?: () => void;
 }
 
@@ -142,6 +144,11 @@ export function useMonitoringHub(
     connection.on('AutomationRuleTriggered', (event: AutomationRuleTriggeredEvent) => {
       markEvent(event.occurredAt);
       handlersRef.current.onAutomationRuleTriggered?.(event);
+    });
+
+    connection.on('PortLabelChanged', (event: PortLabelChangedEvent) => {
+      markEvent(event.occurredAt);
+      handlersRef.current.onPortLabelChanged?.(event);
     });
 
     connection.onreconnecting((err) => {

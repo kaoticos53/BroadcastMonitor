@@ -18,6 +18,7 @@ public static class MonitoringHubEvents
     public const string MediaRecorderStateChanged = "MediaRecorderStateChanged";
     public const string SignalEssenceChanged = "SignalEssenceChanged";
     public const string AutomationRuleTriggered = "AutomationRuleTriggered";
+    public const string PortLabelChanged = "PortLabelChanged";
 }
 
 public sealed class MonitoringHub : Hub
