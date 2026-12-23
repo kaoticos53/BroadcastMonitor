@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -148,12 +149,59 @@ public sealed class NmosHttpSimulator : IAsyncDisposable
         }
     }
 
+    public IPAddress BindAddress => _bindAddress;
     public int Port => _resolvedPort;
     public bool IsListening => _listener is not null;
     public int ConnectedClientCount => _clients.Count;
     public FaultInjector Faults { get; }
+    public ProtocolWireLog WireLog { get; } = new();
     public string QueryApiVersion => _queryApiVersion;
     public string ConnectionApiVersion => _connectionApiVersion;
+
+    public object GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new
+            {
+                protocol = "Nmos",
+                nodeLabel = _nodeLabel,
+                deviceLabel = _deviceLabel,
+                queryApiVersion = _queryApiVersion,
+                connectionApiVersion = _connectionApiVersion,
+                senders = _senders.Select(s => new { id = s.Id, index = s.Index, label = s.Label, format = s.Format, multicastIp = s.MulticastIp, port = s.Port }).ToArray(),
+                receivers = _receivers.Select(r => new
+                {
+                    id = r.Id,
+                    index = r.Index,
+                    label = r.Label,
+                    format = r.Format,
+                    routedSenderIndex = _routesByReceiverIndex.TryGetValue(r.Index, out var src) ? (int?)src : null
+                }).ToArray(),
+                routing = _routesByReceiverIndex.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                faults = Faults.GetSnapshot()
+            };
+        }
+    }
+
+    public bool RemoveDynamicSender(string senderId)
+    {
+        if (string.IsNullOrWhiteSpace(senderId)) return false;
+        lock (_stateLock)
+        {
+            var idx = _senders.FindIndex(s => string.Equals(s.Id, senderId.Trim(), StringComparison.Ordinal));
+            if (idx < 0) return false;
+            var removed = _senders[idx];
+            _senders.RemoveAt(idx);
+            var toUnroute = _routesByReceiverIndex.Where(kvp => kvp.Value == removed.Index).Select(kvp => kvp.Key).ToArray();
+            foreach (var rx in toUnroute)
+            {
+                _routesByReceiverIndex.Remove(rx);
+            }
+            WireLog.Record("SYS", "front-panel", $"Removed sender '{removed.Label}' ({removed.Id})");
+            return true;
+        }
+    }
 
     public IReadOnlyDictionary<int, int> GetRoutingSnapshot()
     {
@@ -175,6 +223,7 @@ public sealed class NmosHttpSimulator : IAsyncDisposable
             var effectiveFormat = string.IsNullOrWhiteSpace(format) ? NmosConstants.FormatVideo : format.Trim();
             var entry = new NmosSenderEntry(index, id, label.Trim(), effectiveFormat, $"239.100.1.{Math.Min(number, 250)}", 20000 + number);
             _senders.Add(entry);
+            WireLog.Record("SYS", "front-panel", $"Added dynamic sender '{entry.Label}' ({entry.Id})");
 
             return new NmosSender(
                 Id: entry.Id,
@@ -297,6 +346,7 @@ public sealed class NmosHttpSimulator : IAsyncDisposable
 
     private async Task HandleClientAsync(Guid clientId, TcpClient client, CancellationToken cancellationToken)
     {
+        var remote = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         try
         {
             using (client)
@@ -308,11 +358,25 @@ public sealed class NmosHttpSimulator : IAsyncDisposable
                     return;
                 }
 
+                var sw = Stopwatch.StartNew();
+                WireLog.Record("RX", remote, $"{request.Method} {request.Path}", ProtocolWireLog.FormatAsciiPreview(request.Body));
+
                 await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.TimeoutNoAck)
+                {
+                    WireLog.Record("FAULT", remote, $"Timeout (no ACK) suppressed reply to {request.Method} {request.Path}", latencyMs: sw.Elapsed.TotalMilliseconds);
+                    return;
+                }
 
                 var response = HandleRequest(request);
+                if (Faults.ForceNak && request.Method.Equals("PATCH", StringComparison.OrdinalIgnoreCase))
+                {
+                    WireLog.Record("FAULT", remote, $"Forced error on {request.Method} {request.Path}", latencyMs: sw.Elapsed.TotalMilliseconds);
+                }
+
                 var payload = FormatHttpResponse(response);
                 await Faults.WritePayloadAsync(stream, payload, cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", remote, $"{response.StatusCode} {response.ReasonPhrase}", ProtocolWireLog.FormatAsciiPreview(response.Body), sw.Elapsed.TotalMilliseconds);
             }
         }
         catch

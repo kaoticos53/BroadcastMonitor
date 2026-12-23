@@ -89,11 +89,45 @@ public sealed class TslUmdSimulator : IAsyncDisposable
 
     public FaultInjector Faults { get; }
 
+    public ProtocolWireLog WireLog { get; } = new();
+
+    public IPAddress BindAddress => _bindAddress;
+
     public int Port => Volatile.Read(ref _boundPort);
 
     public bool IsListening => _useTcp ? _tcpListener is not null : _udpClient is not null;
 
     public int ConnectedClientCount => _tcpClients.Count;
+
+    public object GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new
+            {
+                protocol = "TslUmd",
+                version = _version == TslUmdVersion.V31 ? "3.1" : "5.0",
+                transport = _useTcp ? "tcp" : "udp",
+                dleStx = _useDleStx,
+                brightness = _brightness,
+                displays = _displays.Values
+                    .OrderBy(d => d.Screen)
+                    .ThenBy(d => d.Index)
+                    .Select(d => new
+                    {
+                        screen = d.Screen,
+                        index = d.Index,
+                        text = d.Text,
+                        leftTally = d.LeftTally.ToString(),
+                        rightTally = d.RightTally.ToString(),
+                        textTally = d.TextTally.ToString()
+                    })
+                    .ToArray(),
+                clients = _tcpClients.Values.Select(c => new { id = c.Id.ToString("N")[..8], remote = c.RemoteEndPoint }).ToArray(),
+                faults = Faults.GetSnapshot()
+            };
+        }
+    }
 
     public IReadOnlyList<UmdUpdate> GetDisplaysSnapshot()
     {
@@ -133,7 +167,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
                 var udp = new UdpClient(new IPEndPoint(_bindAddress, _boundPort));
                 _boundPort = ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
                 _udpClient = udp;
-                _loopTask = UdpReceiveLoopAsync(udp, _loopCts.Token);
+                _loopTask = Task.Run(() => UdpReceiveLoopAsync(udp, _loopCts.Token), CancellationToken.None);
             }
 
             if (_autoCycleMs > 0)
@@ -176,6 +210,8 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             Update: update,
             Brightness: _brightness,
             UseDleStx: _useDleStx));
+
+        WireLog.Record("TX", targetEndPoint?.ToString() ?? (_useTcp ? "tcp-clients" : "last-sender"), $"UMD S{update.Screen}:#{update.Index} '{update.Text}' ({update.LeftTally}/{update.RightTally})", ProtocolWireLog.FormatHexPreview(encoded.Span));
 
         if (_useTcp)
         {
@@ -284,35 +320,51 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             try
             {
                 var result = await udp.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+                var remote = result.RemoteEndPoint.ToString();
+                if (Faults.ShouldDropPacket())
+                {
+                    WireLog.Record("FAULT", remote, $"Packet loss dropped UDP datagram ({result.Buffer.Length}B)", ProtocolWireLog.FormatHexPreview(result.Buffer));
+                    continue;
+                }
+
                 lock (_stateLock)
                 {
                     _lastUdpSender = result.RemoteEndPoint;
                 }
 
                 ReadOnlyMemory<byte> slice = result.Buffer;
+                var decodedCount = 0;
                 while (!slice.IsEmpty && codec.TryDecode(ref slice, out var msg))
                 {
                     if (msg is not null)
                     {
+                        decodedCount++;
                         RecordUpdate(msg.Update);
+                        WireLog.Record("RX", remote, $"UMD S{msg.Update.Screen}:#{msg.Update.Index} '{msg.Update.Text}' ({msg.Update.LeftTally}/{msg.Update.RightTally})", ProtocolWireLog.FormatHexPreview(result.Buffer));
                     }
+                }
+
+                if (result.Buffer.Length > 0 && decodedCount == 0)
+                {
+                    WireLog.Record("FAULT", remote, $"UDP datagram decoded 0 TSL UMD messages ({result.Buffer.Length}B)", ProtocolWireLog.FormatHexPreview(result.Buffer));
                 }
             }
             catch (OperationCanceledException)
             {
                 break;
             }
-            catch (SocketException)
+            catch (SocketException ex)
             {
+                WireLog.Record("FAULT", "udp", $"UDP socket error: {ex.SocketErrorCode} ({ex.Message})");
                 break;
             }
             catch (ObjectDisposedException)
             {
                 break;
             }
-            catch (InvalidDataException)
+            catch (InvalidDataException ex)
             {
-                // Ignore malformed datagram.
+                WireLog.Record("FAULT", "udp", $"Malformed TSL UMD datagram: {ex.Message}");
             }
         }
     }
@@ -376,6 +428,7 @@ public sealed class TslUmdSimulator : IAsyncDisposable
                 foreach (var msg in messages)
                 {
                     RecordUpdate(msg.Update);
+                    WireLog.Record("RX", session.RemoteEndPoint, $"UMD S{msg.Update.Screen}:#{msg.Update.Index} '{msg.Update.Text}' ({msg.Update.LeftTally}/{msg.Update.RightTally})", ProtocolWireLog.FormatHexPreview(buffer.AsSpan(0, read)));
                 }
             }
         }
@@ -460,10 +513,12 @@ public sealed class TslUmdSimulator : IAsyncDisposable
             _client = client;
             _faults = faults;
             Stream = client.GetStream();
+            RemoteEndPoint = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         }
 
         public Guid Id { get; } = Guid.NewGuid();
         public NetworkStream Stream { get; }
+        public string RemoteEndPoint { get; }
 
         public async Task SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
         {

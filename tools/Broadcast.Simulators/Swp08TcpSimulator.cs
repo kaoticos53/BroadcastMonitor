@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Broadcast.Protocols.Swp08;
@@ -78,11 +79,65 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
 
     public FaultInjector Faults { get; }
 
+    public ProtocolWireLog WireLog { get; } = new();
+
+    public IPAddress BindAddress => _bindAddress;
+
     public int Port => Volatile.Read(ref _boundPort);
 
     public bool IsListening => _listener is not null;
 
     public int ConnectedClientCount => _clients.Count;
+
+    public object GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new
+            {
+                protocol = "Swp08",
+                inputCount = _inputCount,
+                outputCount = _outputCount,
+                protectedDestinations = _protectedDestinations.OrderBy(x => x).ToArray(),
+                routing = _routing
+                    .OrderBy(kvp => kvp.Key.Matrix)
+                    .ThenBy(kvp => kvp.Key.Level)
+                    .ThenBy(kvp => kvp.Key.Destination)
+                    .Select(kvp => new
+                    {
+                        matrix = kvp.Key.Matrix,
+                        level = kvp.Key.Level,
+                        destination = kvp.Key.Destination,
+                        source = kvp.Value
+                    })
+                    .ToArray(),
+                clients = _clients.Values.Select(c => new { id = c.Id.ToString("N")[..8], remote = c.RemoteEndPoint }).ToArray(),
+                faults = Faults.GetSnapshot()
+            };
+        }
+    }
+
+    public async Task FrontPanelRouteAsync(byte matrix, byte level, int destination, int source, CancellationToken cancellationToken = default)
+    {
+        if (destination < 0 || destination >= _outputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(destination), $"Destination must be between 0 and {_outputCount - 1}.");
+        }
+
+        if (source < 0 || source >= _inputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(source), $"Source must be between 0 and {_inputCount - 1}.");
+        }
+
+        lock (_stateLock)
+        {
+            _routing[(matrix, level, destination)] = source;
+        }
+
+        WireLog.Record("SYS", "front-panel", $"Front-panel route M{matrix}/L{level} OUT {destination + 1} <- IN {source + 1}");
+        var tallyBytes = _codec.Encode(new Swp08CrosspointTallyMessage(matrix, level, destination, source));
+        await BroadcastAsync(tallyBytes, cancellationToken).ConfigureAwait(false);
+    }
 
     public IReadOnlyDictionary<(byte Matrix, byte Level, int Destination), int> GetRoutingSnapshot()
     {
@@ -291,20 +346,45 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
         Swp08Message message,
         CancellationToken cancellationToken)
     {
+        var sw = Stopwatch.StartNew();
         if (message is not Swp08CrosspointConnectMessage connect)
         {
+            WireLog.Record("RX", session.RemoteEndPoint, message.GetType().Name);
             await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
-            await session.SendAsync(_codec.Encode(new Swp08AckMessage()), cancellationToken).ConfigureAwait(false);
+            if (Faults.TimeoutNoAck)
+            {
+                WireLog.Record("FAULT", session.RemoteEndPoint, "Timeout (no ACK) suppressed reply", latencyMs: sw.Elapsed.TotalMilliseconds);
+                return;
+            }
+            var ackBytesOnly = _codec.Encode(new Swp08AckMessage());
+            await session.SendAsync(ackBytesOnly, cancellationToken).ConfigureAwait(false);
+            WireLog.Record("TX", session.RemoteEndPoint, "ACK", ProtocolWireLog.FormatHexPreview(ackBytesOnly.Span), sw.Elapsed.TotalMilliseconds);
             return;
         }
 
+        var summary = $"XPT CONNECT M{connect.Matrix}/L{connect.Level} OUT {connect.Destination + 1} <- IN {connect.Source + 1}";
+        WireLog.Record("RX", session.RemoteEndPoint, summary, ProtocolWireLog.FormatHexPreview(_codec.Encode(connect).Span));
+
         await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
-        if (Faults.ShouldInjectNak() ||
+        if (Faults.TimeoutNoAck)
+        {
+            WireLog.Record("FAULT", session.RemoteEndPoint, $"Timeout (no ACK) suppressed reply to {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
+            return;
+        }
+
+        var forcedNak = Faults.ShouldInjectNak();
+        if (forcedNak ||
             connect.Destination < 0 || connect.Destination >= _outputCount ||
             connect.Source < 0 || connect.Source >= _inputCount ||
             _protectedDestinations.Contains(connect.Destination))
         {
-            await session.SendAsync(_codec.Encode(new Swp08NakMessage()), cancellationToken).ConfigureAwait(false);
+            var nakBytes = _codec.Encode(new Swp08NakMessage());
+            if (forcedNak)
+            {
+                WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", ProtocolWireLog.FormatHexPreview(nakBytes.Span), sw.Elapsed.TotalMilliseconds);
+            }
+            await session.SendAsync(nakBytes, cancellationToken).ConfigureAwait(false);
+            WireLog.Record("TX", session.RemoteEndPoint, "NAK", ProtocolWireLog.FormatHexPreview(nakBytes.Span), sw.Elapsed.TotalMilliseconds);
             return;
         }
 
@@ -317,7 +397,9 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
             new Swp08CrosspointTallyMessage(connect.Matrix, connect.Level, connect.Destination, connect.Source));
 
         await BroadcastAsync(tallyBytes, cancellationToken).ConfigureAwait(false);
-        await session.SendAsync(_codec.Encode(new Swp08AckMessage()), cancellationToken).ConfigureAwait(false);
+        var ackBytes = _codec.Encode(new Swp08AckMessage());
+        await session.SendAsync(ackBytes, cancellationToken).ConfigureAwait(false);
+        WireLog.Record("TX", session.RemoteEndPoint, $"ACK + TALLY OUT {connect.Destination + 1}<-IN {connect.Source + 1}", ProtocolWireLog.FormatHexPreview(ackBytes.Span), sw.Elapsed.TotalMilliseconds);
     }
 
     private async Task BroadcastAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
@@ -349,10 +431,12 @@ public sealed class Swp08TcpSimulator : IAsyncDisposable
             _client = client;
             _faults = faults;
             Stream = client.GetStream();
+            RemoteEndPoint = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         }
 
         public Guid Id { get; } = Guid.NewGuid();
         public NetworkStream Stream { get; }
+        public string RemoteEndPoint { get; }
 
         public async Task SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
         {

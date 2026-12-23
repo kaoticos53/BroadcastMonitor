@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Broadcast.Core;
@@ -134,7 +135,81 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
     public FaultInjector Faults { get; }
 
+    public ProtocolWireLog WireLog { get; } = new();
+
+    public IPAddress BindAddress => _bindAddress;
+
     public int Port => Volatile.Read(ref _boundPort);
+
+    public object GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new
+            {
+                protocol = "Videohub",
+                modelName = _modelName,
+                videoInputs = _inputCount,
+                videoOutputs = _outputCount,
+                monitoringOutputs = _monitoringOutputs,
+                serialPorts = _serialPorts,
+                takeMode = _takeMode,
+                routing = _routing.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                monitoringRouting = _monitoringRouting.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                serialRouting = _serialRouting.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                inputLabels = _inputLabels.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                outputLabels = _outputLabels.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                inputStatuses = _inputStatuses.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                outputStatuses = _outputStatuses.ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value),
+                lockedOutputs = _lockOwners.Where(kvp => kvp.Value is not null).Select(kvp => kvp.Key).OrderBy(x => x).ToArray(),
+                lockOwners = _lockOwners
+                    .Where(kvp => kvp.Value is not null)
+                    .ToDictionary(kvp => kvp.Key.ToString(), kvp => kvp.Value == Guid.Empty ? "external" : kvp.Value!.Value.ToString("N")[..8]),
+                clients = _clients.Values.Select(c => new { id = c.Id.ToString("N")[..8], remote = c.RemoteEndPoint }).ToArray(),
+                faults = Faults.GetSnapshot()
+            };
+        }
+    }
+
+    public async Task FrontPanelRouteAsync(int destination, int source, CancellationToken cancellationToken = default)
+    {
+        if (destination < 0 || destination >= _outputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(destination), $"Destination index must be between 0 and {_outputCount - 1}.");
+        }
+
+        if (source < 0 || source >= _inputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(source), $"Source index must be between 0 and {_inputCount - 1}.");
+        }
+
+        lock (_stateLock)
+        {
+            _routing[destination] = source;
+        }
+
+        WireLog.Record("SYS", "front-panel", $"Front-panel take OUT {destination + 1} <- IN {source + 1}");
+        await BroadcastMessageAsync(
+                new VideohubRoutingMessage(VideohubRoutingSection.VideoOutput, new Dictionary<int, int> { [destination] = source }),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task SetExternalLockAsync(int destination, bool locked, CancellationToken cancellationToken = default)
+    {
+        if (destination < 0 || destination >= _outputCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(destination), $"Destination index must be between 0 and {_outputCount - 1}.");
+        }
+
+        lock (_stateLock)
+        {
+            _lockOwners[destination] = locked ? Guid.Empty : null;
+        }
+
+        WireLog.Record("SYS", "external-panel", locked ? $"External lock OUT {destination + 1}" : $"External unlock OUT {destination + 1}");
+        await BroadcastLockUpdateAsync(VideohubLockSection.VideoOutput, [destination], cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task<string> ToggleInputSignalLossAsync(int inputIndex = 0, CancellationToken cancellationToken = default)
     {
@@ -320,6 +395,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
             client.NoDelay = true;
             var session = new ClientSession(Guid.NewGuid(), client, Faults);
             _clients[session.Id] = session;
+            WireLog.Record("SYS", session.RemoteEndPoint, "Client connected");
 
             _ = HandleClientAsync(session, cancellationToken);
         }
@@ -460,18 +536,35 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         VideohubMessage message,
         CancellationToken cancellationToken)
     {
+        var sw = Stopwatch.StartNew();
+        var summary = DescribeMessage(message);
+        WireLog.Record("RX", session.RemoteEndPoint, summary, ProtocolWireLog.FormatAsciiPreview(_codec.Encode(message).Span));
+
+        await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+        if (Faults.TimeoutNoAck)
+        {
+            WireLog.Record("FAULT", session.RemoteEndPoint, $"Timeout (no ACK) suppressed reply to {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
+            return;
+        }
+
         switch (message)
         {
             case VideohubPingMessage:
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.ShouldInjectNak())
+                {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, "Forced NAK on PING", latencyMs: sw.Elapsed.TotalMilliseconds);
+                    await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "ACK", "ACK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 break;
 
             case VideohubRoutingMessage routing:
             {
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
                 {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -517,6 +610,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 if (!valid)
                 {
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "NAK (invalid or locked)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                     return;
                 }
 
@@ -527,6 +621,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 ackBytes.Span.CopyTo(combined.AsSpan(routingBytes.Length));
 
                 await session.SendAsync(combined, cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, $"ACK + {summary}", ProtocolWireLog.FormatAsciiPreview(combined), sw.Elapsed.TotalMilliseconds);
                 foreach (var (id, other) in _clients)
                 {
                     if (id == session.Id) continue;
@@ -547,9 +642,9 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubLocksMessage locks:
             {
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
                 {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -612,10 +707,12 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 if (!valid)
                 {
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "NAK (lock denied)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                     return;
                 }
 
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "ACK", "ACK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 if (changedIndices.Count > 0)
                 {
                     await BroadcastLockUpdateAsync(locks.Section, changedIndices, cancellationToken).ConfigureAwait(false);
@@ -625,9 +722,9 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubLabelsMessage labels:
             {
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
                 {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -661,10 +758,12 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 if (!valid)
                 {
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "NAK (label out of range)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                     return;
                 }
 
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "ACK", "ACK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 if (applied.Count > 0)
                 {
                     await BroadcastMessageAsync(new VideohubLabelsMessage(labels.Section, applied), cancellationToken)
@@ -675,9 +774,9 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubConfigurationMessage config:
             {
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
                 {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -716,10 +815,12 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 if (!valid)
                 {
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "NAK (config invalid)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                     return;
                 }
 
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "ACK", "ACK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 if (appliedGlobal.HasValue || appliedOutputs.Count > 0)
                 {
                     await BroadcastMessageAsync(new VideohubConfigurationMessage(appliedGlobal, appliedOutputs), cancellationToken)
@@ -730,9 +831,9 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             case VideohubSerialDirectionsMessage serialDirs:
             {
-                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
                 if (Faults.ShouldInjectNak())
                 {
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK on {summary}", latencyMs: sw.Elapsed.TotalMilliseconds);
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -763,10 +864,12 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
                 if (!valid)
                 {
                     await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "NAK (serial dir invalid)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                     return;
                 }
 
                 await SendMessageAsync(session, new VideohubAckMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "ACK", "ACK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 if (applied.Count > 0)
                 {
                     await BroadcastMessageAsync(new VideohubSerialDirectionsMessage(applied), cancellationToken)
@@ -777,9 +880,21 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
 
             default:
                 await SendMessageAsync(session, new VideohubNakMessage(), cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, "NAK (unsupported)", "NAK\\n\\n", sw.Elapsed.TotalMilliseconds);
                 break;
         }
     }
+
+    private static string DescribeMessage(VideohubMessage message) => message switch
+    {
+        VideohubPingMessage => "PING",
+        VideohubRoutingMessage r => $"ROUTE {r.Section} ({string.Join(", ", r.Routes.Select(kv => $"{kv.Key}<-{kv.Value}"))})",
+        VideohubLocksMessage l => $"LOCKS {l.Section} ({string.Join(", ", l.Locks.Select(kv => $"{kv.Key}:{kv.Value}"))})",
+        VideohubLabelsMessage lb => $"LABELS {lb.Section} ({lb.Labels.Count} entries)",
+        VideohubConfigurationMessage c => $"CONFIG takeMode={c.GlobalTakeMode}",
+        VideohubSerialDirectionsMessage s => $"SERIAL DIRS ({s.Directions.Count} entries)",
+        _ => message.GetType().Name
+    };
 
     private static Dictionary<int, VideohubLockState> BuildLocksForClientUnlocked(Dictionary<int, Guid?> owners, Guid clientId)
     {
@@ -874,6 +989,7 @@ public sealed class VideohubTcpSimulator : IAsyncDisposable
         public Guid Id { get; } = id;
         public TcpClient Client { get; } = client;
         public NetworkStream Stream { get; } = client.GetStream();
+        public string RemoteEndPoint { get; } = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
 
         public async Task SendAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
         {

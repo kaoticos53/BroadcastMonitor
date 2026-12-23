@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Broadcast.Core;
 using Broadcast.Protocols.HyperDeck;
 using Broadcast.Simulators.Profiles;
@@ -78,9 +80,180 @@ public sealed class HyperDeckTcpSimulator : IAsyncDisposable
     }
 
     public FaultInjector Faults { get; }
+    public ProtocolWireLog WireLog { get; } = new();
+    public IPAddress BindAddress => _bindAddress;
     public int Port => Volatile.Read(ref _boundPort);
     public bool IsListening => _listener is not null;
     public int ConnectedClientCount => _clients.Count;
+
+    public object GetStateSnapshot()
+    {
+        lock (_stateLock)
+        {
+            return new
+            {
+                protocol = "HyperDeck",
+                modelName = _modelName,
+                protocolVersion = _protocolVersion,
+                videoFormat = _videoFormat,
+                status = _status.ToString(),
+                speed = _speed,
+                activeSlotId = _activeSlotId,
+                activeClipId = _activeClipId,
+                timecode = FormatFrames(_timecodeFrames),
+                slots = _slots.Values
+                    .OrderBy(s => s.SlotId)
+                    .Select(s => new
+                    {
+                        slotId = s.SlotId,
+                        status = s.Status,
+                        volumeName = s.VolumeName,
+                        recordingTimeSeconds = s.RecordingTimeSeconds,
+                        videoFormat = s.VideoFormat
+                    })
+                    .ToArray(),
+                clips = _clips.Select(c => new
+                {
+                    clipId = c.ClipId,
+                    name = c.Name,
+                    startTimecode = c.StartTimecode,
+                    duration = c.Duration
+                }).ToArray(),
+                clients = _clients.Values.Select(c => new { id = c.Id.ToString("N")[..8], remote = c.RemoteEndPoint }).ToArray(),
+                faults = Faults.GetSnapshot()
+            };
+        }
+    }
+
+    public Task<string> ExecuteLocalActionAsync(string action, JsonElement? parameters, CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        var act = (action ?? string.Empty).Trim().ToLowerInvariant();
+        HyperDeckMessage? notifyTransport = null;
+        HyperDeckMessage? notifySlot = null;
+        string result;
+
+        lock (_stateLock)
+        {
+            switch (act)
+            {
+                case "play":
+                    _status = MediaTransportStatus.Playing;
+                    _speed = TryGetInt(parameters, "speed") ?? 100;
+                    notifyTransport = BuildTransportMessageUnlocked(isAsync: true);
+                    result = "Playing";
+                    break;
+
+                case "stop":
+                    if (_status == MediaTransportStatus.Recording)
+                    {
+                        FinalizeRecordingUnlocked();
+                    }
+                    _status = MediaTransportStatus.Stopped;
+                    _speed = 0;
+                    notifyTransport = BuildTransportMessageUnlocked(isAsync: true);
+                    result = "Stopped";
+                    break;
+
+                case "record":
+                    if (!_activeSlotId.HasValue || !_slots.TryGetValue(_activeSlotId.Value, out var activeSlot) ||
+                        !string.Equals(activeSlot.Status, "mounted", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidOperationException("No mounted disk in active slot.");
+                    }
+                    _pendingRecordName = TryGetString(parameters, "name");
+                    _recordStartFrames = _timecodeFrames;
+                    _status = MediaTransportStatus.Recording;
+                    _speed = 100;
+                    notifyTransport = BuildTransportMessageUnlocked(isAsync: true);
+                    result = "Recording";
+                    break;
+
+                case "toggle_slot_media":
+                {
+                    var slotId = TryGetInt(parameters, "slotId") ?? 1;
+                    if (!_slots.TryGetValue(slotId, out var slot))
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(parameters), $"Slot {slotId} does not exist.");
+                    }
+                    var nextStatus = string.Equals(slot.Status, "mounted", StringComparison.OrdinalIgnoreCase) ? "empty" : "mounted";
+                    var updated = slot with { Status = nextStatus };
+                    _slots[slotId] = updated;
+                    notifySlot = BuildSlotMessageUnlocked(updated, isAsync: true);
+                    result = $"Slot {slotId} -> {nextStatus}";
+                    break;
+                }
+
+                case "set_disk_full":
+                {
+                    var slotId = TryGetInt(parameters, "slotId") ?? _activeSlotId ?? 1;
+                    var remaining = Math.Max(0, TryGetInt(parameters, "remainingSeconds") ?? 0);
+                    if (!_slots.TryGetValue(slotId, out var slot))
+                    {
+                        throw new ArgumentOutOfRangeException(nameof(parameters), $"Slot {slotId} does not exist.");
+                    }
+                    var updated = slot with { RecordingTimeSeconds = remaining };
+                    _slots[slotId] = updated;
+                    notifySlot = BuildSlotMessageUnlocked(updated, isAsync: true);
+                    result = $"Slot {slotId} remaining -> {remaining}s";
+                    break;
+                }
+
+                default:
+                    throw new ArgumentException($"Unsupported HyperDeck action '{action}'.", nameof(action));
+            }
+        }
+
+        WireLog.Record("SYS", "front-panel", result);
+        if (notifyTransport is not null)
+        {
+            BroadcastAsync(notifyTransport, transportNotify: true, slotNotify: false);
+        }
+        if (notifySlot is not null)
+        {
+            BroadcastAsync(notifySlot, transportNotify: false, slotNotify: true);
+        }
+
+        return Task.FromResult(result);
+    }
+
+    private void FinalizeRecordingUnlocked()
+    {
+        var nextClipId = _clips.Count == 0 ? 1 : _clips.Max(c => c.ClipId) + 1;
+        var clipName = string.IsNullOrWhiteSpace(_pendingRecordName)
+            ? $"Clip_{nextClipId:000}.mov"
+            : _pendingRecordName!;
+        var durationFrames = Math.Max(50, _timecodeFrames - _recordStartFrames);
+        _clips.Add(new MediaClipInfo(nextClipId, clipName, FormatFrames(_recordStartFrames), FormatFrames(durationFrames)));
+        _activeClipId = nextClipId;
+        _pendingRecordName = null;
+    }
+
+    private static int? TryGetInt(JsonElement? el, string name)
+    {
+        if (el is not { ValueKind: JsonValueKind.Object } obj) return null;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.TryGetInt32(out var val))
+            {
+                return val;
+            }
+        }
+        return null;
+    }
+
+    private static string? TryGetString(JsonElement? el, string name)
+    {
+        if (el is not { ValueKind: JsonValueKind.Object } obj) return null;
+        foreach (var prop in obj.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.ValueKind == JsonValueKind.String)
+            {
+                return prop.Value.GetString();
+            }
+        }
+        return null;
+    }
 
     public string GetStatusSummary()
     {
@@ -296,13 +469,29 @@ public sealed class HyperDeckTcpSimulator : IAsyncDisposable
                     continue;
                 }
 
-                if (Faults.ExtraLatencyMs > 0)
+                var sw = Stopwatch.StartNew();
+                WireLog.Record("RX", session.RemoteEndPoint, trimmed, ProtocolWireLog.FormatAsciiPreview(trimmed));
+
+                await Faults.ApplyResponseDelayAsync(cancellationToken).ConfigureAwait(false);
+                if (Faults.TimeoutNoAck)
                 {
-                    await Task.Delay(Faults.ExtraLatencyMs, cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Timeout (no ACK) suppressed reply to '{trimmed}'", latencyMs: sw.Elapsed.TotalMilliseconds);
+                    continue;
+                }
+
+                if (Faults.ShouldInjectNak())
+                {
+                    var err = ErrorMessage(100, "syntax error");
+                    WireLog.Record("FAULT", session.RemoteEndPoint, $"Forced NAK/error on '{trimmed}'", latencyMs: sw.Elapsed.TotalMilliseconds);
+                    await SendToClientAsync(session, _codec.Encode(err), cancellationToken).ConfigureAwait(false);
+                    WireLog.Record("TX", session.RemoteEndPoint, "100 syntax error", "100 syntax error\\r\\n", sw.Elapsed.TotalMilliseconds);
+                    continue;
                 }
 
                 var (response, notifyTransport, notifySlot) = ProcessCommand(session, trimmed);
-                await SendToClientAsync(session, _codec.Encode(response), cancellationToken).ConfigureAwait(false);
+                var encoded = _codec.Encode(response);
+                await SendToClientAsync(session, encoded, cancellationToken).ConfigureAwait(false);
+                WireLog.Record("TX", session.RemoteEndPoint, $"{response.StatusCode} {response.StatusText}", ProtocolWireLog.FormatAsciiPreview(encoded.Span), sw.Elapsed.TotalMilliseconds);
 
                 if (notifyTransport is not null)
                 {
@@ -587,6 +776,7 @@ public sealed class HyperDeckTcpSimulator : IAsyncDisposable
     {
         public Guid Id { get; } = Guid.NewGuid();
         public NetworkStream Stream { get; } = client.GetStream();
+        public string RemoteEndPoint { get; } = client.Client.RemoteEndPoint?.ToString() ?? "unknown";
         public SemaphoreSlim WriteLock { get; } = new(1, 1);
         public bool NotifyTransport { get; set; }
         public bool NotifySlot { get; set; }

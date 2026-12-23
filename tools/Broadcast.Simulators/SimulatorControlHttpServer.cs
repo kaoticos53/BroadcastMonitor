@@ -3,12 +3,14 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Broadcast.Simulators.Profiles;
 
 namespace Broadcast.Simulators;
 
 /// <summary>
-/// Optional lightweight HTTP/1.1 control server over TcpListener (no HttpListener ACL issues on Windows)
-/// allowing external tools/UI to inspect simulator status and toggle FaultInjector rules at runtime.
+/// Lightweight HTTP/1.1 control server over TcpListener (no HttpListener ACL issues on Windows)
+/// allowing external tools/UI to manage simulator instances, inspect Wire Logs, internal state,
+/// execute front-panel actions, and toggle FaultInjector rules at runtime.
 /// </summary>
 public sealed class SimulatorControlHttpServer(
     SimulatorHostManager manager,
@@ -70,6 +72,7 @@ public sealed class SimulatorControlHttpServer(
             try
             {
                 client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+                client.NoDelay = true;
                 _ = Task.Run(() => HandleClientAsync(client, cancellationToken), CancellationToken.None);
             }
             catch (OperationCanceledException)
@@ -97,23 +100,13 @@ public sealed class SimulatorControlHttpServer(
         {
             try
             {
-                var (method, path, body) = await ReadHttpRequestAsync(stream, cancellationToken).ConfigureAwait(false);
+                var (method, path, query, body) = await ReadHttpRequestAsync(stream, cancellationToken).ConfigureAwait(false);
                 if (string.IsNullOrEmpty(method)) return;
 
                 if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(path, "/control/status", StringComparison.OrdinalIgnoreCase))
                 {
-                    var snapshot = manager.Instances.Select(i => new
-                    {
-                        id = i.Id,
-                        protocol = i.Protocol.ToString(),
-                        port = i.Port,
-                        isListening = i.IsListening,
-                        connectedClientCount = i.ConnectedClientCount,
-                        extraLatencyMs = i.ExtraLatencyMs,
-                        summary = i.GetStatusSummary()
-                    }).ToArray();
-
+                    var snapshot = manager.Instances.Select(ToStatusDto).ToArray();
                     await WriteJsonAsync(stream, 200, "OK", snapshot, cancellationToken).ConfigureAwait(false);
                     return;
                 }
@@ -123,6 +116,89 @@ public sealed class SimulatorControlHttpServer(
                 {
                     await HandleFaultAsync(stream, body, cancellationToken).ConfigureAwait(false);
                     return;
+                }
+
+                if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(path, "/control/instances", StringComparison.OrdinalIgnoreCase))
+                {
+                    await HandleCreateInstanceAsync(stream, body, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                // /control/instances/{id}[/{sub}]
+                const string instancesPrefix = "/control/instances/";
+                if (path.StartsWith(instancesPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    var remainder = path[instancesPrefix.Length..].TrimEnd('/');
+                    var segments = remainder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                    if (segments.Length >= 1)
+                    {
+                        var id = Uri.UnescapeDataString(segments[0]);
+                        var sub = segments.Length >= 2 ? segments[1].ToLowerInvariant() : string.Empty;
+
+                        if (segments.Length == 1 && string.Equals(method, "DELETE", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var removed = await manager.RemoveInstanceAsync(id, cancellationToken).ConfigureAwait(false);
+                            if (!removed)
+                            {
+                                await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Instance '{id}' not found." }, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+
+                            await WriteNoContentAsync(stream, cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (segments.Length == 2 && sub == "wire-log")
+                        {
+                            var inst = manager.GetInstance(id);
+                            if (inst is null)
+                            {
+                                await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Instance '{id}' not found." }, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+
+                            if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var sinceSeq = long.TryParse(query.GetValueOrDefault("sinceSeq"), out var s) ? s : 0;
+                                var limit = int.TryParse(query.GetValueOrDefault("limit"), out var l) ? l : 100;
+                                var entries = inst.WireLog.GetEntries(sinceSeq, limit);
+                                await WriteJsonAsync(stream, 200, "OK", new
+                                {
+                                    instanceId = inst.Id,
+                                    latestSeq = inst.WireLog.LatestSeq,
+                                    entries
+                                }, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+
+                            if (string.Equals(method, "DELETE", StringComparison.OrdinalIgnoreCase))
+                            {
+                                inst.WireLog.Clear();
+                                await WriteNoContentAsync(stream, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+                        }
+
+                        if (segments.Length == 2 && sub == "state" && string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var inst = manager.GetInstance(id);
+                            if (inst is null)
+                            {
+                                await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Instance '{id}' not found." }, cancellationToken).ConfigureAwait(false);
+                                return;
+                            }
+
+                            await WriteJsonAsync(stream, 200, "OK", inst.GetStateSnapshot(), cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (segments.Length == 2 && sub == "action" && string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+                        {
+                            await HandleActionAsync(stream, id, body, cancellationToken).ConfigureAwait(false);
+                            return;
+                        }
+                    }
                 }
 
                 await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Unknown route '{method} {path}'." }, cancellationToken).ConfigureAwait(false);
@@ -142,6 +218,90 @@ public sealed class SimulatorControlHttpServer(
                     // Client disconnected.
                 }
             }
+        }
+    }
+
+    private async Task HandleCreateInstanceAsync(NetworkStream stream, string body, CancellationToken cancellationToken)
+    {
+        CreateInstanceRequest? req;
+        try
+        {
+            req = JsonSerializer.Deserialize<CreateInstanceRequest>(body, JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            await WriteJsonAsync(stream, 400, "Bad Request", new { error = ex.Message }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (req is null || string.IsNullOrWhiteSpace(req.Id) || string.IsNullOrWhiteSpace(req.Protocol))
+        {
+            await WriteJsonAsync(stream, 400, "Bad Request", new { error = "id and protocol are required." }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (!Enum.TryParse<SimulatorProtocol>(req.Protocol.Trim(), ignoreCase: true, out var protocol))
+        {
+            await WriteJsonAsync(stream, 400, "Bad Request", new { error = $"Unsupported protocol '{req.Protocol}'." }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var result = await manager.AddOrReplaceInstanceAsync(
+            new SimulatorInstanceSpec(
+                Id: req.Id.Trim(),
+                Protocol: protocol,
+                BindAddress: req.BindAddress,
+                Port: req.Port ?? 0,
+                Options: req.Options,
+                Faults: req.Faults),
+            cancellationToken).ConfigureAwait(false);
+
+        switch (result.Outcome)
+        {
+            case AddInstanceOutcome.Created:
+                await WriteJsonAsync(stream, 201, "Created", ToStatusDto(result.Instance!), cancellationToken).ConfigureAwait(false);
+                return;
+            case AddInstanceOutcome.Updated:
+                await WriteJsonAsync(stream, 200, "OK", ToStatusDto(result.Instance!), cancellationToken).ConfigureAwait(false);
+                return;
+            case AddInstanceOutcome.Conflict:
+                await WriteJsonAsync(stream, 409, "Conflict", new { error = result.Error }, cancellationToken).ConfigureAwait(false);
+                return;
+            default:
+                await WriteJsonAsync(stream, 400, "Bad Request", new { error = result.Error }, cancellationToken).ConfigureAwait(false);
+                return;
+        }
+    }
+
+    private async Task HandleActionAsync(NetworkStream stream, string id, string body, CancellationToken cancellationToken)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+        }
+        catch (JsonException ex)
+        {
+            await WriteJsonAsync(stream, 400, "Bad Request", new { error = ex.Message }, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using (doc)
+        {
+            var result = await manager.ExecuteActionAsync(id, doc.RootElement, cancellationToken).ConfigureAwait(false);
+            if (!result.Found)
+            {
+                await WriteJsonAsync(stream, 404, "Not Found", new { error = result.Message }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (!result.Ok)
+            {
+                await WriteJsonAsync(stream, 400, "Bad Request", new { error = result.Message }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            await WriteJsonAsync(stream, 200, "OK", new { ok = true, message = result.Message, data = result.Data }, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -197,14 +357,50 @@ public sealed class SimulatorControlHttpServer(
                 return;
             }
 
-            case "clear":
+            case "force_nak":
             {
-                if (!manager.TrySetLatency(deviceId, 0, out _))
+                var enabled = req.Enabled ?? true;
+                if (!manager.TrySetForceNak(deviceId, enabled))
                 {
                     await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Device '{deviceId}' not found." }, cancellationToken).ConfigureAwait(false);
                     return;
                 }
-                await manager.ResumeDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+                await WriteJsonAsync(stream, 200, "OK", new { ok = true, forceNak = enabled, message = $"Set forceNak on '{deviceId}' to {enabled}." }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            case "timeout_no_ack":
+            {
+                var enabled = req.Enabled ?? true;
+                if (!manager.TrySetTimeoutNoAck(deviceId, enabled))
+                {
+                    await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Device '{deviceId}' not found." }, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                await WriteJsonAsync(stream, 200, "OK", new { ok = true, timeoutNoAck = enabled, message = $"Set timeoutNoAck on '{deviceId}' to {enabled}." }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            case "packet_loss":
+            {
+                var percent = Math.Clamp(req.Percent ?? 0, 0, 100);
+                if (!manager.TrySetPacketLoss(deviceId, percent, out var applied))
+                {
+                    await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Device '{deviceId}' not found." }, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                await WriteJsonAsync(stream, 200, "OK", new { ok = true, packetLossPercent = applied, message = $"Set packetLossPercent on '{deviceId}' to {applied}%." }, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            case "clear":
+            {
+                var ok = await manager.ClearFaultsAsync(deviceId, cancellationToken).ConfigureAwait(false);
+                if (!ok)
+                {
+                    await WriteJsonAsync(stream, 404, "Not Found", new { error = $"Device '{deviceId}' not found." }, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
                 await WriteJsonAsync(stream, 200, "OK", new { ok = true, message = $"Cleared faults on '{deviceId}'." }, cancellationToken).ConfigureAwait(false);
                 return;
             }
@@ -223,7 +419,22 @@ public sealed class SimulatorControlHttpServer(
         }
     }
 
-    private static async Task<(string Method, string Path, string Body)> ReadHttpRequestAsync(
+    private static object ToStatusDto(SimulatorHostManager.IManagedSimulator i) => new
+    {
+        id = i.Id,
+        protocol = i.Protocol.ToString(),
+        bindAddress = i.BindAddress,
+        port = i.Port,
+        isListening = i.IsListening,
+        connectedClientCount = i.ConnectedClientCount,
+        extraLatencyMs = i.ExtraLatencyMs,
+        forceNak = i.Faults.ForceNak,
+        timeoutNoAck = i.Faults.TimeoutNoAck,
+        packetLossPercent = i.Faults.PacketLossPercent,
+        summary = i.GetStatusSummary()
+    };
+
+    private static async Task<(string Method, string Path, Dictionary<string, string> Query, string Body)> ReadHttpRequestAsync(
         NetworkStream stream,
         CancellationToken cancellationToken)
     {
@@ -241,17 +452,19 @@ public sealed class SimulatorControlHttpServer(
             if (headerEnd >= 0) break;
         }
 
-        if (headerEnd < 0) return (string.Empty, string.Empty, string.Empty);
+        if (headerEnd < 0) return (string.Empty, string.Empty, new Dictionary<string, string>(), string.Empty);
 
         var headerText = Encoding.ASCII.GetString(buffer, 0, headerEnd);
         var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length == 0) return (string.Empty, string.Empty, string.Empty);
+        if (lines.Length == 0) return (string.Empty, string.Empty, new Dictionary<string, string>(), string.Empty);
 
         var parts = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2) return (string.Empty, string.Empty, string.Empty);
+        if (parts.Length < 2) return (string.Empty, string.Empty, new Dictionary<string, string>(), string.Empty);
 
         var method = parts[0];
-        var path = parts[1].Split('?', 2)[0];
+        var targetParts = parts[1].Split('?', 2);
+        var path = targetParts[0];
+        var query = ParseQueryString(targetParts.Length == 2 ? targetParts[1] : string.Empty);
 
         var contentLength = 0;
         var isChunked = false;
@@ -260,7 +473,7 @@ public sealed class SimulatorControlHttpServer(
             if (lines[i].StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) &&
                 int.TryParse(lines[i].Substring(15).Trim(), out var parsed))
             {
-                contentLength = Math.Clamp(parsed, 0, 65536);
+                contentLength = Math.Clamp(parsed, 0, 131072);
             }
             else if (lines[i].StartsWith("Transfer-Encoding:", StringComparison.OrdinalIgnoreCase) &&
                      lines[i].Contains("chunked", StringComparison.OrdinalIgnoreCase))
@@ -286,15 +499,15 @@ public sealed class SimulatorControlHttpServer(
                 var read = await stream.ReadAsync(chunkBuf, cancellationToken).ConfigureAwait(false);
                 if (read == 0) break;
                 rawBody.Write(chunkBuf, 0, read);
-                if (rawBody.Length > 65536) break;
+                if (rawBody.Length > 131072) break;
             }
 
-            return (method, path, DecodeChunkedBody(rawBody.ToArray()));
+            return (method, path, query, DecodeChunkedBody(rawBody.ToArray()));
         }
 
         if (contentLength <= 0)
         {
-            return (method, path, string.Empty);
+            return (method, path, query, string.Empty);
         }
 
         var bodyBuffer = new byte[contentLength];
@@ -311,7 +524,23 @@ public sealed class SimulatorControlHttpServer(
             copied += read;
         }
 
-        return (method, path, Encoding.UTF8.GetString(bodyBuffer, 0, copied));
+        return (method, path, query, Encoding.UTF8.GetString(bodyBuffer, 0, copied));
+    }
+
+    private static Dictionary<string, string> ParseQueryString(string rawQuery)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(rawQuery)) return result;
+
+        foreach (var pair in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var kv = pair.Split('=', 2);
+            var key = Uri.UnescapeDataString(kv[0]);
+            var val = kv.Length == 2 ? Uri.UnescapeDataString(kv[1]) : string.Empty;
+            result[key] = val;
+        }
+
+        return result;
     }
 
     private static bool HasChunkedTerminator(ReadOnlySpan<byte> span)
@@ -378,14 +607,33 @@ public sealed class SimulatorControlHttpServer(
             $"Content-Length: {jsonBytes.Length}\r\n" +
             "Connection: close\r\n\r\n");
 
-        await stream.WriteAsync(headers, cancellationToken).ConfigureAwait(false);
-        await stream.WriteAsync(jsonBytes, cancellationToken).ConfigureAwait(false);
+        var combined = new byte[headers.Length + jsonBytes.Length];
+        Buffer.BlockCopy(headers, 0, combined, 0, headers.Length);
+        Buffer.BlockCopy(jsonBytes, 0, combined, headers.Length, jsonBytes.Length);
+        await stream.WriteAsync(combined, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
+
+    private static async Task WriteNoContentAsync(NetworkStream stream, CancellationToken cancellationToken)
+    {
+        var headers = Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        await stream.WriteAsync(headers, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record CreateInstanceRequest(
+        string? Id,
+        string? Protocol,
+        string? BindAddress = null,
+        int? Port = null,
+        JsonElement? Options = null,
+        FaultInjectionOptions? Faults = null);
 
     private sealed record ControlFaultRequest(
         string? DeviceId,
         string? FaultType,
         int? LatencyMs = null,
-        int? InputIndex = null);
+        int? InputIndex = null,
+        bool? Enabled = null,
+        int? Percent = null);
 }

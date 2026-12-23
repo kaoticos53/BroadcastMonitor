@@ -71,9 +71,42 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
+var daemonMode = args.Any(a => string.Equals(a, "--daemon", StringComparison.OrdinalIgnoreCase));
 var bindAddress = string.IsNullOrWhiteSpace(bindArg)
     ? IPAddress.Loopback
     : IPAddress.Parse(bindArg.Trim());
+
+if (daemonMode)
+{
+    await using var manager = !string.IsNullOrWhiteSpace(scenarioPath)
+        ? SimulatorHostManager.FromScenario(SimulatorScenarioLoader.LoadFromFile(scenarioPath), bindAddress)
+        : SimulatorHostManager.CreateEmpty();
+
+    if (manager.Instances.Count > 0)
+    {
+        await manager.StartAllAsync();
+    }
+
+    var controlPort = controlPortArg is > 0 ? controlPortArg.Value : 8099;
+    await using var controlServer = new SimulatorControlHttpServer(manager, controlPort, bindAddress);
+    await controlServer.StartAsync();
+
+    Console.WriteLine($"Broadcast.Simulators daemon listening on http://{bindAddress}:{controlServer.Port}");
+    Console.WriteLine("Controls: [S] Status | [Q] Quit");
+
+    await RunInteractiveLoopAsync(
+        onDrop: ct => manager.DropAllAsync(ct),
+        onResume: ct => manager.StartAllAsync(ct),
+        onStatus: () =>
+        {
+            Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Active instances: {manager.Instances.Count}");
+            foreach (var inst in manager.Instances)
+            {
+                Console.WriteLine($"  [{inst.Id}] {inst.Protocol} {inst.BindAddress}:{inst.Port} Listening={inst.IsListening} {inst.GetStatusSummary()}");
+            }
+        });
+    return;
+}
 
 if (!string.IsNullOrWhiteSpace(scenarioPath))
 {
