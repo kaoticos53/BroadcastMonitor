@@ -2768,3 +2768,101 @@ th {
 .mcr-ticker-item {
   flex-shrink: 0;
 }
+
+/* Fase C2: Signal Flow Context Menu */
+.topo-ctx-menu {
+  position: fixed;
+  z-index: 60;
+  width: 240px;
+  border-radius: 8px;
+  background: #141c27;
+  border: 1px solid #354459;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.topo-ctx-header {
+  padding: 0.35rem 0.5rem 0.45rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.topo-ctx-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topo-ctx-sub {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.topo-ctx-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.topo-ctx-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  border-radius: 5px;
+  padding: 0.42rem 0.55rem;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.topo-ctx-item:hover:not(:disabled) {
+  background: rgba(47, 129, 247, 0.2);
+}
+
+.topo-ctx-item-danger {
+  color: #ff948e;
+}
+
+.topo-ctx-item-danger:hover:not(:disabled) {
+  background: rgba(248, 81, 73, 0.24);
+}
+
+.topo-ctx-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.35rem;
+}
+
+.topo-ctx-rename input {
+  padding: 0.38rem 0.55rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.topo-ctx-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.topo-ctx-error {
+  margin: 0.15rem 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 5px;
+  font-size: 0.74rem;
+  background: rgba(248, 81, 73, 0.16);
+  color: #ff948e;
+}

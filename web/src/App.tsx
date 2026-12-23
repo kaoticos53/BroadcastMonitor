@@ -505,17 +505,31 @@ export function App() {
     await handleToggleLockForDevice(selectedDevice.id, destinationIndex, isLocked, level, forceUnlock);
   };
 
+  const handleSetPortLabelForDevice = useCallback(
+    async (deviceId: string, payload: SetPortLabelRequest) => {
+      await apiClient.setPortLabel(deviceId, payload);
+      const ports = await apiClient.getPorts(deviceId);
+      setPortsByDevice((prev) => ({ ...prev, [deviceId]: ports }));
+    },
+    [],
+  );
+
+  const handleSetTakeModeForDevice = useCallback(
+    async (deviceId: string, payload: SetTakeModeRequest) => {
+      const updated = await apiClient.setTakeMode(deviceId, payload);
+      setRouterConfigByDevice((prev) => ({ ...prev, [deviceId]: updated }));
+    },
+    [],
+  );
+
   const handleSetPortLabel = async (payload: SetPortLabelRequest) => {
     if (!selectedDevice) return;
-    await apiClient.setPortLabel(selectedDevice.id, payload);
-    const ports = await apiClient.getPorts(selectedDevice.id);
-    setPortsByDevice((prev) => ({ ...prev, [selectedDevice.id]: ports }));
+    await handleSetPortLabelForDevice(selectedDevice.id, payload);
   };
 
   const handleSetTakeMode = async (payload: SetTakeModeRequest) => {
     if (!selectedDevice) return;
-    const updated = await apiClient.setTakeMode(selectedDevice.id, payload);
-    setRouterConfigByDevice((prev) => ({ ...prev, [selectedDevice.id]: updated }));
+    await handleSetTakeModeForDevice(selectedDevice.id, payload);
   };
 
   const handleSetSerialDirection = async (payload: SetSerialDirectionRequest) => {
@@ -814,6 +828,8 @@ export function App() {
             onHydrateLiveState={loadTopologyLiveState}
             onQuickRoute={handleRouteForDevice}
             onQuickToggleLock={handleToggleLockForDevice}
+            onQuickSetPortLabel={handleSetPortLabelForDevice}
+            onQuickSetTakeMode={handleSetTakeModeForDevice}
             onSetSignalState={handleSetSignalState}
           />
         </main>

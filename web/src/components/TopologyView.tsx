@@ -36,7 +36,9 @@ import type {
   RouterLockOwnership,
   RouterPort,
   SerialPortDirection,
+  SetPortLabelRequest,
   SetSignalStateRequest,
+  SetTakeModeRequest,
   SignalEssence,
   SignalPresence,
   SignalProbeResult,
@@ -56,6 +58,11 @@ import {
 } from '../utils/topologyLayout';
 import { computeFaultImpact, traceSignalPath, type TraceTarget } from '../utils/signalPath';
 import { formatPortMediaLabel, validatePortMediaLocal } from '../utils/portMedia';
+import {
+  TopologyContextMenu,
+  type ContextRole,
+  type TopologyContextTarget,
+} from './TopologyContextMenu';
 import { TopologyInspector } from './TopologyInspector';
 
 type NodeHealth = 'connected' | 'warning' | 'critical';
@@ -178,6 +185,18 @@ interface FlowNodeData extends Record<string, unknown> {
   outputPorts: OutputPortDisplay[];
   onPortClick?: (deviceId: string, portIndex: number, isOutputPort: boolean) => void;
   onChangePortFilter?: (deviceId: string, filter: string) => void;
+  onPortContextMenu?: (
+    event: React.MouseEvent,
+    info: {
+      deviceId: string;
+      portIndex: number;
+      portLabel: string;
+      direction: 'Input' | 'Output';
+      group: PortGroup;
+      isLocked: boolean;
+      lockOwnership?: RouterLockOwnership;
+    },
+  ) => void;
 }
 
 type AnyFlowNode = Node<FlowNodeData, 'device' | 'virtual' | 'group'>;
@@ -208,7 +227,10 @@ interface TopologyViewProps {
     destinationIndex: number,
     isLocked: boolean,
     level: string,
+    forceUnlock?: boolean,
   ) => Promise<void>;
+  onQuickSetPortLabel?: (deviceId: string, payload: SetPortLabelRequest) => Promise<void>;
+  onQuickSetTakeMode?: (deviceId: string, payload: SetTakeModeRequest) => Promise<void>;
   onSetSignalState?: (deviceId: string, payload: SetSignalStateRequest) => Promise<void>;
 }
 
@@ -802,6 +824,22 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               }
                             : undefined
                         }
+                        onContextMenu={
+                          inPort && data.onPortContextMenu
+                            ? (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                data.onPortContextMenu?.(e, {
+                                  deviceId: data.deviceId,
+                                  portIndex: inPort.index,
+                                  portLabel: inPort.label,
+                                  direction: 'Input',
+                                  group: inPort.group,
+                                  isLocked: false,
+                                });
+                              }
+                            : undefined
+                        }
                       >
                         {inPort && (
                           <>
@@ -842,6 +880,23 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                             ? (e) => {
                                 e.stopPropagation();
                                 data.onPortClick?.(data.deviceId, outPort.index, true);
+                              }
+                            : undefined
+                        }
+                        onContextMenu={
+                          outPort && data.onPortContextMenu
+                            ? (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                data.onPortContextMenu?.(e, {
+                                  deviceId: data.deviceId,
+                                  portIndex: outPort.index,
+                                  portLabel: outPort.label,
+                                  direction: 'Output',
+                                  group: outPort.group,
+                                  isLocked: Boolean(outPort.isLocked),
+                                  lockOwnership: outPort.lockOwnership,
+                                });
                               }
                             : undefined
                         }
@@ -995,6 +1050,8 @@ function TopologyViewInner({
   onHydrateLiveState,
   onQuickRoute,
   onQuickToggleLock,
+  onQuickSetPortLabel,
+  onQuickSetTakeMode,
   onSetSignalState,
 }: TopologyViewProps) {
   const updateNodeInternals = useUpdateNodeInternals();
@@ -1028,6 +1085,19 @@ function TopologyViewInner({
   const [edgeSignals, setEdgeSignals] = useState<Record<string, SignalEssence | null>>({});
   const [probeResult, setProbeResult] = useState<SignalProbeResult | null>(null);
   const [portFilterByDevice, setPortFilterByDevice] = useState<Record<string, string>>({});
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    target: TopologyContextTarget;
+  } | null>(null);
+
+  const effectiveRole: ContextRole = !authStatus?.authEnabled
+    ? 'Admin'
+    : authStatus.role === 'Admin'
+      ? 'Admin'
+      : authStatus.role === 'Operator'
+        ? 'Operator'
+        : 'Viewer';
 
   const savedPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1430,6 +1500,37 @@ function TopologyViewInner({
             outputPorts: ports.outputPorts,
             onPortClick: handlePortClick,
             onChangePortFilter: handleChangePortFilter,
+            onPortContextMenu: kioskMode
+              ? undefined
+              : (e, info) => {
+                  const level =
+                    info.group === 'monitoring'
+                      ? 'Monitoring'
+                      : info.group === 'serial'
+                        ? 'Serial'
+                        : 'Video';
+                  setContextMenu({
+                    x: e.clientX,
+                    y: e.clientY,
+                    target: {
+                      kind: 'port',
+                      deviceId: device.id,
+                      deviceName: device.name,
+                      portIndex: info.portIndex,
+                      portLabel: info.portLabel,
+                      direction: info.direction,
+                      level,
+                      isLocked: info.isLocked,
+                      lockOwnership: info.lockOwnership,
+                      canConfigureLabels:
+                        Boolean(onQuickSetPortLabel) &&
+                        device.capabilities.includes('RouterConfigurationControl'),
+                      canLockOutputs:
+                        Boolean(onQuickToggleLock) &&
+                        device.capabilities.includes('RouterLockControl'),
+                    },
+                  });
+                },
           },
         };
       });
@@ -2159,6 +2260,25 @@ function TopologyViewInner({
                 onInspectDevice(node.id);
               }
             }}
+            onNodeContextMenu={(e, node) => {
+              if (kioskMode || node.data.kind !== 'Device') return;
+              e.preventDefault();
+              const dev = devicesById.get(node.id);
+              if (!dev) return;
+              const cfg = routerConfigsByDevice[dev.id];
+              setContextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                target: {
+                  kind: 'node',
+                  deviceId: dev.id,
+                  deviceName: dev.name,
+                  isVideohubConfigurable: dev.capabilities.includes('RouterConfigurationControl'),
+                  takeMode: cfg?.takeMode,
+                },
+              });
+            }}
+            onMoveStart={() => setContextMenu(null)}
             onEdgeClick={(_, edge) => {
               setSelectedEdgeId(edge.id);
               setSelectedNodeId(null);
@@ -2169,6 +2289,7 @@ function TopologyViewInner({
             onPaneClick={() => {
               setSelectedNodeId(null);
               setSelectedEdgeId(null);
+              setContextMenu(null);
             }}
             fitView
             forceColorMode="dark"
@@ -2227,6 +2348,69 @@ function TopologyViewInner({
           />
         )}
       </div>
+
+      {!kioskMode && contextMenu && (
+        <TopologyContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          target={contextMenu.target}
+          role={effectiveRole}
+          onClose={() => setContextMenu(null)}
+          onProbePort={async (target) => {
+            setSelectedNodeId(target.deviceId);
+            setSelectedEdgeId(null);
+            setInspectorOpen(true);
+            const result = await apiClient.probeTopologyPoint(activeTopologyId, {
+              nodeId: target.deviceId,
+              portIndex: target.portIndex,
+              direction: target.direction === 'Input' ? 'in' : 'out',
+              level: target.level,
+            });
+            setProbeResult(result);
+          }}
+          onTracePort={(target) => {
+            setTraceMode(true);
+            setSelectedNodeId(target.deviceId);
+            setSelectedEdgeId(null);
+            setTraceTarget({
+              kind: 'node',
+              nodeId: target.deviceId,
+              portIndex: target.portIndex,
+              isOutputPort: target.direction === 'Output',
+              level: target.level,
+            });
+          }}
+          onRenameLabel={async (target, nextLabel) => {
+            if (!onQuickSetPortLabel) return;
+            await onQuickSetPortLabel(target.deviceId, {
+              direction: target.direction,
+              index: target.portIndex,
+              label: nextLabel,
+              level: target.level,
+            });
+          }}
+          onToggleLock={async (target, isLocked, forceUnlock) => {
+            if (!onQuickToggleLock) return;
+            await onQuickToggleLock(
+              target.deviceId,
+              target.portIndex,
+              isLocked,
+              target.level,
+              forceUnlock,
+            );
+          }}
+          onToggleTakeMode={async (target) => {
+            if (!onQuickSetTakeMode) return;
+            await onQuickSetTakeMode(target.deviceId, { enabled: !target.takeMode });
+          }}
+          onOpenInternalSetup={(deviceId) => {
+            onOpenVideohubSetup?.(deviceId);
+          }}
+          onOpenOperations={(deviceId) => {
+            onInspectDevice(deviceId);
+          }}
+        />
+      )}
     </section>
   );
 }
