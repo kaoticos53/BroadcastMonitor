@@ -1,7 +1,7 @@
 # Spec: Fase D1 — Suite de Tests Frontend (`Vitest` + Testing Library)
 
 - **Slug**: `qual-phase1-frontend-vitest-suite`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -24,11 +24,11 @@
 5. `web/src/components/VideohubSetupPanel.test.tsx`: 4 sub-pestañas, deshabilitado en modo `Viewer`, exportación/importación CSV con manejo de errores y `Force Unlock (F)` solo para `Admin`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**: configurar Vitest y crear las 5 suites iniciales.
-- [ ] **Green**: ajustar cualquier helper o `aria-label` mínimo necesario para que todos los tests pasen sin mocks frágiles.
-- [ ] **Refactor**: integrar `npm test --prefix web` en `.github/workflows/ci.yml` y verificar `npm test --prefix web` + `npm run build --prefix web` con exit 0.
+- [x] **Red**: configurado Vitest (`vitest.config.ts`, `src/test/setup.ts`) y creadas 6 suites (`5` obligatorias + `TopologyContextMenu.test.tsx` de C2).
+- [x] **Green**: ajustados selectores de test y tipado `RouterConfigurationSnapshot` (`videoInputStatuses`/`videoOutputStatuses`) — **6/6 suites, 13/13 tests en verde**.
+- [x] **Refactor**: integrado `npm test --prefix web` en `.github/workflows/ci.yml` y verificados `npm test --prefix web` + `npm run build --prefix web` con exit 0.
 
 ## 5. Criterios de Aceptación
-- [ ] `npm test --prefix web` ejecuta las 5 suites en modo no-watch y termina con código 0 y 0 tests omitidos.
-- [ ] `npm run build --prefix web` sigue terminando con código 0 (sin errores de `tsc -b`).
-- [ ] CI ejecuta automáticamente los tests de frontend en cada push/PR.
+- [x] `npm test --prefix web` ejecuta las suites en modo no-watch y termina con código 0 y 0 tests omitidos.
+- [x] `npm run build --prefix web` sigue terminando con código 0 (sin errores de `tsc -b`).
+- [x] CI ejecuta automáticamente los tests de frontend en cada push/PR.
