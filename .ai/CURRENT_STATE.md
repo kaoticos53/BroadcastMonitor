@@ -3,22 +3,28 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-23
-- **Rama / HEAD base**: `master` (`aa2c48f` — **A1–A3, B1–B3, C1–C2, D1** commiteadas; **Fase D2 Code-Splitting Web** completa y verificada, pendiente de commit)
-- **Estado general**: **10 de 10 fases** del roadmap de evolución (**A1–A3, B1–B3, C1–C2, D1–D2**), **VH-1..VH-3**, **Studio Lab (1–4)** y **Signal Flow Topology** están **completos y verificados**.
+- **Rama / HEAD base**: `master` (`fb7e106` — **10/10 fases del roadmap** commiteadas; **fix SimulatedVideohub blueprint-aware** completo y verificado, pendiente de commit)
+- **Estado general**: Roadmap completo (**A1–A3, B1–B3, C1–C2, D1–D2**), **VH-1..VH-3**, **Studio Lab**, **Signal Flow** y simulación interna fiel por modelo de catálogo (`SimulatedVideohubDriver` / `SimulatedRouterOptions`).
 
 ## Última Verificación Conocida
-- Backend .NET (desde C1, sin cambios en C2/D1/D2): `dotnet build -c Release` **0W/0E**, `dotnet test -c Release --no-build` **234/234 superadas**.
-- `npm test --prefix web`: **6/6 suites, 13/13 tests superados** (0 fallidos, 0 omitidos).
-- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (`index-SlZrHnIC.js` = `76.37 kB` / gzip `19.75 kB`; mayor chunk `vendor-recharts` = `428.25 kB`).
-- Auditoría `AGENTS.md`: **0** cambios en `src/`, **0** OIDs SNMP literales, **0** sockets en `Broadcast.Api`.
+- `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
+- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **238/238 superadas** (0 fallidas, 0 omitidas).
+- `npm test --prefix web`: **7/7 suites, 17/17 tests superados** (0 fallidos, 0 omitidos).
+- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (`index-DLGckPvB.js` = `79.19 kB`).
+- Auditoría `AGENTS.md`: **0** OIDs SNMP literales (`1.3.6.1`), **0** sockets en `Broadcast.Api`.
 
-## Capacidades Implementadas Recientemente
-- **D2 (Code-Splitting y Optimización de Bundle `web/`)**:
-  - `web/vite.config.ts`: `manualChunks` (`vendor-react`, `vendor-xyflow`, `vendor-recharts`, `vendor-signalr`) con normalización cross-platform de separadores.
-  - `web/src/App.tsx`: `React.lazy` + `<Suspense>` en `TopologyView`, `VirtualStudioView`, `McrWallView`, `AuditLogPanel`, `AutomationRulesPanel`, `NotificationsPanel`, `DeviceDetailPanel`, `VideohubSetupPanel`, `MediaRecorderPanel` y carga condicional de `StudioLabDrawer`.
-  - Reducción del chunk principal: `1,171.81 kB` → **`76.37 kB` (-93.5 %)**.
-- **Stack completo**: D1 (Vitest + CI), C1–C2 (MCR Wall/SLA + Context Menu), B1–B3 (HyperDeck + SNMPv2c Traps/Ember+ + Notificaciones/Correlación), A1–A3 (Auto-Failover + Tie-Lines + Snapshots/Drift), VH-1..VH-3, SW-P-08, TSL UMD v3.1/v5.0, AMWA NMOS IS-04/05, `Virtual Studio`, `Signal Probe`, `Studio Lab`, 22 fichas de catálogo y 5 perfiles SNMP.
+## Cambio Reciente
+- **Fix de tamaño y capacidades en matrices simuladas (`SimulatedVideohubDriver` + `DriverFactory`)**:
+  - `SimulatedRouterDriver` ahora admite `SimulatedRouterOptions` (`InputLabels`, `OutputLabels`, `LockedOutputs`), manteniendo intacto el 8×8 por defecto para `sim-router-1`.
+  - Nuevo `SimulatedVideohubDriver` (`IDeviceDriver`, `IRouterControl`, `IRouterLockControl`, `IRouterConfigurationControl`, `ITelemetryProvider`) con niveles `Video`/`Monitoring`/`Serial`, etiquetas en caliente, locks `U`/`O`/`L`/`F`, `Take Mode`, `RS-422` y estados `Bnc`/`Optical`.
+  - `DriverFactory.CreateSimulatedRouterDriver` resuelve `config.BlueprintId` (vía `DeviceCatalogOptions`) o `inputCount`/`outputCount` en `SettingsJson`, y `DeviceConfigModal.tsx` añade pistas de `HyperDeck`/`EmberPlus`/`SimulatedRouter`.
+- **Fix de conector RS-422 como DB9 D-Sub (no BNC)**:
+  - `SimulatedVideohubDriver` ya no crea un puerto `Input` espurio en nivel `Serial` (alineado con `VideohubDriver`, solo `Output` bidireccional).
+  - `TopologyView.tsx` aísla `group === 'video'` para `videoInputStatuses` y `findBpPort`, soporta `in-ser-${index}` y muestra pill `DB9` (`port-hw-db9`) en lugar de `BNC` para puertos serie.
+  - `VideohubSetupPanel.tsx`, `TopologyInspector.tsx` y los 8 JSON de catálogo Blackmagic especifican `DB9 D-Sub` (`RS-422 / Sony 9-Pin (DB9 D-Sub)`).
+- **Matriz XY compacta (`RouterMatrixPanel`)**:
+  - Toggle `Mnemonic` (por defecto, solo mnemónico con columnas verticales `26px`) / `#` (solo número `24×24px`), celdas `24px`, locks compactos `U`/`O`/`L`/`F`, `XyMatrixGrid` memoizado con crosshair CSS y readout en vivo al hacer hover.
 
 ## Próximos Pasos Candidatos
-1. Hacer commit atómico de **Fase D2** (`qual-phase2-web-code-splitting-perf`) para cerrar el roadmap de evolución en `master`.
-2. Definir nuevas prioridades (p. ej. E2E con Playwright, control de escritura Ember+ completo o `git push`/release).
+1. Reiniciar la instancia en ejecución (`.\run.ps1 -Stop` y `.\run.ps1`) para cargar la matriz 40×40 con RS-422 identificado como `DB9`.
+2. Hacer commit de ambos fixes si el usuario lo solicita.

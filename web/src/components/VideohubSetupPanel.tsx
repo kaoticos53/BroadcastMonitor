@@ -627,6 +627,22 @@ export function VideohubSetupPanel({
                 </div>
               )}
             </div>
+            {serialIndices.length > 0 && (
+              <div>
+                <h4>RS-422 Serial Ports (DB9) ({serialIndices.length})</h4>
+                <div className="vh-port-chips">
+                  {serialIndices.map((idx) => (
+                    <span
+                      key={`ser-${idx}`}
+                      className="vh-port-chip port-hw-db9"
+                      title="D-Sub 9-pin (DB9) Serial"
+                    >
+                      Serial {idx + 1}: DB9 · {config.serialPortDirections[String(idx)] ?? 'Auto'}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : tab === 'labels' ? (
@@ -842,7 +858,7 @@ export function VideohubSetupPanel({
           </div>
 
           <div className="vh-adv-card">
-            <h3>RS-422 Serial Port Directions</h3>
+            <h3>RS-422 Serial Port Directions (DB9 D-Sub)</h3>
             {serialIndices.length === 0 ? (
               <p className="muted">No serial ports reported by this router.</p>
             ) : (
@@ -851,7 +867,12 @@ export function VideohubSetupPanel({
                   const dir = config.serialPortDirections[String(idx)] ?? 'Auto';
                   return (
                     <div key={idx} className="vh-serial-row">
-                      <span className="mono">Serial {idx + 1}</span>
+                      <span className="mono">
+                        Serial {idx + 1}{' '}
+                        <span className="port-hw-pill port-hw-db9" title="D-Sub 9-pin (DB9) Serial">
+                          DB9
+                        </span>
+                      </span>
                       <select
                         className="inline-select"
                         value={dir}

@@ -544,7 +544,7 @@ export function TopologyInspector({
             </div>
             {(bncCount > 0 || optCount > 0 || noneCount > 0) && (
               <div className="inspector-kv">
-                <span>Ports HW</span>
+                <span>Video SDI HW</span>
                 <span className="mono">BNC:{bncCount} OPT:{optCount} NONE:{noneCount}</span>
               </div>
             )}
@@ -556,7 +556,7 @@ export function TopologyInspector({
             )}
             {serialSummary && (
               <div className="inspector-kv">
-                <span>RS-422</span>
+                <span>RS-422 (DB9)</span>
                 <span className="mono">{serialSummary}</span>
               </div>
             )}

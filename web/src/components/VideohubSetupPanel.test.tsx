@@ -100,6 +100,10 @@ describe('VideohubSetupPanel', () => {
     expect(screen.getByRole('tab', { name: 'Take Mode & RS-422' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Snapshots & Drift' })).toBeInTheDocument();
 
+    expect(screen.getByRole('heading', { name: /RS-422 Serial Ports \(DB9\)/i })).toBeInTheDocument();
+    expect(screen.getByText(/Serial 1: DB9 · Auto/i)).toBeInTheDocument();
+    expect(screen.getByText(/Serial 1: DB9 · Auto/i).textContent).not.toMatch(/BNC/i);
+
     await user.click(screen.getByRole('tab', { name: 'Labels (Live + CSV)' }));
     expect(screen.getByRole('button', { name: 'Import CSV' })).toBeDisabled();
 
@@ -108,6 +112,13 @@ describe('VideohubSetupPanel', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Take Mode & RS-422' }));
     expect(screen.getByRole('button', { name: /Global Take Mode:/i })).toBeDisabled();
+    expect(
+      screen.getByRole('heading', { name: /RS-422 Serial Port Directions \(DB9 D-Sub\)/i }),
+    ).toBeInTheDocument();
+    const serialRow = screen.getByText('Serial 1').closest('.vh-serial-row');
+    expect(serialRow).not.toBeNull();
+    expect(serialRow?.textContent).toContain('DB9');
+    expect(serialRow?.textContent).not.toMatch(/BNC/i);
   });
 
   it('allows Admin to force-unlock LockedByOther output and imports valid/invalid CSV', async () => {

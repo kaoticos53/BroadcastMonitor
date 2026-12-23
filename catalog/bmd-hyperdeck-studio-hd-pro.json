@@ -56,7 +56,7 @@
       "label": "RS-422 REMOTE",
       "direction": "Input",
       "mediaType": "Rs422",
-      "protocolName": "Sony 9-Pin / RS-422"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
     },
     {
       "index": 3,

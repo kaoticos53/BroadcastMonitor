@@ -147,4 +147,45 @@ describe('RouterMatrixPanel', () => {
     expect(screen.getByText(/Owned \(O\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Locked \(L\)/i)).toBeInTheDocument();
   });
+
+  it('supports compact Mnemonic and # label modes and updates live hover readout', async () => {
+    const user = userEvent.setup();
+    const onRoute = vi.fn().mockResolvedValue(undefined);
+    render(
+      <RouterMatrixPanel
+        device={DEVICE}
+        ports={PORTS}
+        crosspoints={CROSSPOINTS}
+        error={null}
+        isAdmin={false}
+        onRoute={onRoute}
+        onToggleLock={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    const table = screen.getByRole('table', { name: 'XY router crosspoint matrix' });
+    expect(table).toHaveClass('xy-table-mnemonic');
+    expect(within(table).getByText('CAM 1')).toBeInTheDocument();
+    expect(within(table).getByText('PGM')).toBeInTheDocument();
+    expect(table.querySelectorAll('.xy-col-header .xy-port-index')).toHaveLength(0);
+    expect(table.querySelectorAll('.xy-row-header .xy-port-index')).toHaveLength(0);
+
+    // Hover a crosspoint cell to update live readout.
+    const cellBtn = screen.getByRole('button', { name: 'Route CAM 2 to AUX 1' });
+    await user.hover(cellBtn);
+    expect(screen.getByText('IN 2 (CAM 2) → OUT 3 (AUX 1)')).toBeInTheDocument();
+
+    // Switch to number-only (#) mode.
+    const labelGroup = screen.getByRole('group', { name: 'Port label mode' });
+    await user.click(within(labelGroup).getByRole('button', { name: '#' }));
+    expect(table).toHaveClass('xy-table-numbers');
+    expect(within(table).queryByText('CAM 1')).not.toBeInTheDocument();
+    expect(within(table).queryByText('CAM 2')).not.toBeInTheDocument();
+    expect(within(table).getByTitle('IN 1: CAM 1').textContent?.trim()).toBe('1');
+    expect(within(table).getByTitle('IN 2: CAM 2').textContent?.trim()).toBe('2');
+
+    // Routing still works with full accessible labels in # mode.
+    await user.click(screen.getByRole('button', { name: 'Route CAM 2 to AUX 1' }));
+    expect(onRoute).toHaveBeenCalledWith(2, 1, 'Video');
+  });
 });

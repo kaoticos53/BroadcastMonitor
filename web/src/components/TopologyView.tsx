@@ -76,6 +76,7 @@ const BANK_SIZE = 20;
 const LARGE_NODE_PORT_THRESHOLD = 24;
 
 function inputPortHandleId(index: number, group: PortGroup = 'video'): string {
+  if (group === 'serial') return `in-ser-${index}`;
   if (group === 'aux') return `in-aux-${index}`;
   return `in-${index}`;
 }
@@ -105,6 +106,10 @@ function parsePortHandleId(
   handleId?: string | null,
 ): { direction: 'in' | 'out'; index: number; group: PortGroup; level: string } | null {
   if (!handleId) return null;
+  if (handleId.startsWith('in-ser-')) {
+    const num = Number(handleId.slice(7));
+    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'serial', level: 'Serial' } : null;
+  }
   if (handleId.startsWith('in-aux-')) {
     const num = Number(handleId.slice(7));
     return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'aux', level: 'Video' } : null;
@@ -409,7 +414,7 @@ function buildFlowEdge(
   };
 }
 
-function buildDevicePorts(
+export function buildDevicePorts(
   device: DeviceSummary,
   portsByDevice: Record<string, RouterPort[]>,
   crosspointsByDevice: Record<string, Crosspoint[]>,
@@ -418,8 +423,18 @@ function buildDevicePorts(
   routerConfig?: RouterConfigurationSnapshot | null,
 ): { inputPorts: InputPortDisplay[]; outputPorts: OutputPortDisplay[] } {
   const bpPorts = blueprint?.ports ?? [];
+  const isNonVideoMedia = (m?: PortMediaType) =>
+    m === 'Genlock' ||
+    m === 'Ptp' ||
+    m === 'AcPower' ||
+    m === 'UsbVideo' ||
+    m === 'EthernetControl' ||
+    m === 'Rs232' ||
+    m === 'Rs422';
   const findBpPort = (direction: 'Input' | 'Output', index: number) =>
-    bpPorts.find((p) => p.direction === direction && p.index === index);
+    bpPorts.find(
+      (p) => p.direction === direction && p.index === index && !isNonVideoMedia(p.mediaType),
+    );
 
   const routerPorts = portsByDevice[device.id] ?? [];
   if (device.capabilities.includes('RouterControl') || routerPorts.length > 0) {
@@ -442,15 +457,21 @@ function buildDevicePorts(
     }
 
     const inputDisplays: InputPortDisplay[] = inputs.map((p) => {
-      const bpPort = findBpPort('Input', p.index);
-      const hwStatus = routerConfig?.videoInputStatuses[String(p.index)];
+      const group = groupFromLevel(p.level);
+      const bpPort = group === 'video' ? findBpPort('Input', p.index) : undefined;
+      const hwStatus =
+        group === 'video' ? routerConfig?.videoInputStatuses[String(p.index)] : undefined;
       const mediaType: PortMediaType | undefined =
-        hwStatus === 'Optical' ? 'OpticalSdi' : bpPort?.mediaType;
+        group === 'serial'
+          ? 'Rs422'
+          : hwStatus === 'Optical'
+            ? 'OpticalSdi'
+            : bpPort?.mediaType;
       return {
         index: p.index,
         label: p.label,
-        group: 'video',
-        handleId: inputPortHandleId(p.index, 'video'),
+        group,
+        handleId: inputPortHandleId(p.index, group),
         mediaType,
         mediaLabel: formatPortMediaLabel(mediaType) || undefined,
         hardwareStatus: hwStatus,
@@ -617,10 +638,16 @@ function buildDevicePorts(
   return { inputPorts: [], outputPorts: [] };
 }
 
-function formatHwPill(status?: PortHardwareStatus): { text: string; cls: string } | null {
-  if (status === 'Bnc') return { text: 'BNC', cls: 'port-hw-bnc' };
-  if (status === 'Optical') return { text: 'OPT', cls: 'port-hw-opt' };
-  if (status === 'None') return { text: 'NONE', cls: 'port-hw-none' };
+export function formatPortConnectorPill(
+  status?: PortHardwareStatus,
+  mediaType?: PortMediaType,
+): { text: string; cls: string; title: string } | null {
+  if (mediaType === 'Rs422' || mediaType === 'Rs232') {
+    return { text: 'DB9', cls: 'port-hw-db9', title: 'D-Sub 9-pin (DB9) Serial' };
+  }
+  if (status === 'Bnc') return { text: 'BNC', cls: 'port-hw-bnc', title: 'BNC Coaxial SDI' };
+  if (status === 'Optical') return { text: 'OPT', cls: 'port-hw-opt', title: 'Optical Fiber SFP' };
+  if (status === 'None') return { text: 'NONE', cls: 'port-hw-none', title: 'No Module Installed' };
   return null;
 }
 
@@ -634,7 +661,7 @@ function formatSerialDirPill(dir?: SerialPortDirection): { text: string; cls: st
 const PORT_GROUP_META: { key: PortGroup; title: string }[] = [
   { key: 'video', title: 'Video SDI' },
   { key: 'monitoring', title: 'Monitoring OUT' },
-  { key: 'serial', title: 'RS-422 Serial' },
+  { key: 'serial', title: 'RS-422 Serial (DB9)' },
   { key: 'aux', title: 'Sync / Aux / Power' },
 ];
 
@@ -801,8 +828,8 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                 {Array.from({ length: groupRowCount }, (_, idx) => {
                   const inPort = groupInputs[idx];
                   const outPort = groupOutputs[idx];
-                  const inHw = formatHwPill(inPort?.hardwareStatus);
-                  const outHw = formatHwPill(outPort?.hardwareStatus);
+                  const inHw = formatPortConnectorPill(inPort?.hardwareStatus, inPort?.mediaType);
+                  const outHw = formatPortConnectorPill(outPort?.hardwareStatus, outPort?.mediaType);
                   const outDir = formatSerialDirPill(outPort?.serialDirection);
                   const isOwnedLock = outPort?.lockOwnership === 'Owned';
                   const isOtherLock = outPort?.lockOwnership === 'LockedByOther' || (outPort?.isLocked && !isOwnedLock);
@@ -856,7 +883,11 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               />
                             )}
                             <span className="flow-port-label">{inPort.label}</span>
-                            {inHw && <span className={`port-hw-pill ${inHw.cls}`}>{inHw.text}</span>}
+                            {inHw && (
+                              <span className={`port-hw-pill ${inHw.cls}`} title={inHw.title}>
+                                {inHw.text}
+                              </span>
+                            )}
                             {inPort.mediaLabel && (
                               <span className="port-media-tag">{inPort.mediaLabel}</span>
                             )}
@@ -917,7 +948,9 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               <span className={`port-dir-pill ${outDir.cls}`}>{outDir.text}</span>
                             )}
                             {outHw && (
-                              <span className={`port-hw-pill ${outHw.cls}`}>{outHw.text}</span>
+                              <span className={`port-hw-pill ${outHw.cls}`} title={outHw.title}>
+                                {outHw.text}
+                              </span>
                             )}
                             {outPort.mediaLabel && (
                               <span className="port-media-tag">{outPort.mediaLabel}</span>

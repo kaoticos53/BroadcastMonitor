@@ -196,7 +196,7 @@
       "label": "RS-422 1",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "Sony 9-Pin / RS-422"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
     },
     {
       "index": 13,

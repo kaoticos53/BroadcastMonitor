@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
 import type { Crosspoint, DeviceSummary, RouterPort } from '../types/broadcast';
 
 interface RouterMatrixPanelProps {
@@ -13,6 +13,211 @@ interface RouterMatrixPanelProps {
 }
 
 type MatrixViewMode = 'xy' | 'table';
+type LabelDisplayMode = 'mnemonic' | 'number';
+
+interface HoveredCell {
+  outIndex: number;
+  inIndex: number;
+}
+
+function formatPortMnemonic(port: RouterPort): string {
+  return port.label.trim() || String(port.index + 1);
+}
+
+interface XyMatrixGridProps {
+  labelMode: LabelDisplayMode;
+  filteredInputs: RouterPort[];
+  filteredOutputs: RouterPort[];
+  crosspointByDest: Map<number, Crosspoint>;
+  canLock: boolean;
+  isAdmin: boolean;
+  hasForceUnlock: boolean;
+  lockingDest: number | null;
+  routingCell: string | null;
+  onTake: (destIndex: number, sourceIndex: number) => void;
+  onToggleLock: (destIndex: number, nextLocked: boolean) => void;
+  onForceUnlock: (destIndex: number) => void;
+  onHoverCell: (cell: HoveredCell | null) => void;
+}
+
+const XyMatrixGrid = memo(function XyMatrixGrid({
+  labelMode,
+  filteredInputs,
+  filteredOutputs,
+  crosspointByDest,
+  canLock,
+  isAdmin,
+  hasForceUnlock,
+  lockingDest,
+  routingCell,
+  onTake,
+  onToggleLock,
+  onForceUnlock,
+  onHoverCell,
+}: XyMatrixGridProps) {
+  const handleMouseOver = useCallback(
+    (e: MouseEvent<HTMLTableSectionElement>) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest<HTMLButtonElement>('button[data-out-idx][data-in-idx]');
+      if (!btn) return;
+      const outIndex = Number(btn.dataset.outIdx);
+      const inIndex = Number(btn.dataset.inIdx);
+      if (Number.isInteger(outIndex) && Number.isInteger(inIndex)) {
+        onHoverCell({ outIndex, inIndex });
+      }
+    },
+    [onHoverCell],
+  );
+
+  const handleMouseLeave = useCallback(() => {
+    onHoverCell(null);
+  }, [onHoverCell]);
+
+  const isNumberMode = labelMode === 'number';
+
+  return (
+    <div className="xy-matrix-wrap">
+      <table
+        className={`xy-table ${isNumberMode ? 'xy-table-numbers' : 'xy-table-mnemonic'}`}
+        aria-label="XY router crosspoint matrix"
+      >
+        <thead>
+          <tr>
+            <th className="xy-corner" title="Outputs (rows) / Inputs (columns)">
+              O/I
+            </th>
+            {filteredInputs.map((input) => (
+              <th
+                key={input.index}
+                className="xy-col-header"
+                title={`IN ${input.index + 1}: ${input.label}`}
+              >
+                {isNumberMode ? (
+                  <span className="xy-port-index mono">{input.index + 1}</span>
+                ) : (
+                  <span className="xy-port-label">{formatPortMnemonic(input)}</span>
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody onMouseOver={handleMouseOver} onMouseLeave={handleMouseLeave}>
+          {filteredOutputs.map((output) => {
+            const xpt = crosspointByDest.get(output.index);
+            const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+            const ownership =
+              xpt?.lockOwnership ?? output.lockOwnership ?? (isLocked ? 'LockedByOther' : 'Unlocked');
+            const activeSource = xpt?.sourceIndex;
+            const lockTag = ownership === 'Owned' ? 'O' : ownership === 'LockedByOther' ? 'L' : 'U';
+            const lockTooltip =
+              ownership === 'Owned'
+                ? `Unlock your lock on ${output.label} (O)`
+                : ownership === 'LockedByOther'
+                  ? 'Locked by another client (L)'
+                  : `Lock ${output.label}`;
+
+            return (
+              <tr key={output.index} className={isLocked ? 'xy-row-locked' : undefined}>
+                <th
+                  scope="row"
+                  className="xy-row-header"
+                  title={`OUT ${output.index + 1}: ${output.label}${isLocked ? ` (Locked: ${ownership})` : ''}`}
+                >
+                  <div className="xy-row-title">
+                    {isNumberMode ? (
+                      <span className="xy-port-index mono">{output.index + 1}</span>
+                    ) : (
+                      <span className="xy-port-label">{formatPortMnemonic(output)}</span>
+                    )}
+                  </div>
+                  {canLock ? (
+                    <div className="xy-lock-controls">
+                      <button
+                        type="button"
+                        className={`xy-lock-pill ${
+                          ownership === 'Owned'
+                            ? 'vh-lock-owned'
+                            : isLocked
+                              ? 'badge-critical'
+                              : 'btn-secondary'
+                        }`}
+                        disabled={lockingDest === output.index || ownership === 'LockedByOther'}
+                        title={lockTooltip}
+                        aria-label={lockTooltip}
+                        onClick={() => onToggleLock(output.index, !isLocked)}
+                      >
+                        {lockingDest === output.index ? '…' : lockTag}
+                      </button>
+                      {isAdmin && ownership === 'LockedByOther' && hasForceUnlock && (
+                        <button
+                          type="button"
+                          className="xy-lock-pill badge-critical"
+                          disabled={lockingDest === output.index}
+                          title={`Force unlock ${output.label} (F)`}
+                          aria-label={`Force unlock ${output.label} (F)`}
+                          onClick={() => onForceUnlock(output.index)}
+                        >
+                          F
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    isLocked && (
+                      <span
+                        className={`xy-lock-pill ${
+                          ownership === 'Owned' ? 'vh-lock-owned' : 'badge-critical'
+                        }`}
+                        title={ownership === 'Owned' ? 'Owned (O)' : 'Locked (L)'}
+                      >
+                        {lockTag}
+                      </span>
+                    )
+                  )}
+                </th>
+                {filteredInputs.map((input) => {
+                  const isActive = activeSource === input.index;
+                  const cellKey = `${output.index}:${input.index}`;
+                  const isRouting = routingCell === cellKey;
+
+                  return (
+                    <td key={input.index} className="xy-cell-td">
+                      <button
+                        type="button"
+                        data-out-idx={output.index}
+                        data-in-idx={input.index}
+                        className={[
+                          'xy-cell',
+                          isActive ? 'xy-cell-active' : '',
+                          isLocked ? 'xy-cell-locked' : '',
+                          isRouting ? 'xy-cell-routing' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-pressed={isActive}
+                        aria-label={`Route ${input.label} to ${output.label}`}
+                        title={
+                          isLocked
+                            ? `Output ${output.label} is locked`
+                            : isActive
+                              ? `Active: ${input.label} → ${output.label}`
+                              : `Take ${input.label} → ${output.label}`
+                        }
+                        disabled={isLocked || routingCell !== null}
+                        onClick={() => onTake(output.index, input.index)}
+                      >
+                        {isRouting ? '…' : isActive ? '●' : ''}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+});
 
 const LEVEL_ORDER: Record<string, number> = {
   video: 0,
@@ -46,6 +251,8 @@ export function RouterMatrixPanel({
 
   const [selectedLevel, setSelectedLevel] = useState<string>(levels[0]);
   const [viewMode, setViewMode] = useState<MatrixViewMode>('xy');
+  const [labelMode, setLabelMode] = useState<LabelDisplayMode>('mnemonic');
+  const [hoveredCell, setHoveredCell] = useState<HoveredCell | null>(null);
   const [inputFilter, setInputFilter] = useState('');
   const [outputFilter, setOutputFilter] = useState('');
   const [pendingSources, setPendingSources] = useState<Record<number, number>>({});
@@ -171,6 +378,18 @@ export function RouterMatrixPanel({
     [allOutputs, normalizedOutputFilter],
   );
 
+  const inputByIndex = useMemo(() => {
+    const map = new Map<number, RouterPort>();
+    for (const port of allInputs) map.set(port.index, port);
+    return map;
+  }, [allInputs]);
+
+  const outputByIndex = useMemo(() => {
+    const map = new Map<number, RouterPort>();
+    for (const port of allOutputs) map.set(port.index, port);
+    return map;
+  }, [allOutputs]);
+
   const inputLabelByIndex = useMemo(() => {
     const map = new Map<number, string>();
     for (const port of allInputs) {
@@ -182,44 +401,96 @@ export function RouterMatrixPanel({
   const sourceLabel = (index: number): string =>
     inputLabelByIndex.get(index) ?? `Input ${index + 1}`;
 
-  const executeTake = async (destIndex: number, sourceIndex: number) => {
-    const cellKey = `${destIndex}:${sourceIndex}`;
-    setRouteError(null);
-    setRoutingCell(cellKey);
-    try {
-      await onRoute(destIndex, sourceIndex, selectedLevel);
-    } catch (err) {
-      setRouteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRoutingCell(null);
-    }
-  };
+  const hoveredSummary = useMemo(() => {
+    if (!hoveredCell) return null;
+    const input = inputByIndex.get(hoveredCell.inIndex);
+    const output = outputByIndex.get(hoveredCell.outIndex);
+    if (!input || !output) return null;
+    const xpt = crosspointByDest.get(output.index);
+    const isActive = xpt?.sourceIndex === input.index;
+    const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
+    const status = isLocked ? ' [Locked]' : isActive ? ' [Active]' : '';
+    return `IN ${input.index + 1} (${input.label}) → OUT ${output.index + 1} (${output.label})${status}`;
+  }, [hoveredCell, inputByIndex, outputByIndex, crosspointByDest]);
 
-  const executeToggleLock = async (destIndex: number, nextLocked: boolean) => {
-    if (!onToggleLock) return;
-    setRouteError(null);
-    setLockingDest(destIndex);
-    try {
-      await onToggleLock(destIndex, nextLocked, selectedLevel);
-    } catch (err) {
-      setRouteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLockingDest(null);
-    }
-  };
+  const handleHoverCell = useCallback((cell: HoveredCell | null) => {
+    setHoveredCell((prev) => {
+      if (prev === null && cell === null) return prev;
+      if (prev && cell && prev.outIndex === cell.outIndex && prev.inIndex === cell.inIndex) {
+        return prev;
+      }
+      return cell;
+    });
+  }, []);
 
-  const executeForceUnlock = async (destIndex: number) => {
-    if (!onForceUnlock) return;
-    setRouteError(null);
-    setLockingDest(destIndex);
-    try {
-      await onForceUnlock(destIndex, selectedLevel);
-    } catch (err) {
-      setRouteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLockingDest(null);
-    }
-  };
+  const executeTake = useCallback(
+    async (destIndex: number, sourceIndex: number) => {
+      const cellKey = `${destIndex}:${sourceIndex}`;
+      setRouteError(null);
+      setRoutingCell(cellKey);
+      try {
+        await onRoute(destIndex, sourceIndex, selectedLevel);
+      } catch (err) {
+        setRouteError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setRoutingCell(null);
+      }
+    },
+    [onRoute, selectedLevel],
+  );
+
+  const executeToggleLock = useCallback(
+    async (destIndex: number, nextLocked: boolean) => {
+      if (!onToggleLock) return;
+      setRouteError(null);
+      setLockingDest(destIndex);
+      try {
+        await onToggleLock(destIndex, nextLocked, selectedLevel);
+      } catch (err) {
+        setRouteError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLockingDest(null);
+      }
+    },
+    [onToggleLock, selectedLevel],
+  );
+
+  const executeForceUnlock = useCallback(
+    async (destIndex: number) => {
+      if (!onForceUnlock) return;
+      setRouteError(null);
+      setLockingDest(destIndex);
+      try {
+        await onForceUnlock(destIndex, selectedLevel);
+      } catch (err) {
+        setRouteError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setLockingDest(null);
+      }
+    },
+    [onForceUnlock, selectedLevel],
+  );
+
+  const handleTakeSync = useCallback(
+    (destIndex: number, sourceIndex: number) => {
+      void executeTake(destIndex, sourceIndex);
+    },
+    [executeTake],
+  );
+
+  const handleToggleLockSync = useCallback(
+    (destIndex: number, nextLocked: boolean) => {
+      void executeToggleLock(destIndex, nextLocked);
+    },
+    [executeToggleLock],
+  );
+
+  const handleForceUnlockSync = useCallback(
+    (destIndex: number) => {
+      void executeForceUnlock(destIndex);
+    },
+    [executeForceUnlock],
+  );
 
   const hasFilters = inputFilter.length > 0 || outputFilter.length > 0;
 
@@ -300,6 +571,33 @@ export function RouterMatrixPanel({
               Clear
             </button>
           )}
+          {viewMode === 'xy' && (
+            <>
+              <div className="xy-label-toggle" role="group" aria-label="Port label mode">
+                <button
+                  type="button"
+                  aria-pressed={labelMode === 'mnemonic'}
+                  className={`btn btn-sm ${labelMode === 'mnemonic' ? 'btn-primary' : 'btn-secondary'}`}
+                  title="Show assigned port mnemonics only"
+                  onClick={() => setLabelMode('mnemonic')}
+                >
+                  Mnemonic
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={labelMode === 'number'}
+                  className={`btn btn-sm ${labelMode === 'number' ? 'btn-primary' : 'btn-secondary'}`}
+                  title="Show port numbers only"
+                  onClick={() => setLabelMode('number')}
+                >
+                  #
+                </button>
+              </div>
+              <span className="xy-hover-readout mono" aria-live="polite">
+                {hoveredSummary ?? 'Hover crosspoint'}
+              </span>
+            </>
+          )}
         </div>
       )}
 
@@ -312,125 +610,21 @@ export function RouterMatrixPanel({
       ) : filteredOutputs.length === 0 || filteredInputs.length === 0 ? (
         <p className="empty-state">No inputs or outputs match the active filters.</p>
       ) : viewMode === 'xy' ? (
-        <div className="xy-matrix-wrap">
-          <table className="xy-table" aria-label="XY router crosspoint matrix">
-            <thead>
-              <tr>
-                <th className="xy-corner">OUT ↓ / IN →</th>
-                {filteredInputs.map((input) => (
-                  <th
-                    key={input.index}
-                    className="xy-col-header"
-                    title={`Input ${input.index + 1}: ${input.label}`}
-                  >
-                    <span className="xy-port-index mono">{input.index + 1}</span>
-                    <span className="xy-port-label">{input.label}</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredOutputs.map((output) => {
-                const xpt = crosspointByDest.get(output.index);
-                const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
-                const ownership = xpt?.lockOwnership ?? output.lockOwnership ?? (isLocked ? 'LockedByOther' : 'Unlocked');
-                const activeSource = xpt?.sourceIndex;
-                const lockTag = ownership === 'Owned' ? 'O' : ownership === 'LockedByOther' ? 'L' : 'U';
-
-                return (
-                  <tr key={output.index} className={isLocked ? 'xy-row-locked' : undefined}>
-                    <th
-                      scope="row"
-                      className="xy-row-header"
-                      title={`Output ${output.index + 1}: ${output.label}${isLocked ? ` (Locked: ${ownership})` : ''}`}
-                    >
-                      <div className="xy-row-title">
-                        <span className="xy-port-index mono">{output.index + 1}</span>
-                        <span className="xy-port-label">{output.label}</span>
-                      </div>
-                      {canLock ? (
-                        <div className="xy-lock-controls">
-                          <button
-                            type="button"
-                            className={`btn btn-sm lock-toggle-btn ${
-                              ownership === 'Owned'
-                                ? 'vh-lock-owned'
-                                : isLocked
-                                  ? 'badge-critical'
-                                  : 'btn-secondary'
-                            }`}
-                            disabled={lockingDest === output.index || ownership === 'LockedByOther'}
-                            title={
-                              ownership === 'Owned'
-                                ? `Unlock your lock on ${output.label} (O)`
-                                : ownership === 'LockedByOther'
-                                  ? `Locked by another client (L)`
-                                  : `Lock ${output.label}`
-                            }
-                            onClick={() => void executeToggleLock(output.index, !isLocked)}
-                          >
-                            {lockingDest === output.index ? '…' : isLocked ? `Locked (${lockTag})` : 'Lock'}
-                          </button>
-                          {isAdmin && ownership === 'LockedByOther' && onForceUnlock && (
-                            <button
-                              type="button"
-                              className="btn btn-sm badge-critical lock-toggle-btn"
-                              disabled={lockingDest === output.index}
-                              title={`Force unlock ${output.label} (F)`}
-                              onClick={() => void executeForceUnlock(output.index)}
-                            >
-                              F
-                            </button>
-                          )}
-                        </div>
-                      ) : (
-                        isLocked && (
-                          <span className={`badge ${ownership === 'Owned' ? 'vh-lock-owned' : 'badge-critical'}`}>
-                            {ownership === 'Owned' ? 'Owned (O)' : 'Locked (L)'}
-                          </span>
-                        )
-                      )}
-                    </th>
-                    {filteredInputs.map((input) => {
-                      const isActive = activeSource === input.index;
-                      const cellKey = `${output.index}:${input.index}`;
-                      const isRouting = routingCell === cellKey;
-
-                      return (
-                        <td key={input.index} className="xy-cell-td">
-                          <button
-                            type="button"
-                            className={[
-                              'xy-cell',
-                              isActive ? 'xy-cell-active' : '',
-                              isLocked ? 'xy-cell-locked' : '',
-                              isRouting ? 'xy-cell-routing' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                            aria-pressed={isActive}
-                            aria-label={`Route ${input.label} to ${output.label}`}
-                            title={
-                              isLocked
-                                ? `Output ${output.label} is locked`
-                                : isActive
-                                  ? `Active: ${input.label} → ${output.label}`
-                                  : `Take ${input.label} → ${output.label}`
-                            }
-                            disabled={isLocked || routingCell !== null}
-                            onClick={() => void executeTake(output.index, input.index)}
-                          >
-                            {isRouting ? '…' : isActive ? '●' : ''}
-                          </button>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <XyMatrixGrid
+          labelMode={labelMode}
+          filteredInputs={filteredInputs}
+          filteredOutputs={filteredOutputs}
+          crosspointByDest={crosspointByDest}
+          canLock={canLock}
+          isAdmin={isAdmin}
+          hasForceUnlock={Boolean(onForceUnlock)}
+          lockingDest={lockingDest}
+          routingCell={routingCell}
+          onTake={handleTakeSync}
+          onToggleLock={handleToggleLockSync}
+          onForceUnlock={handleForceUnlockSync}
+          onHoverCell={handleHoverCell}
+        />
       ) : (
         <div className="table-wrap">
           <table>
