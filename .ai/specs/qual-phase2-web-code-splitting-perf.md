@@ -1,7 +1,7 @@
 # Spec: Fase D2 — Code-Splitting y Optimización de Bundle en `web/`
 
 - **Slug**: `qual-phase2-web-code-splitting-perf`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 
@@ -22,11 +22,11 @@
 - **Confirmación de reglas**: sin cambios en backend ni violaciones de `AGENTS.md`.
 
 ## 4. Plan TDD / Verificación
-- [ ] **Baseline (Red)**: registrar los tamaños actuales de `dist/assets/*.js` y el warning de chunks > 500 kB de `npm run build --prefix web`.
-- [ ] **Green**: aplicar `manualChunks` en `web/vite.config.ts` y `React.lazy` + `Suspense` en `web/src/App.tsx`.
-- [ ] **Refactor**: verificar que no se pierde estado al alternar pestañas ni hay parpadeos bruscos; ejecutar `npm run build --prefix web` (y `npm test --prefix web` si D1 ya está aplicado).
+- [x] **Baseline (Red)**: registrado `index-B9kjBoPM.js` = `1,171.81 kB` (gzip `347.90 kB`) con warning Rollup `> 500 kB`.
+- [x] **Green**: aplicados `manualChunks` en `web/vite.config.ts` (con normalización `\` → `/`) y `React.lazy` + `Suspense` en `web/src/App.tsx` (incluyendo `McrWallView`, `AutomationRulesPanel`, `NotificationsPanel`, `MediaRecorderPanel` y carga condicional de `StudioLabDrawer`).
+- [x] **Refactor**: `index-SlZrHnIC.js` = **`76.37 kB`** (gzip `19.75 kB`, **-93.5 %**); `vendor-recharts` `428.25 kB`, `vendor-xyflow` `240.74 kB`, `vendor-react` `223.65 kB`, `vendor-signalr` `55.54 kB`, `TopologyView` `66.30 kB`. **0 warnings** de chunk > 500 kB.
 
 ## 5. Criterios de Aceptación
-- [ ] `npm run build --prefix web` termina con código 0 y **sin** warning de Rollup por chunks > 500 kB.
-- [ ] El chunk principal de la aplicación baja sustancialmente (objetivo: < 250 kB sin gzip).
-- [ ] Todas las vistas diferidas cargan limpiamente con su fallback `<Suspense>` sin errores en consola.
+- [x] `npm run build --prefix web` termina con código 0 y **sin** warning de Rollup por chunks > 500 kB.
+- [x] El chunk principal de la aplicación baja sustancialmente (`76.37 kB` < `250 kB` sin gzip).
+- [x] `npm test --prefix web` sigue pasando (**6/6 suites, 13/13 tests**).

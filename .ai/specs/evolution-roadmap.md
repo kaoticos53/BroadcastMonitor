@@ -1,7 +1,7 @@
 # Roadmap de Evolución — BroadcastMonitor (Tracks A–D)
 
 - **Slug**: `evolution-roadmap`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 
 ## 1. Visión General
@@ -38,7 +38,7 @@ Este roadmap organiza las **10 mejoras propuestas** para **BroadcastMonitor** en
 | Orden | Plan / Spec | Objetivo principal | Depende de | Estado |
 | :---: | :--- | :--- | :--- | :---: |
 | **D1** | [qual-phase1-frontend-vitest-suite.md](qual-phase1-frontend-vitest-suite.md) | Suite de tests frontend con **Vitest + Testing Library + jsdom** integrada en CI. | — | `done` |
-| **D2** | [qual-phase2-web-code-splitting-perf.md](qual-phase2-web-code-splitting-perf.md) | Code-splitting (`React.lazy` + `manualChunks`) para reducir el bundle `web/` (< 500 kB). | — | `draft` |
+| **D2** | [qual-phase2-web-code-splitting-perf.md](qual-phase2-web-code-splitting-perf.md) | Code-splitting (`React.lazy` + `manualChunks`) para reducir el bundle `web/` (< 500 kB). | — | `done` |
 
 ---
 
