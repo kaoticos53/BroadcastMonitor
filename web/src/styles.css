@@ -2866,3 +2866,11 @@ th {
   background: rgba(248, 81, 73, 0.16);
   color: #ff948e;
 }
+
+/* Fase D2: Lazy view fallback */
+.lazy-fallback {
+  padding: 1.25rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+}

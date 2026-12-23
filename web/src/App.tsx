@@ -1,26 +1,47 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
-import { AuditLogPanel } from './components/AuditLogPanel';
-import { AutomationRulesPanel } from './components/AutomationRulesPanel';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
-import { DeviceDetailPanel } from './components/DeviceDetailPanel';
 import { DeviceList } from './components/DeviceList';
 import { LoginModal } from './components/LoginModal';
-import { McrWallView } from './components/McrWallView';
-import { MediaRecorderPanel } from './components/MediaRecorderPanel';
-import { NotificationsPanel } from './components/NotificationsPanel';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
 import { SalvoPanel } from './components/SalvoPanel';
 import { StatusBar } from './components/StatusBar';
-import { StudioLabDrawer } from './components/StudioLabDrawer';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TieLineRouterPanel } from './components/TieLineRouterPanel';
-import { TopologyView } from './components/TopologyView';
-import { VideohubSetupPanel } from './components/VideohubSetupPanel';
-import { VirtualStudioView } from './components/VirtualStudioView';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
 import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
+
+const AuditLogPanel = lazy(() =>
+  import('./components/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })),
+);
+const AutomationRulesPanel = lazy(() =>
+  import('./components/AutomationRulesPanel').then((m) => ({ default: m.AutomationRulesPanel })),
+);
+const DeviceDetailPanel = lazy(() =>
+  import('./components/DeviceDetailPanel').then((m) => ({ default: m.DeviceDetailPanel })),
+);
+const McrWallView = lazy(() =>
+  import('./components/McrWallView').then((m) => ({ default: m.McrWallView })),
+);
+const MediaRecorderPanel = lazy(() =>
+  import('./components/MediaRecorderPanel').then((m) => ({ default: m.MediaRecorderPanel })),
+);
+const NotificationsPanel = lazy(() =>
+  import('./components/NotificationsPanel').then((m) => ({ default: m.NotificationsPanel })),
+);
+const StudioLabDrawer = lazy(() =>
+  import('./components/StudioLabDrawer').then((m) => ({ default: m.StudioLabDrawer })),
+);
+const TopologyView = lazy(() =>
+  import('./components/TopologyView').then((m) => ({ default: m.TopologyView })),
+);
+const VideohubSetupPanel = lazy(() =>
+  import('./components/VideohubSetupPanel').then((m) => ({ default: m.VideohubSetupPanel })),
+);
+const VirtualStudioView = lazy(() =>
+  import('./components/VirtualStudioView').then((m) => ({ default: m.VirtualStudioView })),
+);
 import type {
   Alarm,
   AuthStatus,
@@ -682,22 +703,24 @@ export function App() {
   return (
     <div className="app-shell">
       {activeView === 'mcr-wall' && (
-        <McrWallView
-          devices={devices}
-          alarms={alarms}
-          portsByDevice={portsByDevice}
-          crosspointsByDevice={crosspointsByDevice}
-          talliesByDevice={talliesByDevice}
-          parametersByDevice={parametersByDevice}
-          routerConfigsByDevice={routerConfigByDevice}
-          switcherByDevice={switcherByDevice}
-          signalEssencesByDevice={signalEssencesByDevice}
-          topologyUpdateSeq={topologyUpdateSeq}
-          signalEssenceSeq={signalEssenceSeq}
-          alarmEventSeq={alarmEventSeq}
-          onHydrateLiveState={hydrateStudioState}
-          onExit={() => setActiveView('operations')}
-        />
+        <Suspense fallback={<div className="panel lazy-fallback">Loading MCR Wall…</div>}>
+          <McrWallView
+            devices={devices}
+            alarms={alarms}
+            portsByDevice={portsByDevice}
+            crosspointsByDevice={crosspointsByDevice}
+            talliesByDevice={talliesByDevice}
+            parametersByDevice={parametersByDevice}
+            routerConfigsByDevice={routerConfigByDevice}
+            switcherByDevice={switcherByDevice}
+            signalEssencesByDevice={signalEssencesByDevice}
+            topologyUpdateSeq={topologyUpdateSeq}
+            signalEssenceSeq={signalEssenceSeq}
+            alarmEventSeq={alarmEventSeq}
+            onHydrateLiveState={hydrateStudioState}
+            onExit={() => setActiveView('operations')}
+          />
+        </Suspense>
       )}
 
       <StatusBar
@@ -765,73 +788,83 @@ export function App() {
 
       {activeView === 'automation' ? (
         <main className="topology-main">
-          <AutomationRulesPanel
-            devices={devices}
-            salvos={salvos}
-            rules={automationRules}
-            executions={automationExecutions}
-            authStatus={authStatus}
-            onSaveRule={handleSaveAutomationRule}
-            onDeleteRule={handleDeleteAutomationRule}
-            onTestRule={handleTestAutomationRule}
-            onRefresh={loadAutomationData}
-          />
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Automation…</div>}>
+            <AutomationRulesPanel
+              devices={devices}
+              salvos={salvos}
+              rules={automationRules}
+              executions={automationExecutions}
+              authStatus={authStatus}
+              onSaveRule={handleSaveAutomationRule}
+              onDeleteRule={handleDeleteAutomationRule}
+              onTestRule={handleTestAutomationRule}
+              onRefresh={loadAutomationData}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'notifications' ? (
         <main className="topology-main">
-          <NotificationsPanel authStatus={authStatus} />
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Notifications…</div>}>
+            <NotificationsPanel authStatus={authStatus} />
+          </Suspense>
         </main>
       ) : activeView === 'audit' ? (
         <main className="topology-main">
-          <AuditLogPanel />
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Audit Log…</div>}>
+            <AuditLogPanel />
+          </Suspense>
         </main>
       ) : activeView === 'studio' ? (
         <main className="topology-main">
-          <VirtualStudioView
-            devices={devices}
-            portsByDevice={portsByDevice}
-            crosspointsByDevice={crosspointsByDevice}
-            talliesByDevice={talliesByDevice}
-            switcherByDevice={switcherByDevice}
-            signalEssencesByDevice={signalEssencesByDevice}
-            salvos={salvos}
-            authStatus={authStatus}
-            onHydrate={hydrateStudioState}
-            onRoute={handleRouteForDevice}
-            onToggleLock={handleToggleLockForDevice}
-            onExecuteSalvo={handleExecuteSalvo}
-            onSendTally={handleSendTallyForDevice}
-            onSelectPreview={handleSwitcherPreview}
-            onSelectProgram={handleSwitcherProgram}
-            onCut={handleSwitcherCut}
-            onCreateDemoSwitcher={handleCreateDemoSwitcher}
-          />
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Virtual Studio…</div>}>
+            <VirtualStudioView
+              devices={devices}
+              portsByDevice={portsByDevice}
+              crosspointsByDevice={crosspointsByDevice}
+              talliesByDevice={talliesByDevice}
+              switcherByDevice={switcherByDevice}
+              signalEssencesByDevice={signalEssencesByDevice}
+              salvos={salvos}
+              authStatus={authStatus}
+              onHydrate={hydrateStudioState}
+              onRoute={handleRouteForDevice}
+              onToggleLock={handleToggleLockForDevice}
+              onExecuteSalvo={handleExecuteSalvo}
+              onSendTally={handleSendTallyForDevice}
+              onSelectPreview={handleSwitcherPreview}
+              onSelectProgram={handleSwitcherProgram}
+              onCut={handleSwitcherCut}
+              onCreateDemoSwitcher={handleCreateDemoSwitcher}
+            />
+          </Suspense>
         </main>
       ) : activeView === 'topology' ? (
         <main className="topology-main">
-          <TopologyView
-            devices={devices}
-            alarms={alarms}
-            portsByDevice={portsByDevice}
-            crosspointsByDevice={crosspointsByDevice}
-            talliesByDevice={talliesByDevice}
-            parametersByDevice={parametersByDevice}
-            routerConfigsByDevice={routerConfigByDevice}
-            authStatus={authStatus}
-            topologyUpdateSeq={topologyUpdateSeq}
-            signalEssenceSeq={signalEssenceSeq}
-            onInspectDevice={(deviceId) => {
-              setSelectedDeviceId(deviceId);
-              setActiveView('operations');
-            }}
-            onOpenVideohubSetup={handleOpenVideohubSetup}
-            onHydrateLiveState={loadTopologyLiveState}
-            onQuickRoute={handleRouteForDevice}
-            onQuickToggleLock={handleToggleLockForDevice}
-            onQuickSetPortLabel={handleSetPortLabelForDevice}
-            onQuickSetTakeMode={handleSetTakeModeForDevice}
-            onSetSignalState={handleSetSignalState}
-          />
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Signal Flow…</div>}>
+            <TopologyView
+              devices={devices}
+              alarms={alarms}
+              portsByDevice={portsByDevice}
+              crosspointsByDevice={crosspointsByDevice}
+              talliesByDevice={talliesByDevice}
+              parametersByDevice={parametersByDevice}
+              routerConfigsByDevice={routerConfigByDevice}
+              authStatus={authStatus}
+              topologyUpdateSeq={topologyUpdateSeq}
+              signalEssenceSeq={signalEssenceSeq}
+              onInspectDevice={(deviceId) => {
+                setSelectedDeviceId(deviceId);
+                setActiveView('operations');
+              }}
+              onOpenVideohubSetup={handleOpenVideohubSetup}
+              onHydrateLiveState={loadTopologyLiveState}
+              onQuickRoute={handleRouteForDevice}
+              onQuickToggleLock={handleToggleLockForDevice}
+              onQuickSetPortLabel={handleSetPortLabelForDevice}
+              onQuickSetTakeMode={handleSetTakeModeForDevice}
+              onSetSignalState={handleSetSignalState}
+            />
+          </Suspense>
         </main>
       ) : (
         <main className="main-grid">
@@ -853,12 +886,14 @@ export function App() {
               onPollNow={() => void handlePollNow()}
             />
 
-            <DeviceDetailPanel
-              device={selectedDevice}
-              parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
-              latestParameterEvent={latestParameterEvent}
-              alarmEventSeq={alarmEventSeq}
-            />
+            <Suspense fallback={<div className="panel lazy-fallback">Loading telemetry charts…</div>}>
+              <DeviceDetailPanel
+                device={selectedDevice}
+                parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+                latestParameterEvent={latestParameterEvent}
+                alarmEventSeq={alarmEventSeq}
+              />
+            </Suspense>
 
             {selectedDevice?.capabilities.includes('RouterControl') && (
               <RouterMatrixPanel
@@ -874,18 +909,20 @@ export function App() {
             )}
 
             {selectedDevice?.capabilities.includes('RouterConfigurationControl') && (
-              <VideohubSetupPanel
-                device={selectedDevice}
-                config={routerConfigByDevice[selectedDevice.id] ?? null}
-                ports={portsByDevice[selectedDevice.id] ?? []}
-                authStatus={authStatus}
-                onSetPortLabel={handleSetPortLabel}
-                onSetTakeMode={handleSetTakeMode}
-                onSetSerialDirection={handleSetSerialDirection}
-                onSetOutputLock={handleToggleLock}
-                onRefreshConfig={handleRefreshRouterConfig}
-                onSnapshotRestored={() => loadDeviceDetails(selectedDevice)}
-              />
+              <Suspense fallback={<div className="panel lazy-fallback">Loading Videohub Setup…</div>}>
+                <VideohubSetupPanel
+                  device={selectedDevice}
+                  config={routerConfigByDevice[selectedDevice.id] ?? null}
+                  ports={portsByDevice[selectedDevice.id] ?? []}
+                  authStatus={authStatus}
+                  onSetPortLabel={handleSetPortLabel}
+                  onSetTakeMode={handleSetTakeMode}
+                  onSetSerialDirection={handleSetSerialDirection}
+                  onSetOutputLock={handleToggleLock}
+                  onRefreshConfig={handleRefreshRouterConfig}
+                  onSnapshotRestored={() => loadDeviceDetails(selectedDevice)}
+                />
+              </Suspense>
             )}
 
             <SalvoPanel
@@ -906,14 +943,16 @@ export function App() {
             />
 
             {selectedDevice?.capabilities.includes('MediaRecorderControl') && (
-              <MediaRecorderPanel
-                device={selectedDevice}
-                state={recorderByDevice[selectedDevice.id] ?? null}
-                authStatus={authStatus}
-                onStateChange={(next) =>
-                  setRecorderByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
-                }
-              />
+              <Suspense fallback={<div className="panel lazy-fallback">Loading Media Recorder…</div>}>
+                <MediaRecorderPanel
+                  device={selectedDevice}
+                  state={recorderByDevice[selectedDevice.id] ?? null}
+                  authStatus={authStatus}
+                  onStateChange={(next) =>
+                    setRecorderByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
+                  }
+                />
+              </Suspense>
             )}
 
             {selectedDevice?.capabilities.includes('TallyDisplay') && (
@@ -940,16 +979,20 @@ export function App() {
         onChanged={loadSnapshot}
       />
 
-      <StudioLabDrawer
-        open={labOpen}
-        devices={devices}
-        authStatus={authStatus}
-        onClose={() => setLabOpen(false)}
-        onScenarioApplied={async () => {
-          await loadSnapshot();
-          await loadTopologyLiveState();
-        }}
-      />
+      {labOpen && (
+        <Suspense fallback={null}>
+          <StudioLabDrawer
+            open={labOpen}
+            devices={devices}
+            authStatus={authStatus}
+            onClose={() => setLabOpen(false)}
+            onScenarioApplied={async () => {
+              await loadSnapshot();
+              await loadTopologyLiveState();
+            }}
+          />
+        </Suspense>
+      )}
 
       <LoginModal
         open={loginOpen}
