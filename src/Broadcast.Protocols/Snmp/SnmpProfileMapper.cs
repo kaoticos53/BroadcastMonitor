@@ -66,7 +66,10 @@ public static class SnmpProfileMapper
                 Value: null,
                 Timestamp: timestamp,
                 Unit: metric.Unit,
-                IsValid: false));
+                IsValid: false,
+                PortIndex: metric.PortIndex,
+                PortDirection: metric.PortDirection,
+                Category: metric.Category));
             return;
         }
 
@@ -78,7 +81,10 @@ public static class SnmpProfileMapper
             Value: mappedValue,
             Timestamp: timestamp,
             Unit: metric.Unit,
-            IsValid: isValid));
+            IsValid: isValid,
+            PortIndex: metric.PortIndex,
+            PortDirection: metric.PortDirection,
+            Category: metric.Category));
 
         if (isValid && metric.AlarmRule is not null && EvaluateMetricAlarm(metric, rawValue, mappedValue, metric.AlarmRule))
         {
@@ -126,7 +132,10 @@ public static class SnmpProfileMapper
                 Value: null,
                 Timestamp: timestamp,
                 Unit: metric.Unit,
-                IsValid: false));
+                IsValid: false,
+                PortIndex: metric.PortIndex,
+                PortDirection: metric.PortDirection,
+                Category: metric.Category));
             return;
         }
 
@@ -139,15 +148,36 @@ public static class SnmpProfileMapper
 
             var paramId = suffix.Length > 0 ? $"{metric.Id}.{suffix}" : metric.Id;
             var paramName = suffix.Length > 0 ? $"{metric.Name} [{suffix}]" : metric.Name;
+            var resolvedPortIndex = ResolveWalkPortIndex(suffix, metric.PortIndex, metric.PortIndexOffset);
 
             if (rawValue is null)
             {
-                parameters.Add(new Parameter(deviceId, paramId, paramName, null, timestamp, metric.Unit, IsValid: false));
+                parameters.Add(new Parameter(
+                    deviceId,
+                    paramId,
+                    paramName,
+                    null,
+                    timestamp,
+                    metric.Unit,
+                    IsValid: false,
+                    PortIndex: resolvedPortIndex,
+                    PortDirection: metric.PortDirection,
+                    Category: metric.Category));
                 continue;
             }
 
             var (mappedValue, isValid) = ConvertValue(metric.DataType, metric.Scale, metric.Offset, metric.EnumMap, rawValue);
-            parameters.Add(new Parameter(deviceId, paramId, paramName, mappedValue, timestamp, metric.Unit, isValid));
+            parameters.Add(new Parameter(
+                deviceId,
+                paramId,
+                paramName,
+                mappedValue,
+                timestamp,
+                metric.Unit,
+                isValid,
+                PortIndex: resolvedPortIndex,
+                PortDirection: metric.PortDirection,
+                Category: metric.Category));
 
             if (isValid && metric.AlarmRule is not null && EvaluateMetricAlarm(metric, rawValue, mappedValue, metric.AlarmRule))
             {
@@ -164,6 +194,29 @@ public static class SnmpProfileMapper
                     raisedAt: timestamp));
             }
         }
+    }
+
+    private static int? ResolveWalkPortIndex(string suffix, int? explicitPortIndex, int? portIndexOffset)
+    {
+        if (explicitPortIndex.HasValue)
+        {
+            return explicitPortIndex.Value;
+        }
+
+        if (!portIndexOffset.HasValue || string.IsNullOrWhiteSpace(suffix))
+        {
+            return null;
+        }
+
+        var lastDot = suffix.LastIndexOf('.');
+        var segment = lastDot >= 0 ? suffix[(lastDot + 1)..] : suffix;
+        if (!int.TryParse(segment, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericIndex))
+        {
+            return null;
+        }
+
+        var adjusted = numericIndex + portIndexOffset.Value;
+        return adjusted >= 0 ? adjusted : null;
     }
 
     private static void MapLegacyParametersAndAlarms(

@@ -528,10 +528,10 @@ public sealed class SimulatedVideohubDriver :
 
         return
         [
-            new Parameter(_device.Id, "model_name", "Model Name", _modelName, now, null, IsValid: true),
-            new Parameter(_device.Id, "protocol_version", "Protocol Version", _protocolVersion, now, null, IsValid: true),
-            new Parameter(_device.Id, "take_mode", "Take Mode", _takeMode, now, null, IsValid: true),
-            new Parameter(_device.Id, "locked_outputs", "Locked Outputs", lockedCount, now, null, IsValid: true)
+            new Parameter(_device.Id, "model_name", "Model Name", _modelName, now, null, IsValid: true, Category: "Hardware"),
+            new Parameter(_device.Id, "protocol_version", "Protocol Version", _protocolVersion, now, null, IsValid: true, Category: "Hardware"),
+            new Parameter(_device.Id, "take_mode", "Take Mode", _takeMode, now, null, IsValid: true, Category: "Hardware"),
+            new Parameter(_device.Id, "locked_outputs", "Locked Outputs", lockedCount, now, null, IsValid: true, Category: "Hardware")
         ];
     }
 

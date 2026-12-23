@@ -223,21 +223,21 @@ public sealed class VideohubDriver : IDeviceDriver, IRouterControl, IRouterLockC
         {
             if (_modelName is not null && !_parameters.ContainsKey("model_name"))
             {
-                _parameters["model_name"] = new Parameter(_device.Id, "model_name", "Model Name", _modelName, now, null, IsValid: true);
+                _parameters["model_name"] = new Parameter(_device.Id, "model_name", "Model Name", _modelName, now, null, IsValid: true, Category: "Hardware");
             }
 
             if (_protocolVersion is not null && !_parameters.ContainsKey("protocol_version"))
             {
-                _parameters["protocol_version"] = new Parameter(_device.Id, "protocol_version", "Protocol Version", _protocolVersion, now, null, IsValid: true);
+                _parameters["protocol_version"] = new Parameter(_device.Id, "protocol_version", "Protocol Version", _protocolVersion, now, null, IsValid: true, Category: "Hardware");
             }
 
             if (!_parameters.ContainsKey("take_mode"))
             {
-                _parameters["take_mode"] = new Parameter(_device.Id, "take_mode", "Take Mode", _takeMode, now, null, IsValid: true);
+                _parameters["take_mode"] = new Parameter(_device.Id, "take_mode", "Take Mode", _takeMode, now, null, IsValid: true, Category: "Hardware");
             }
 
             var lockedCount = CountLockedOutputsUnlocked();
-            _parameters["locked_outputs"] = new Parameter(_device.Id, "locked_outputs", "Locked Outputs", lockedCount, now, null, IsValid: true);
+            _parameters["locked_outputs"] = new Parameter(_device.Id, "locked_outputs", "Locked Outputs", lockedCount, now, null, IsValid: true, Category: "Hardware");
 
             IReadOnlyList<Parameter> snapshot = _parameters.Values
                 .OrderBy(p => p.Id, StringComparer.OrdinalIgnoreCase)

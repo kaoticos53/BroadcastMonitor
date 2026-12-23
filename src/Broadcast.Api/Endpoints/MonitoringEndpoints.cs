@@ -58,6 +58,7 @@ public static class MonitoringEndpoints
         api.MapGet("/topology/live-state", GetTopologyLiveStateAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topology/{topologyId}/signals", GetTopologySignalsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topology/{topologyId}/probe", ProbeTopologyPointAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topology/{topologyId}/port-telemetry", GetPortTelemetryAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPost("/devices/{deviceId}/signal-state", SetDeviceSignalStateAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapGet("/topologies", ListTopologiesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topologies/{topologyId}", GetTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -1460,6 +1461,147 @@ public static class MonitoringEndpoints
             level: string.IsNullOrWhiteSpace(level) ? "Video" : level.Trim());
 
         return Results.Ok(result);
+    }
+
+    private static async Task<IResult> GetPortTelemetryAsync(
+        string topologyId,
+        string? nodeId,
+        int? portIndex,
+        string? direction,
+        string? level,
+        ITopologyRepository topologyRepository,
+        IPortLabelRepository portLabelRepository,
+        IDeviceRegistry deviceRegistry,
+        IMonitoringStateStore stateStore,
+        IAlarmRepository alarmRepository,
+        IDeviceConfigurationRepository deviceConfigurationRepository,
+        IDeviceCatalogProvider deviceCatalogProvider,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(nodeId))
+        {
+            return Results.BadRequest(new { error = "'nodeId' query parameter is required." });
+        }
+
+        if (!portIndex.HasValue || portIndex.Value < 0)
+        {
+            return Results.BadRequest(new { error = "'portIndex' query parameter must be a non-negative integer." });
+        }
+
+        RouterPortDirection parsedDirection;
+        if (string.IsNullOrWhiteSpace(direction) ||
+            string.Equals(direction, "in", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(direction, "input", StringComparison.OrdinalIgnoreCase))
+        {
+            parsedDirection = RouterPortDirection.Input;
+        }
+        else if (string.Equals(direction, "out", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(direction, "output", StringComparison.OrdinalIgnoreCase))
+        {
+            parsedDirection = RouterPortDirection.Output;
+        }
+        else
+        {
+            return Results.BadRequest(new { error = "'direction' must be 'in' or 'out'." });
+        }
+
+        var layout = await LoadTopologyLayoutForSignalsAsync(topologyId, topologyRepository, cancellationToken)
+            .ConfigureAwait(false);
+        if (layout is null)
+        {
+            return Results.NotFound(new { error = $"Topology '{topologyId}' was not found." });
+        }
+
+        var (deviceStates, sourceEssences) = await BuildSignalResolutionContextAsync(
+                deviceRegistry,
+                stateStore,
+                alarmRepository,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        var customLabels = await portLabelRepository.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var nativePortsByDevice = new Dictionary<string, IReadOnlyList<RouterPort>>(StringComparer.Ordinal);
+        var parametersByDevice = new Dictionary<string, IReadOnlyList<Parameter>>(StringComparer.Ordinal);
+        var routerConfigsByDevice = new Dictionary<string, RouterConfigurationSnapshot>(StringComparer.Ordinal);
+
+        foreach (var node in layout.Nodes)
+        {
+            if (!parametersByDevice.ContainsKey(node.DeviceId))
+            {
+                parametersByDevice[node.DeviceId] = stateStore.GetParameters(node.DeviceId);
+            }
+        }
+
+        foreach (var driver in deviceRegistry.GetDrivers())
+        {
+            var id = driver.Device.Id;
+            parametersByDevice[id] = stateStore.GetParameters(id);
+
+            if (driver is IRouterControl routerControl)
+            {
+                try
+                {
+                    nativePortsByDevice[id] = await routerControl.GetPortsAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    nativePortsByDevice[id] = [];
+                }
+            }
+
+            if (driver is IRouterConfigurationControl configControl)
+            {
+                try
+                {
+                    routerConfigsByDevice[id] = await configControl.GetConfigurationAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    var cachedCfg = stateStore.GetRouterConfiguration(id);
+                    if (cachedCfg is not null)
+                    {
+                        routerConfigsByDevice[id] = cachedCfg;
+                    }
+                }
+            }
+        }
+
+        var configs = await deviceConfigurationRepository.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        var catalog = await deviceCatalogProvider.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var catalogById = catalog.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+        var blueprintsByDevice = new Dictionary<string, DeviceBlueprint>(StringComparer.Ordinal);
+        foreach (var cfg in configs)
+        {
+            if (!string.IsNullOrWhiteSpace(cfg.BlueprintId) &&
+                catalogById.TryGetValue(cfg.BlueprintId, out var bp))
+            {
+                blueprintsByDevice[cfg.Id] = bp;
+            }
+        }
+
+        var snapshot = PortTechnicalSnapshotBuilder.Build(
+            layout,
+            deviceStates,
+            sourceEssences,
+            customLabels,
+            nativePortsByDevice,
+            parametersByDevice,
+            blueprintsByDevice,
+            routerConfigsByDevice,
+            nodeId.Trim(),
+            portIndex.Value,
+            parsedDirection,
+            SignalLabelResolver.NormalizeLevel(level));
+
+        return Results.Ok(snapshot);
     }
 
     private static async Task<IResult> SetDeviceSignalStateAsync(

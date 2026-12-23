@@ -45,7 +45,11 @@ public sealed record SnmpMetricDefinition(
     double Offset = 0.0,
     string? Unit = null,
     IReadOnlyDictionary<string, string>? EnumMap = null,
-    SnmpAlarmRule? AlarmRule = null);
+    SnmpAlarmRule? AlarmRule = null,
+    int? PortIndex = null,
+    RouterPortDirection? PortDirection = null,
+    int? PortIndexOffset = null,
+    string? Category = null);
 
 public sealed record SnmpParameterDefinition(
     string Id,

@@ -211,9 +211,9 @@ public sealed class SimulatedSignalSourceDriver : IDeviceDriver, ISignalSourcePr
             var primary = _essences.TryGetValue(0, out var first) ? first : _essences.Values.First();
             snapshot =
             [
-                new Parameter(_device.Id, "signal_presence", "Signal Presence", primary.Presence.ToString(), now, null, true),
-                new Parameter(_device.Id, "sync_locked", "Sync Locked", primary.SyncLocked, now, null, true),
-                new Parameter(_device.Id, "audio_level_dbfs", "Audio Level", primary.AudioLevelDbfs ?? -99.0, now, "dBFS", primary.AudioLevelDbfs.HasValue)
+                new Parameter(_device.Id, "signal_presence", "Signal Presence", primary.Presence.ToString(), now, null, true, PortIndex: primary.SourcePortIndex, PortDirection: RouterPortDirection.Output, Category: "Signal"),
+                new Parameter(_device.Id, "sync_locked", "Sync Locked", primary.SyncLocked, now, null, true, PortIndex: primary.SourcePortIndex, PortDirection: RouterPortDirection.Output, Category: "Sync"),
+                new Parameter(_device.Id, "audio_level_dbfs", "Audio Level", primary.AudioLevelDbfs ?? -99.0, now, "dBFS", primary.AudioLevelDbfs.HasValue, PortIndex: primary.SourcePortIndex, PortDirection: RouterPortDirection.Output, Category: "Audio")
             ];
 
             foreach (var p in snapshot)

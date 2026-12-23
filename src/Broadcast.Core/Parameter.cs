@@ -7,4 +7,7 @@ public sealed record Parameter(
     object? Value,
     DateTimeOffset Timestamp,
     string? Unit = null,
-    bool IsValid = true);
+    bool IsValid = true,
+    int? PortIndex = null,
+    RouterPortDirection? PortDirection = null,
+    string? Category = null);

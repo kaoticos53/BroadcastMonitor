@@ -1,0 +1,80 @@
+{
+  "profileId": "lab-sdi-sfp-probe",
+  "name": "Broadcast SDI/SFP Probe (RFC 5612 Lab Example)",
+  "vendor": "Lab / RFC 5612 Example",
+  "deviceType": "SignalProbe",
+  "version": "v2c",
+  "defaultPort": 161,
+  "pollIntervalSeconds": 5,
+  "metrics": [
+    {
+      "id": "optical_rx_power",
+      "name": "Optical RX Power",
+      "oid": "1.3.6.1.4.1.32473.10.1.1",
+      "mode": "walk",
+      "dataType": "double",
+      "scale": 0.1,
+      "offset": 0,
+      "unit": "dBm",
+      "portIndexOffset": -1,
+      "category": "Optical",
+      "alarmRule": {
+        "condition": "lessThan",
+        "threshold": "-14",
+        "severity": "warning",
+        "code": "SFP_RX_LOW",
+        "message": "Optical SFP receive power below -14 dBm."
+      }
+    },
+    {
+      "id": "sdi_crc_errors",
+      "name": "SDI CRC Errors",
+      "oid": "1.3.6.1.4.1.32473.10.1.2",
+      "mode": "walk",
+      "dataType": "integer",
+      "scale": 1.0,
+      "offset": 0,
+      "portIndexOffset": -1,
+      "category": "Signal",
+      "alarmRule": {
+        "condition": "greaterThan",
+        "threshold": "0",
+        "severity": "warning",
+        "code": "SDI_CRC_ERR",
+        "message": "SDI port reports CRC/EDH errors."
+      }
+    },
+    {
+      "id": "sdi_bitrate_mbps",
+      "name": "SDI Bitrate",
+      "oid": "1.3.6.1.4.1.32473.10.1.3",
+      "mode": "walk",
+      "dataType": "double",
+      "scale": 1.0,
+      "offset": 0,
+      "unit": "Mbps",
+      "portIndexOffset": -1,
+      "category": "Signal"
+    },
+    {
+      "id": "genlock_status",
+      "name": "Genlock Reference Status",
+      "oid": "1.3.6.1.4.1.32473.10.2.1.0",
+      "mode": "get",
+      "dataType": "enum",
+      "category": "Sync",
+      "enumMap": {
+        "1": "Locked",
+        "2": "Unlocked",
+        "3": "Missing"
+      },
+      "alarmRule": {
+        "condition": "notEquals",
+        "threshold": "1",
+        "severity": "critical",
+        "code": "GENLOCK_LOST",
+        "message": "Genlock reference is unlocked or missing."
+      }
+    }
+  ]
+}

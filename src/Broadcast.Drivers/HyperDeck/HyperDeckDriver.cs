@@ -563,10 +563,10 @@ public sealed class HyperDeckDriver : IDeviceDriver, IMediaRecorderControl, ITel
     {
         var events = new List<ParameterChangedEvent>(7);
 
-        void SetParam(string id, string name, object? value, string? unit = null)
+        void SetParam(string id, string name, object? value, string? unit = null, int? portIndex = null, RouterPortDirection? portDirection = null, string? category = null)
         {
             var previous = _parameters.GetValueOrDefault(id);
-            var next = new Parameter(_device.Id, id, name, value, now, unit, IsValid: true);
+            var next = new Parameter(_device.Id, id, name, value, now, unit, IsValid: true, PortIndex: portIndex, PortDirection: portDirection, Category: category);
             if (previous is null || !Equals(previous.Value, value))
             {
                 _parameters[id] = next;
@@ -578,11 +578,11 @@ public sealed class HyperDeckDriver : IDeviceDriver, IMediaRecorderControl, ITel
             }
         }
 
-        SetParam("recorder.status", "Transport Status", _status.ToString());
-        SetParam("recorder.timecode", "Timecode", _timecode);
-        SetParam("recorder.active_slot", "Active Slot", _activeSlotId);
-        SetParam("recorder.active_clip", "Active Clip", _activeClipId);
-        SetParam("recorder.video_format", "Video Format", _videoFormat ?? "Unknown");
+        SetParam("recorder.status", "Transport Status", _status.ToString(), portIndex: 0, portDirection: RouterPortDirection.Output, category: "Transport");
+        SetParam("recorder.timecode", "Timecode", _timecode, portIndex: 0, portDirection: RouterPortDirection.Output, category: "Transport");
+        SetParam("recorder.active_slot", "Active Slot", _activeSlotId, category: "Hardware");
+        SetParam("recorder.active_clip", "Active Clip", _activeClipId, category: "Transport");
+        SetParam("recorder.video_format", "Video Format", _videoFormat ?? "Unknown", portIndex: 0, portDirection: RouterPortDirection.Output, category: "Signal");
 
         if (_slots.TryGetValue(1, out var s1))
         {

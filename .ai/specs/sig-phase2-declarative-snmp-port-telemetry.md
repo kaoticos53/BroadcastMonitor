@@ -1,7 +1,7 @@
 # Spec: Vínculo Declarativo de Telemetría SNMP/Driver a Puertos
 
 - **Slug**: `sig-phase2-declarative-snmp-port-telemetry`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 
 ## 1. Objetivo y No-Objetivos
