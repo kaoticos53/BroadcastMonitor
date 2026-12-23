@@ -153,8 +153,8 @@ builder.Services.AddSingleton<ISimulatorDaemonClient, HttpSimulatorDaemonClient>
 
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService<EventBusBridgeService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService<SwitcherTallyBridgeService>();
 builder.Services.AddHostedService<TelemetryRecorderService>();
 builder.Services.AddHostedService<RetentionCleanupService>();

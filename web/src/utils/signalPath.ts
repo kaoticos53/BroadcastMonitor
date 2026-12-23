@@ -477,10 +477,9 @@ export function resolveLivePortSignal(
         const resolved = findResolved(nodeId, 'Output', lvl, idx);
         const lost =
           nodeImpacted ||
-          Boolean(resolved?.isLostOrImpacted) ||
-          Boolean(
-            essence && (essence.presence === 'LossOfSignal' || !essence.syncLocked),
-          );
+          (essence
+            ? essence.presence === 'LossOfSignal' || !essence.syncLocked
+            : Boolean(resolved?.isLostOrImpacted));
         const originLabel =
           resolved?.fixedLabel ||
           essence?.signalName ||

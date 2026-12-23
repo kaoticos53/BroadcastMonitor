@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Broadcast.Contracts;
+using Broadcast.Contracts.Events;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
 using Broadcast.Infrastructure.Runtime;
@@ -13,7 +14,9 @@ public sealed class DeviceManagerService(
     IDeviceRegistry deviceRegistry,
     ILogger<DeviceManagerService> logger,
     ISimulatorDaemonClient? simulatorDaemon = null,
-    IDeviceCatalogProvider? catalogProvider = null) : BackgroundService, IDeviceManager
+    IDeviceCatalogProvider? catalogProvider = null,
+    IEventBus? eventBus = null,
+    TimeProvider? timeProvider = null) : BackgroundService, IDeviceManager
 {
     private readonly SemaphoreSlim _operationLock = new(1, 1);
     private readonly ConcurrentDictionary<string, ManagedDevice> _managedDevices = new(StringComparer.Ordinal);
@@ -336,6 +339,10 @@ public sealed class DeviceManagerService(
         try
         {
             await driver.StartAsync(cancellationToken).ConfigureAwait(false);
+            if (driver.ConnectionState == ConnectionState.Connected)
+            {
+                await ClearStaleConnectionLostAlarmsAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            }
             logger.LogInformation("Started device driver '{DeviceId}' ({Protocol}) -> {Endpoint}.", deviceId, driver.Device.Protocol, driver.Device.Endpoint);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -345,6 +352,50 @@ public sealed class DeviceManagerService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Device driver '{DeviceId}' failed to start.", deviceId);
+        }
+    }
+
+    private async Task ClearStaleConnectionLostAlarmsAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var alarmRepo = scope.ServiceProvider.GetService<IAlarmRepository>();
+            if (alarmRepo is null)
+            {
+                return;
+            }
+
+            var activeAlarms = await alarmRepo
+                .GetAllAsync(deviceId: deviceId, state: AlarmState.Active, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var alarm in activeAlarms)
+            {
+                if (!string.Equals(alarm.Code, "CONNECTION_LOST", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var cleared = alarm.Clear(now);
+                await alarmRepo.UpsertAsync(cleared, cancellationToken).ConfigureAwait(false);
+
+                if (eventBus is not null)
+                {
+                    await eventBus
+                        .PublishAsync(new AlarmClearedEvent(deviceId, cleared, now), cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Ignore cancellation on stop/shutdown.
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Failed to reconcile stale CONNECTION_LOST alarms for '{DeviceId}'.", deviceId);
         }
     }
 

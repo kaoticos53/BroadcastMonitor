@@ -221,6 +221,8 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
     [catalog, form.blueprintId],
   );
 
+  const plantModeSummary = useMemo(() => computePlantModeSummary(configs), [configs]);
+
   useEffect(() => {
     if (open) {
       void loadData();
@@ -233,7 +235,6 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const canSimulateProtocol = supportsProtocolSimulation(form.driverType);
   const currentMode: DeviceOperationMode = canSimulateProtocol ? (form.mode ?? 'Real') : 'Real';
   const editingLegacyDriver = editingId !== null && isLegacyFakeDriver(form.driverType);
-  const plantModeSummary = useMemo(() => computePlantModeSummary(configs), [configs]);
   const allDriverOptions = drivers.length > 0 ? drivers : FALLBACK_DRIVERS;
   const protocolDriverOptions = allDriverOptions.filter(
     (d) => !DIAGRAM_UTILITY_DRIVERS.has(d) && !isLegacyFakeDriver(d),

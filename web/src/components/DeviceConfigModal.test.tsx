@@ -244,4 +244,24 @@ describe('DeviceConfigModal — SimulatedSignalSource', () => {
       '{"modelName":"Blackmagic Videohub 40x40 12G","videoInputs":40,"videoOutputs":40}',
     );
   });
+
+  it('opens cleanly when transitioning from open={false} to open={true}', async () => {
+    vi.spyOn(apiClient, 'getDeviceConfigs').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getSupportedDrivers').mockResolvedValue(['Videohub']);
+    vi.spyOn(apiClient, 'getProfiles').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getCatalog').mockResolvedValue([]);
+
+    const onClose = vi.fn();
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+
+    const { rerender } = render(
+      <DeviceConfigModal open={false} onClose={onClose} onChanged={onChanged} />,
+    );
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    rerender(<DeviceConfigModal open={true} onClose={onClose} onChanged={onChanged} />);
+
+    expect(await screen.findByText('Manage Devices (SQLite Config)')).toBeInTheDocument();
+  });
 });

@@ -389,6 +389,115 @@ public sealed class TwinParityAndSwapTests
         Assert.Equal(3, realHardwareSim.GetRoutingSnapshot().GetValueOrDefault(1, -1));
     }
 
+    [Fact]
+    public async Task ConnectedDriver_ClearsStalePersistedConnectionLostAlarm_AndResolvesIncomingSignal()
+    {
+        var simPort = AllocateFreeTcpPort();
+        await using var simManager = SimulatorHostManager.CreateEmpty();
+        await using var control = new SimulatorControlHttpServer(simManager, port: 0, IPAddress.Loopback);
+        await control.StartAsync();
+
+        await using var httpDaemon = new HttpSimulatorDaemonClient(new SimulatorDaemonOptions
+        {
+            BaseUrl = $"http://127.0.0.1:{control.Port}",
+            TimeoutSeconds = 5
+        });
+
+        await using var factory = new OpenDaemonApiFactory(httpDaemon);
+        await factory.InitializeAsync();
+
+        // Force host creation so DB schema exists, then seed stale Active CONNECTION_LOST alarm.
+        using var client = factory.CreateClient();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var alarmRepo = scope.ServiceProvider.GetRequiredService<IAlarmRepository>();
+            var staleAlarm = Alarm.Raise(
+                id: "vh-stale-1:connection_lost",
+                deviceId: "vh-stale-1",
+                code: "CONNECTION_LOST",
+                severity: AlarmSeverity.Critical,
+                message: "Stale alarm from previous run",
+                raisedAt: DateTimeOffset.UtcNow.AddMinutes(-5));
+            await alarmRepo.UpsertAsync(staleAlarm);
+        }
+
+        // Seed signal source and simulated Videohub + topology edge.
+        var srcResp = await client.PostAsJsonAsync(
+            "/api/config/devices",
+            new DeviceConfigurationRequest(
+                Id: "cam-stale-1",
+                Name: "CAM STALE 1",
+                DriverType: "SimulatedSignalSource",
+                Host: "simulated",
+                Port: 0,
+                Enabled: true,
+                SettingsJson: "{\"signalName\":\"CAM STALE 1\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\",\"portCount\":\"1\"}",
+                BlueprintId: "virtual-signal-source"),
+            JsonOptions);
+        srcResp.EnsureSuccessStatusCode();
+
+        var topoResp = await client.PutAsJsonAsync(
+            "/api/topologies/default",
+            new SaveTopologyRequest(
+                Nodes:
+                [
+                    new TopologyNodePosition("cam-stale-1", 40, 40),
+                    new TopologyNodePosition("vh-stale-1", 380, 40)
+                ],
+                Edges:
+                [
+                    new TopologyEdge("e-stale-1", "cam-stale-1", "vh-stale-1", null, SignalType.Sdi, 0, 0, "Video")
+                ],
+                Name: "Default"),
+            JsonOptions);
+        topoResp.EnsureSuccessStatusCode();
+
+        var vhResp = await client.PostAsJsonAsync(
+            "/api/config/devices",
+            new DeviceConfigurationRequest(
+                Id: "vh-stale-1",
+                Name: "Stale Alarm Videohub",
+                DriverType: "Videohub",
+                Host: "127.0.0.1",
+                Port: 9990,
+                Enabled: true,
+                BlueprintId: "bmd-videohub-mini-8x4-12g",
+                Mode: DeviceOperationMode.Simulated,
+                SimulatedHost: "127.0.0.1",
+                SimulatedPort: simPort),
+            JsonOptions);
+        vhResp.EnsureSuccessStatusCode();
+
+        await WaitForDeviceConnectedAsync(client, "vh-stale-1", $"127.0.0.1:{simPort}");
+
+        // Stale Active CONNECTION_LOST alarm must be cleared automatically once connected.
+        var activeAlarms = new List<Alarm>();
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            activeAlarms = await client.GetFromJsonAsync<List<Alarm>>(
+                "/api/alarms?deviceId=vh-stale-1&state=Active",
+                JsonOptions) ?? [];
+            if (activeAlarms.Count == 0)
+            {
+                break;
+            }
+            await Task.Delay(100);
+        }
+        Assert.Empty(activeAlarms);
+
+        // Live state must trace CAM STALE 1 on vh-stale-1 Input 0 with IsLostOrImpacted == false.
+        var live = await client.GetFromJsonAsync<TopologyLiveStateDto>(
+            "/api/topology/live-state?topologyId=default",
+            JsonOptions);
+        Assert.NotNull(live);
+        Assert.NotNull(live!.ResolvedPortLabelsByDevice);
+        var vhLabels = live.ResolvedPortLabelsByDevice!["vh-stale-1"];
+        var in0 = Assert.Single(vhLabels, l => l.Direction == RouterPortDirection.Input && l.PortIndex == 0 && l.Level == "Video");
+        Assert.False(in0.IsLostOrImpacted);
+        Assert.Equal("CAM STALE 1", in0.TracedSourceLabel);
+    }
+
     private static async Task WaitForDeviceConnectedAsync(HttpClient client, string deviceId, string expectedEndpoint)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(8);

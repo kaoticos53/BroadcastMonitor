@@ -2,6 +2,7 @@ using Broadcast.Api.Hubs;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Events;
 using Broadcast.Contracts.Persistence;
+using Broadcast.Core;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Broadcast.Api.Services;
@@ -76,6 +77,31 @@ public sealed class EventBusBridgeService(
                             existing with { ConnectionState = stateChanged.CurrentState },
                             cancellationToken)
                         .ConfigureAwait(false);
+                }
+
+                if (stateChanged.CurrentState == ConnectionState.Connected)
+                {
+                    var alarmRepository = scope.ServiceProvider.GetRequiredService<IAlarmRepository>();
+                    var activeAlarms = await alarmRepository
+                        .GetAllAsync(deviceId: stateChanged.DeviceId, state: AlarmState.Active, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    foreach (var alarm in activeAlarms)
+                    {
+                        if (!string.Equals(alarm.Code, "CONNECTION_LOST", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        var cleared = alarm.Clear(stateChanged.OccurredAt);
+                        await alarmRepository.UpsertAsync(cleared, cancellationToken).ConfigureAwait(false);
+
+                        var clearedEvent = new AlarmClearedEvent(stateChanged.DeviceId, cleared, stateChanged.OccurredAt);
+                        stateStore.Apply(clearedEvent);
+                        await hubContext.Clients.All
+                            .SendAsync(MonitoringHubEvents.AlarmCleared, clearedEvent, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
                 }
                 break;
             }

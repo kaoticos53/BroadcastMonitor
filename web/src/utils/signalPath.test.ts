@@ -228,4 +228,109 @@ describe('signalPath utilities', () => {
       isOrigin: false,
     });
   });
+
+  it('prefers healthy live SignalEssence over stale backend isLostOrImpacted while honoring rootCauseNodeIds', () => {
+    const srcDev: DeviceSummary = {
+      id: 'cam1',
+      name: 'CAM 1',
+      deviceType: 'SignalSource',
+      protocol: 'SimulatedSignalSource',
+      endpoint: 'simulated:0',
+      connectionState: 'Connected',
+      capabilities: ['SignalSourceProvider'],
+    };
+    const rtrDev = makeDevice('mtx1');
+    const edges: TopologyEdge[] = [
+      {
+        id: 'e-cam-mtx',
+        sourceDeviceId: 'cam1',
+        targetDeviceId: 'mtx1',
+        sourcePortIndex: 0,
+        targetPortIndex: 0,
+        signalType: 'Sdi',
+        level: 'Video',
+      },
+    ];
+    const essences: Record<string, SignalEssence[]> = {
+      cam1: [
+        {
+          sourceDeviceId: 'cam1',
+          sourcePortIndex: 0,
+          signalName: 'CAM 1',
+          videoFormat: '1080p50',
+          mediaLabel: '3G-SDI',
+          presence: 'Present',
+          audioChannels: 8,
+          audioLevelDbfs: -20,
+          syncLocked: true,
+          tallyState: 'Off',
+          updatedAt: '2026-12-23T00:00:00Z',
+        },
+      ],
+    };
+
+    const baseCtx = {
+      edges,
+      crosspointsByDevice: {},
+      devicesById: new Map([
+        ['cam1', srcDev],
+        ['mtx1', rtrDev],
+      ]),
+      virtualNodesById: new Map(),
+      signalEssencesByDevice: essences,
+      resolvedPortLabelsByDevice: {
+        cam1: [
+          {
+            deviceId: 'cam1',
+            direction: 'Output' as const,
+            level: 'Video',
+            portIndex: 0,
+            fixedLabel: 'CAM 1',
+            mode: 'Fixed' as const,
+            effectiveLabel: 'CAM 1',
+            isLostOrImpacted: true, // stale backend flag
+          },
+        ],
+      },
+    };
+
+    expect(resolveLivePortSignal(baseCtx, 'mtx1', 'Input', 'Video', 0)).toEqual({
+      signalName: 'CAM 1',
+      isLos: false,
+      isOrigin: false,
+    });
+
+    expect(
+      resolveLivePortSignal(
+        { ...baseCtx, rootCauseNodeIds: new Set(['mtx1']) },
+        'mtx1',
+        'Input',
+        'Video',
+        0,
+      ),
+    ).toEqual({
+      signalName: null,
+      isLos: true,
+      isOrigin: false,
+    });
+
+    expect(
+      resolveLivePortSignal(
+        {
+          ...baseCtx,
+          signalEssencesByDevice: {
+            cam1: [{ ...essences.cam1[0], presence: 'LossOfSignal' as const }],
+          },
+        },
+        'mtx1',
+        'Input',
+        'Video',
+        0,
+      ),
+    ).toEqual({
+      signalName: null,
+      isLos: true,
+      isOrigin: false,
+    });
+  });
 });

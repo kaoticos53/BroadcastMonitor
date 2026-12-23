@@ -311,10 +311,26 @@ export function App() {
     onAlarmRaised: (event) => {
       setAlarms((prev) => upsertAlarmList(prev, event.alarm));
       setAlarmEventSeq((n) => n + 1);
+      void apiClient
+        .getTopologyLiveState()
+        .then((live) => {
+          if (live.resolvedPortLabelsByDevice) {
+            setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+          }
+        })
+        .catch(() => {});
     },
     onAlarmCleared: (event) => {
       setAlarms((prev) => upsertAlarmList(prev, event.alarm));
       setAlarmEventSeq((n) => n + 1);
+      void apiClient
+        .getTopologyLiveState()
+        .then((live) => {
+          if (live.resolvedPortLabelsByDevice) {
+            setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+          }
+        })
+        .catch(() => {});
     },
     onAlarmAcknowledged: (alarm) => {
       setAlarms((prev) => upsertAlarmList(prev, alarm));
@@ -365,6 +381,14 @@ export function App() {
           d.id === event.deviceId ? { ...d, connectionState: event.currentState } : d,
         ),
       );
+      void apiClient
+        .getTopologyLiveState()
+        .then((live) => {
+          if (live.resolvedPortLabelsByDevice) {
+            setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+          }
+        })
+        .catch(() => {});
     },
     onTopologyUpdated: () => {
       setTopologyUpdateSeq((n) => n + 1);

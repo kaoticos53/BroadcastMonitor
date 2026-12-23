@@ -1409,6 +1409,25 @@ function TopologyViewInner({
     return map;
   }, [edgeMetas]);
 
+  const allNodePositions: TopologyNodePosition[] = useMemo(() => {
+    const devPositions: TopologyNodePosition[] = devices.map((d, index) => {
+      const pos = savedPositionsRef.current.get(d.id) ?? defaultGridPosition(index);
+      return {
+        deviceId: d.id,
+        x: pos.x,
+        y: pos.y,
+        kind: 'Device',
+        label: d.name,
+      };
+    });
+    return [...devPositions, ...virtualNodes];
+  }, [devices, virtualNodes]);
+
+  const liveImpact = useMemo(
+    () => computeFaultImpact(allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice),
+    [allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice],
+  );
+
   const portsDisplayByDevice = useMemo(() => {
     const map = new Map<
       string,
@@ -1429,6 +1448,9 @@ function TopologyViewInner({
       virtualNodesById: new Map(virtualNodes.map((v) => [v.deviceId, v])),
       signalEssencesByDevice,
       resolvedPortLabelsByDevice,
+      rootCauseNodeIds: liveImpact.rootCauseNodeIds,
+      impactedNodeIds: liveImpact.impactedNodeIds,
+      impactedEdgeIds: liveImpact.impactedEdgeIds,
     };
 
     for (const device of devices) {
@@ -1453,7 +1475,7 @@ function TopologyViewInner({
         return {
           ...p,
           liveSignalName: sig.signalName,
-          isLostOrImpacted: p.isLostOrImpacted || sig.isLos,
+          isLostOrImpacted: sig.isLos,
         };
       });
       const enrichedOutputs: OutputPortDisplay[] = raw.outputPorts.map((p) => {
@@ -1469,7 +1491,7 @@ function TopologyViewInner({
           ...p,
           liveSignalName: sig.signalName,
           isSignalOrigin: sig.isOrigin,
-          isLostOrImpacted: p.isLostOrImpacted || sig.isLos,
+          isLostOrImpacted: sig.isLos,
         };
       });
       const totalPortCount = enrichedInputs.length + enrichedOutputs.length;
@@ -1520,6 +1542,7 @@ function TopologyViewInner({
     routerConfigsByDevice,
     resolvedPortLabelsByDevice,
     signalEssencesByDevice,
+    liveImpact,
     portFilterByDevice,
     connectedHandlesByNode,
   ]);
@@ -1654,20 +1677,6 @@ function TopologyViewInner({
     }
   }, [topologyUpdateSeq, dirty, activeTopologyId, loadTopology, loadTopologyList]);
 
-  const allNodePositions: TopologyNodePosition[] = useMemo(() => {
-    const devPositions: TopologyNodePosition[] = devices.map((d, index) => {
-      const pos = savedPositionsRef.current.get(d.id) ?? defaultGridPosition(index);
-      return {
-        deviceId: d.id,
-        x: pos.x,
-        y: pos.y,
-        kind: 'Device',
-        label: d.name,
-      };
-    });
-    return [...devPositions, ...virtualNodes];
-  }, [devices, virtualNodes]);
-
   const nodeLabelsById = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of devices) {
@@ -1687,8 +1696,8 @@ function TopologyViewInner({
         impactedEdgeIds: new Set<string>(),
       };
     }
-    return computeFaultImpact(allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice);
-  }, [showImpact, allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice]);
+    return liveImpact;
+  }, [showImpact, liveImpact]);
 
   const activeTrace = useMemo(() => {
     if (!traceTarget) return null;
