@@ -101,6 +101,7 @@ export function App() {
   const [recorderByDevice, setRecorderByDevice] = useState<Record<string, MediaRecorderState>>({});
   const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
   const [signalEssenceSeq, setSignalEssenceSeq] = useState(0);
+  const [telemetryCacheVersion, setTelemetryCacheVersion] = useState(0);
   const [salvos, setSalvos] = useState<RoutingSalvo[]>([]);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [automationExecutions, setAutomationExecutions] = useState<AutomationExecutionRecord[]>([]);
@@ -290,6 +291,9 @@ export function App() {
         next.sort((a, b) => a.id.localeCompare(b.id));
         return { ...prev, [event.deviceId]: next };
       });
+      if (event.parameter.portIndex !== null && event.parameter.portIndex !== undefined) {
+        setTelemetryCacheVersion((n) => n + 1);
+      }
     },
     onAlarmRaised: (event) => {
       setAlarms((prev) => upsertAlarmList(prev, event.alarm));
@@ -320,6 +324,7 @@ export function App() {
         });
         return { ...prev, [event.deviceId]: next };
       });
+      setTelemetryCacheVersion((n) => n + 1);
       void apiClient
         .getTopologyLiveState()
         .then((live) => {
@@ -366,6 +371,7 @@ export function App() {
         return { ...prev, [event.deviceId]: next };
       });
       setSignalEssenceSeq((n) => n + 1);
+      setTelemetryCacheVersion((n) => n + 1);
     },
     onAutomationRuleTriggered: (event) => {
       setAutomationExecutions((prev) => {
@@ -374,6 +380,7 @@ export function App() {
       });
     },
     onPortLabelChanged: () => {
+      setTelemetryCacheVersion((n) => n + 1);
       void apiClient
         .getTopologyLiveState()
         .then((live) => {
@@ -918,6 +925,7 @@ export function App() {
               authStatus={authStatus}
               topologyUpdateSeq={topologyUpdateSeq}
               signalEssenceSeq={signalEssenceSeq}
+              telemetryCacheVersion={telemetryCacheVersion}
               onInspectDevice={(deviceId) => {
                 setSelectedDeviceId(deviceId);
                 setActiveView('operations');
@@ -968,6 +976,8 @@ export function App() {
                 ports={portsByDevice[selectedDevice.id] ?? []}
                 crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
                 resolvedPortLabels={resolvedPortLabelsByDevice[selectedDevice.id]}
+                topologyId="default"
+                telemetryCacheVersion={telemetryCacheVersion}
                 error={panelError}
                 isAdmin={!authStatus?.authEnabled || authStatus.role === 'Admin'}
                 onRoute={handleRoute}

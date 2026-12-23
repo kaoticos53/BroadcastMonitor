@@ -24,6 +24,7 @@ import type {
   Parameter,
   PortCompatibilityResult,
   PortLabelConfig,
+  PortTechnicalSnapshot,
   RestoreRouterSnapshotRequest,
   RouterConfigurationSnapshot,
   RouterPort,
@@ -473,6 +474,23 @@ export const apiClient = {
     if (options.direction) params.set('direction', options.direction);
     if (options.level) params.set('level', options.level);
     return request(`/api/topology/${encodeURIComponent(topologyId)}/probe?${params.toString()}`);
+  },
+
+  getPortTelemetry(
+    topologyId: string,
+    query: { nodeId: string; portIndex: number; direction: 'in' | 'out'; level?: string },
+    signal?: AbortSignal,
+  ): Promise<PortTechnicalSnapshot> {
+    const params = new URLSearchParams({
+      nodeId: query.nodeId,
+      portIndex: String(query.portIndex),
+      direction: query.direction,
+    });
+    if (query.level) params.set('level', query.level);
+    return request(
+      `/api/topology/${encodeURIComponent(topologyId)}/port-telemetry?${params.toString()}`,
+      signal ? { signal } : undefined,
+    );
   },
 
   setDeviceSignalState(deviceId: string, payload: SetSignalStateRequest): Promise<SignalEssence> {

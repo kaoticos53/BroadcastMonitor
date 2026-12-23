@@ -1,11 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { usePortTelemetryHover, type PortHoverAnchor, type PortHoverTarget } from '../hooks/usePortTelemetryHover';
 import type { Crosspoint, DeviceSummary, ResolvedPortLabel, RouterPort } from '../types/broadcast';
+import { PortSignalTooltip } from './PortSignalTooltip';
 
 interface RouterMatrixPanelProps {
   device: DeviceSummary;
   ports: RouterPort[];
   crosspoints: Crosspoint[];
   resolvedPortLabels?: ResolvedPortLabel[];
+  topologyId?: string;
+  telemetryCacheVersion?: number;
   error: string | null;
   isAdmin?: boolean;
   onRoute: (destinationIndex: number, sourceIndex: number, level: string) => Promise<void>;
@@ -30,6 +34,7 @@ function makeResolvedKey(direction: 'Input' | 'Output', level: string, index: nu
 }
 
 interface XyMatrixGridProps {
+  deviceId: string;
   labelMode: LabelDisplayMode;
   selectedLevel: string;
   filteredInputs: RouterPort[];
@@ -45,9 +50,12 @@ interface XyMatrixGridProps {
   onToggleLock: (destIndex: number, nextLocked: boolean) => void;
   onForceUnlock: (destIndex: number) => void;
   onHoverCell: (cell: HoveredCell | null) => void;
+  onHeaderHoverStart?: (target: PortHoverTarget, anchor: PortHoverAnchor) => void;
+  onHeaderHoverEnd?: () => void;
 }
 
 const XyMatrixGrid = memo(function XyMatrixGrid({
+  deviceId,
   labelMode,
   selectedLevel,
   filteredInputs,
@@ -63,6 +71,8 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
   onToggleLock,
   onForceUnlock,
   onHoverCell,
+  onHeaderHoverStart,
+  onHeaderHoverEnd,
 }: XyMatrixGridProps) {
   const handleMouseOver = useCallback(
     (e: MouseEvent<HTMLTableSectionElement>) => {
@@ -110,7 +120,26 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
               }`;
 
               return (
-                <th key={input.index} className="xy-col-header" title={titleText}>
+                <th
+                  key={input.index}
+                  className="xy-col-header"
+                  title={titleText}
+                  onMouseEnter={
+                    onHeaderHoverStart
+                      ? (e) =>
+                          onHeaderHoverStart(
+                            {
+                              nodeId: deviceId,
+                              portIndex: input.index,
+                              direction: 'in',
+                              level: input.level || selectedLevel,
+                            },
+                            { x: e.clientX, y: e.clientY },
+                          )
+                      : undefined
+                  }
+                  onMouseLeave={onHeaderHoverEnd}
+                >
                   {isNumberMode ? (
                     <span className="xy-port-index mono">{input.index + 1}</span>
                   ) : (
@@ -152,6 +181,21 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
                   title={`OUT ${output.index + 1}: ${output.label}${
                     resolvedOut?.tracedSourceLabel ? ` ← ${resolvedOut.tracedSourceLabel}` : ''
                   }${isLocked ? ` (Locked: ${ownership})` : ''}`}
+                  onMouseEnter={
+                    onHeaderHoverStart
+                      ? (e) =>
+                          onHeaderHoverStart(
+                            {
+                              nodeId: deviceId,
+                              portIndex: output.index,
+                              direction: 'out',
+                              level: output.level || selectedLevel,
+                            },
+                            { x: e.clientX, y: e.clientY },
+                          )
+                      : undefined
+                  }
+                  onMouseLeave={onHeaderHoverEnd}
                 >
                   <div className="xy-row-title">
                     {isNumberMode ? (
@@ -260,6 +304,8 @@ export function RouterMatrixPanel({
   ports,
   crosspoints,
   resolvedPortLabels,
+  topologyId,
+  telemetryCacheVersion = 0,
   error,
   isAdmin = false,
   onRoute,
@@ -291,6 +337,11 @@ export function RouterMatrixPanel({
   const [lockingDest, setLockingDest] = useState<number | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const canLock = device.capabilities.includes('RouterLockControl') && Boolean(onToggleLock);
+  const portHover = usePortTelemetryHover({
+    topologyId,
+    disabled: viewMode !== 'xy' || !topologyId,
+    cacheVersion: telemetryCacheVersion,
+  });
 
   useEffect(() => {
     if (!levels.includes(selectedLevel)) {
@@ -669,6 +720,7 @@ export function RouterMatrixPanel({
         <p className="empty-state">No inputs or outputs match the active filters.</p>
       ) : viewMode === 'xy' ? (
         <XyMatrixGrid
+          deviceId={device.id}
           labelMode={labelMode}
           selectedLevel={selectedLevel}
           filteredInputs={filteredInputs}
@@ -684,6 +736,8 @@ export function RouterMatrixPanel({
           onToggleLock={handleToggleLockSync}
           onForceUnlock={handleForceUnlockSync}
           onHoverCell={handleHoverCell}
+          onHeaderHoverStart={topologyId ? portHover.onPortHoverStart : undefined}
+          onHeaderHoverEnd={topologyId ? portHover.onPortHoverEnd : undefined}
         />
       ) : (
         <div className="table-wrap">
@@ -796,6 +850,16 @@ export function RouterMatrixPanel({
           </table>
         </div>
       )}
+
+      <PortSignalTooltip
+        open={portHover.open}
+        loading={portHover.loading}
+        error={portHover.error}
+        anchor={portHover.anchor}
+        snapshot={portHover.snapshot}
+        onMouseEnter={portHover.onTooltipMouseEnter}
+        onMouseLeave={portHover.onTooltipMouseLeave}
+      />
     </section>
   );
 }

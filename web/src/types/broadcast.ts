@@ -49,6 +49,9 @@ export interface Parameter {
   timestamp: string;
   unit?: string | null;
   isValid: boolean;
+  portIndex?: number | null;
+  portDirection?: RouterPortDirection | null;
+  category?: string | null;
 }
 
 export interface Alarm {
@@ -563,6 +566,36 @@ export interface UpsertPortLabelConfigRequest {
   mode: PortLabelMode;
   level?: string;
   syncToHardware?: boolean;
+}
+
+export interface PortTechnicalMetric {
+  id: string;
+  name: string;
+  category: string;
+  valueText: string;
+  unit?: string | null;
+  sourceDeviceId: string;
+  isInheritedFromUpstream: boolean;
+  timestamp: string;
+  isValid: boolean;
+}
+
+export interface PortTechnicalSnapshot {
+  topologyId: string;
+  nodeId: string;
+  portIndex: number;
+  direction: 'in' | 'out';
+  level: string;
+  label?: ResolvedPortLabel | null;
+  mediaType?: PortMediaType | null;
+  hardwareStatus?: PortHardwareStatus | null;
+  serialDirection?: SerialPortDirection | null;
+  essence?: SignalEssence | null;
+  metrics: PortTechnicalMetric[];
+  pathHops: SignalTraceHopDto[];
+  activeAlarms: Alarm[];
+  isImpacted: boolean;
+  impactReason?: string | null;
 }
 
 export interface TopologyLiveState {

@@ -1,7 +1,7 @@
 # Roadmap — Signal Labeling, Upstream Name Following & Technical Hover Telemetry
 
 - **Slug**: `signal-intelligence-roadmap`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 
 ## 1. Visión y Alcance
@@ -19,7 +19,7 @@ Este roadmap divide en **3 fases independientes** la evolución del etiquetado y
 | :---: | :--- | :---: | :--- | :---: |
 | **SIG-1** | [sig-phase1-port-labels-and-upstream-tracing.md](sig-phase1-port-labels-and-upstream-tracing.md) | — | *Port Aliases* persistentes en SQLite (`Fixed` \| `FollowUpstream`), resolución multi-salto en `SignalLabelResolver` (`Broadcast.Core`), API REST + SignalR `PortLabelChanged` y visualización dual/trazada en `TopologyView`, `RouterMatrixPanel` (`Mnemonic` \| `Traced` \| `#`) y `MultiviewerWallPanel`. | `done` |
 | **SIG-2** | [sig-phase2-declarative-snmp-port-telemetry.md](sig-phase2-declarative-snmp-port-telemetry.md) | SIG-1 | Metadatos opcionales de puerto en `Parameter` (`PortIndex`, `PortDirection`, `Category`), mapeo declarativo SNMP (`portIndex`, `portDirection`, `portIndexOffset`, `category`) en `/profiles/*.json`, `PortTechnicalSnapshotBuilder` (local + herencia aguas arriba) y `GET /api/topology/{topologyId}/port-telemetry`. | `done` |
-| **SIG-3** | [sig-phase3-port-technical-hover-popover.md](sig-phase3-port-technical-hover-popover.md) | SIG-2 | Hook `usePortTelemetryHover` (debounce `250 ms`, gracia `150 ms`, caché TTL `2 s` invalidada por SignalR, abort en salida) y componente reutilizable `PortSignalTooltip` en `TopologyView` y `RouterMatrixPanel`. | `draft` |
+| **SIG-3** | [sig-phase3-port-technical-hover-popover.md](sig-phase3-port-technical-hover-popover.md) | SIG-2 | Hook `usePortTelemetryHover` (debounce `250 ms`, gracia `150 ms`, caché TTL `2 s` invalidada por SignalR, abort en salida) y componente reutilizable `PortSignalTooltip` en `TopologyView` y `RouterMatrixPanel`. | `done` |
 
 ---
 

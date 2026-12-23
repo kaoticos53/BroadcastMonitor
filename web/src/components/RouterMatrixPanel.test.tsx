@@ -1,7 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import type { Crosspoint, DeviceSummary, RouterPort } from '../types/broadcast';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../services/apiClient';
+import type { Crosspoint, DeviceSummary, PortTechnicalSnapshot, RouterPort } from '../types/broadcast';
 import { RouterMatrixPanel } from './RouterMatrixPanel';
 
 const DEVICE: DeviceSummary = {
@@ -235,5 +236,82 @@ describe('RouterMatrixPanel', () => {
     const table = screen.getByRole('table', { name: 'XY router crosspoint matrix' });
     expect(within(table).getAllByText('STUDIO A CAM 1').length).toBeGreaterThanOrEqual(2);
     expect(within(table).getByTitle(/OUT 3: AUX 1 ← STUDIO A CAM 1/)).toBeInTheDocument();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('shows PortSignalTooltip with SNMP metrics when hovering an input header for >= 250ms', async () => {
+    vi.useFakeTimers();
+    const snapshot: PortTechnicalSnapshot = {
+      topologyId: 'default',
+      nodeId: 'vh-1',
+      portIndex: 0,
+      direction: 'in',
+      level: 'Video',
+      label: {
+        deviceId: 'vh-1',
+        direction: 'Input',
+        level: 'Video',
+        portIndex: 0,
+        fixedLabel: 'CAM 1',
+        nativeLabel: 'CAM 1',
+        tracedSourceLabel: 'CAM 1',
+        mode: 'Fixed',
+        effectiveLabel: 'CAM 1',
+        isLostOrImpacted: false,
+      },
+      mediaType: 'Sdi12G',
+      hardwareStatus: 'Bnc',
+      metrics: [
+        {
+          id: 'optical_rx_power.1',
+          name: 'Optical RX Power',
+          category: 'Optical',
+          valueText: '-4.2',
+          unit: 'dBm',
+          sourceDeviceId: 'probe-1',
+          isInheritedFromUpstream: true,
+          timestamp: '2026-12-23T00:00:00Z',
+          isValid: true,
+        },
+      ],
+      pathHops: [],
+      activeAlarms: [],
+      isImpacted: false,
+    };
+
+    const spy = vi.spyOn(apiClient, 'getPortTelemetry').mockResolvedValue(snapshot);
+
+    render(
+      <RouterMatrixPanel
+        device={DEVICE}
+        ports={PORTS}
+        crosspoints={CROSSPOINTS}
+        topologyId="default"
+        error={null}
+        isAdmin={false}
+        onRoute={vi.fn().mockResolvedValue(undefined)}
+        onToggleLock={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    const header = screen.getByTitle('IN 1: CAM 1');
+    fireEvent.mouseEnter(header, { clientX: 80, clientY: 90 });
+    await act(async () => {
+      vi.advanceTimersByTime(260);
+      await Promise.resolve();
+    });
+
+    expect(spy).toHaveBeenCalledWith(
+      'default',
+      { nodeId: 'vh-1', portIndex: 0, direction: 'in', level: 'Video' },
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    expect(screen.getByText('-4.2 dBm')).toBeInTheDocument();
+    expect(screen.getByText('via probe-1')).toBeInTheDocument();
   });
 });

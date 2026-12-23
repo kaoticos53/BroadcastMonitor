@@ -20,6 +20,11 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { apiClient } from '../services/apiClient';
+import {
+  usePortTelemetryHover,
+  type PortHoverAnchor,
+  type PortHoverTarget,
+} from '../hooks/usePortTelemetryHover';
 import type {
   Alarm,
   AuthStatus,
@@ -66,6 +71,7 @@ import {
   type TopologyContextTarget,
 } from './TopologyContextMenu';
 import { TopologyInspector } from './TopologyInspector';
+import { PortSignalTooltip } from './PortSignalTooltip';
 
 type NodeHealth = 'connected' | 'warning' | 'critical';
 
@@ -197,6 +203,8 @@ interface FlowNodeData extends Record<string, unknown> {
   inputPorts: InputPortDisplay[];
   outputPorts: OutputPortDisplay[];
   onPortClick?: (deviceId: string, portIndex: number, isOutputPort: boolean) => void;
+  onPortHoverStart?: (target: PortHoverTarget, anchor: PortHoverAnchor) => void;
+  onPortHoverEnd?: () => void;
   onChangePortFilter?: (deviceId: string, filter: string) => void;
   onPortContextMenu?: (
     event: React.MouseEvent,
@@ -228,6 +236,7 @@ interface TopologyViewProps {
   kioskMode?: boolean;
   topologyUpdateSeq: number;
   signalEssenceSeq: number;
+  telemetryCacheVersion?: number;
   onInspectDevice: (deviceId: string) => void;
   onOpenVideohubSetup?: (deviceId: string) => void;
   onHydrateLiveState: () => Promise<void>;
@@ -888,6 +897,23 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               }
                             : undefined
                         }
+                        onMouseEnter={
+                          inPort && data.onPortHoverStart
+                            ? (e) =>
+                                data.onPortHoverStart?.(
+                                  {
+                                    nodeId: data.deviceId,
+                                    portIndex: inPort.index,
+                                    direction: 'in',
+                                    level: levelFromGroup(inPort.group),
+                                  },
+                                  { x: e.clientX, y: e.clientY },
+                                )
+                            : undefined
+                        }
+                        onMouseLeave={
+                          inPort && data.onPortHoverEnd ? () => data.onPortHoverEnd?.() : undefined
+                        }
                         onContextMenu={
                           inPort && data.onPortContextMenu
                             ? (e) => {
@@ -966,6 +992,23 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                                 data.onPortClick?.(data.deviceId, outPort.index, true);
                               }
                             : undefined
+                        }
+                        onMouseEnter={
+                          outPort && data.onPortHoverStart
+                            ? (e) =>
+                                data.onPortHoverStart?.(
+                                  {
+                                    nodeId: data.deviceId,
+                                    portIndex: outPort.index,
+                                    direction: 'out',
+                                    level: levelFromGroup(outPort.group),
+                                  },
+                                  { x: e.clientX, y: e.clientY },
+                                )
+                            : undefined
+                        }
+                        onMouseLeave={
+                          outPort && data.onPortHoverEnd ? () => data.onPortHoverEnd?.() : undefined
                         }
                         onContextMenu={
                           outPort && data.onPortContextMenu
@@ -1148,6 +1191,7 @@ function TopologyViewInner({
   kioskMode = false,
   topologyUpdateSeq,
   signalEssenceSeq,
+  telemetryCacheVersion = 0,
   onInspectDevice,
   onOpenVideohubSetup,
   onHydrateLiveState,
@@ -1189,6 +1233,7 @@ function TopologyViewInner({
   const [edgeSignals, setEdgeSignals] = useState<Record<string, SignalEssence | null>>({});
   const [probeResult, setProbeResult] = useState<SignalProbeResult | null>(null);
   const [portFilterByDevice, setPortFilterByDevice] = useState<Record<string, string>>({});
+  const [isDraggingNode, setIsDraggingNode] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -1213,6 +1258,12 @@ function TopologyViewInner({
   const canOperate =
     !kioskMode &&
     (!authStatus?.authEnabled || authStatus.role === 'Operator' || authStatus.role === 'Admin');
+
+  const portHover = usePortTelemetryHover({
+    topologyId: activeTopologyId,
+    disabled: kioskMode || isDraggingNode || Boolean(contextMenu),
+    cacheVersion: telemetryCacheVersion,
+  });
 
   const handlePortClick = useCallback(
     (deviceId: string, portIndex: number, isOutputPort: boolean) => {
@@ -1605,6 +1656,8 @@ function TopologyViewInner({
             inputPorts: ports.inputPorts,
             outputPorts: ports.outputPorts,
             onPortClick: handlePortClick,
+            onPortHoverStart: kioskMode ? undefined : portHover.onPortHoverStart,
+            onPortHoverEnd: kioskMode ? undefined : portHover.onPortHoverEnd,
             onChangePortFilter: handleChangePortFilter,
             onPortContextMenu: kioskMode
               ? undefined
@@ -2277,7 +2330,12 @@ function TopologyViewInner({
             elementsSelectable
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
+            onNodeDragStart={() => {
+              setIsDraggingNode(true);
+              portHover.dismiss();
+            }}
             onNodeDragStop={() => {
+              setIsDraggingNode(false);
               if (canEdit) setDirty(true);
             }}
             onEdgesDelete={(deletedEdges) => {
@@ -2533,6 +2591,33 @@ function TopologyViewInner({
           }}
           onOpenOperations={(deviceId) => {
             onInspectDevice(deviceId);
+          }}
+        />
+      )}
+
+      {!kioskMode && (
+        <PortSignalTooltip
+          open={portHover.open}
+          loading={portHover.loading}
+          error={portHover.error}
+          anchor={portHover.anchor}
+          snapshot={portHover.snapshot}
+          onMouseEnter={portHover.onTooltipMouseEnter}
+          onMouseLeave={portHover.onTooltipMouseLeave}
+          onPinInInspector={(snapshot) => {
+            portHover.dismiss();
+            setSelectedNodeId(snapshot.nodeId);
+            setSelectedEdgeId(null);
+            setInspectorOpen(true);
+            void apiClient
+              .probeTopologyPoint(activeTopologyId, {
+                nodeId: snapshot.nodeId,
+                portIndex: snapshot.portIndex,
+                direction: snapshot.direction,
+                level: snapshot.level,
+              })
+              .then(setProbeResult)
+              .catch(() => {});
           }}
         />
       )}
