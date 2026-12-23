@@ -10,6 +10,7 @@ using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
 using Broadcast.Drivers.TslUmd;
 using Broadcast.Drivers.Videohub;
+using Broadcast.Infrastructure.Catalog;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
@@ -33,6 +34,7 @@ public sealed class DriverFactory : IDriverFactory
     private readonly IPollingScheduler _pollingScheduler;
     private readonly SnmpProfileLoader _profileLoader;
     private readonly DriverFactoryOptions _options;
+    private readonly DeviceCatalogOptions? _catalogOptions;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, Func<DeviceConfiguration, IDeviceDriver>> _registrations =
         new(StringComparer.OrdinalIgnoreCase);
@@ -43,7 +45,8 @@ public sealed class DriverFactory : IDriverFactory
         SnmpProfileLoader profileLoader,
         DriverFactoryOptions options,
         TimeProvider? timeProvider = null,
-        IEnumerable<DriverRegistration>? additionalRegistrations = null)
+        IEnumerable<DriverRegistration>? additionalRegistrations = null,
+        DeviceCatalogOptions? catalogOptions = null)
     {
         ArgumentNullException.ThrowIfNull(eventBus);
         ArgumentNullException.ThrowIfNull(pollingScheduler);
@@ -55,6 +58,7 @@ public sealed class DriverFactory : IDriverFactory
         _pollingScheduler = pollingScheduler;
         _profileLoader = profileLoader;
         _options = options;
+        _catalogOptions = catalogOptions;
         _timeProvider = timeProvider ?? TimeProvider.System;
 
         Register("Videohub", CreateVideohubDriver);
@@ -346,6 +350,53 @@ public sealed class DriverFactory : IDriverFactory
     private IDeviceDriver CreateSimulatedRouterDriver(DeviceConfiguration config)
     {
         var metadata = ParseStringDictionary(config.SettingsJson);
+        var blueprint = TryLoadBlueprint(config.BlueprintId);
+
+        if (blueprint is not null &&
+            string.Equals(blueprint.DriverType, "Videohub", StringComparison.OrdinalIgnoreCase))
+        {
+            var vhOptions = BuildSimulatedVideohubOptions(blueprint, config.Name);
+            var vhDevice = new Device(
+                Id: config.Id,
+                Name: config.Name,
+                DeviceType: "VideoRouter",
+                Protocol: "SimulatedVideohub",
+                Endpoint: $"{config.Host}:{config.Port}",
+                ConnectionState: ConnectionState.Disconnected,
+                ProfileName: blueprint.Id,
+                Metadata: metadata);
+
+            return new SimulatedVideohubDriver(vhDevice, _eventBus, vhOptions, _timeProvider);
+        }
+
+        SimulatedRouterOptions? routerOptions = null;
+        if (blueprint?.Ports is { Count: > 0 } bpPorts)
+        {
+            var inLabels = bpPorts
+                .Where(p => p.Direction == RouterPortDirection.Input && IsVideoOrSignalMedia(p.MediaType))
+                .OrderBy(p => p.Index)
+                .Select(p => p.Label)
+                .ToArray();
+            var outLabels = bpPorts
+                .Where(p => p.Direction == RouterPortDirection.Output && IsVideoOrSignalMedia(p.MediaType))
+                .OrderBy(p => p.Index)
+                .Select(p => p.Label)
+                .ToArray();
+
+            if (inLabels.Length > 0 && outLabels.Length > 0)
+            {
+                routerOptions = new SimulatedRouterOptions(inLabels, outLabels);
+            }
+        }
+        else if (metadata is not null && (metadata.ContainsKey("inputCount") || metadata.ContainsKey("outputCount")))
+        {
+            var inCount = ParseIntSetting(metadata, "inputCount", 1, 256, 8);
+            var outCount = ParseIntSetting(metadata, "outputCount", 1, 256, 8);
+            routerOptions = new SimulatedRouterOptions(
+                Enumerable.Range(1, inCount).Select(i => $"Input {i}").ToArray(),
+                Enumerable.Range(1, outCount).Select(i => $"Output {i}").ToArray());
+        }
+
         var device = new Device(
             Id: config.Id,
             Name: config.Name,
@@ -353,10 +404,107 @@ public sealed class DriverFactory : IDriverFactory
             Protocol: "Simulated",
             Endpoint: $"{config.Host}:{config.Port}",
             ConnectionState: ConnectionState.Disconnected,
-            ProfileName: null,
+            ProfileName: blueprint?.Id,
             Metadata: metadata);
 
-        return new SimulatedRouterDriver(device, _eventBus, _timeProvider);
+        return new SimulatedRouterDriver(device, _eventBus, _timeProvider, routerOptions);
+    }
+
+    private static SimulatedVideohubOptions BuildSimulatedVideohubOptions(DeviceBlueprint blueprint, string fallbackName)
+    {
+        var ports = blueprint.Ports ?? [];
+        var videoInputs = ports
+            .Where(p => p.Direction == RouterPortDirection.Input && IsVideoOrSignalMedia(p.MediaType))
+            .OrderBy(p => p.Index)
+            .ToArray();
+        var monitoringOutputs = ports
+            .Where(p => p.Direction == RouterPortDirection.Output && IsMonitoringPort(p))
+            .OrderBy(p => p.Index)
+            .ToArray();
+        var videoOutputs = ports
+            .Where(p => p.Direction == RouterPortDirection.Output && IsVideoOrSignalMedia(p.MediaType) && !IsMonitoringPort(p))
+            .OrderBy(p => p.Index)
+            .ToArray();
+        var serialPorts = ports
+            .Where(p => p.Direction == RouterPortDirection.Output && p.MediaType == PortMediaType.Rs422)
+            .OrderBy(p => p.Index)
+            .ToArray();
+
+        var inputStatuses = new Dictionary<int, PortHardwareStatus>();
+        for (var i = 0; i < videoInputs.Length; i++)
+        {
+            inputStatuses[i] = videoInputs[i].MediaType == PortMediaType.OpticalSdi
+                ? PortHardwareStatus.Optical
+                : PortHardwareStatus.Bnc;
+        }
+
+        var outputStatuses = new Dictionary<int, PortHardwareStatus>();
+        for (var i = 0; i < videoOutputs.Length; i++)
+        {
+            outputStatuses[i] = videoOutputs[i].MediaType == PortMediaType.OpticalSdi
+                ? PortHardwareStatus.Optical
+                : PortHardwareStatus.Bnc;
+        }
+
+        var serialDirs = new Dictionary<int, SerialPortDirection>();
+        for (var i = 0; i < serialPorts.Length; i++)
+        {
+            serialDirs[i] = SerialPortDirection.Auto;
+        }
+
+        return new SimulatedVideohubOptions
+        {
+            ModelName = string.IsNullOrWhiteSpace(blueprint.Name) ? fallbackName : blueprint.Name,
+            ProtocolVersion = "2.8",
+            InputLabels = videoInputs.Select(p => p.Label).ToArray(),
+            OutputLabels = videoOutputs.Select(p => p.Label).ToArray(),
+            MonitoringOutputLabels = monitoringOutputs.Select(p => p.Label).ToArray(),
+            SerialPortLabels = serialPorts.Select(p => p.Label).ToArray(),
+            VideoInputStatuses = inputStatuses,
+            VideoOutputStatuses = outputStatuses,
+            SerialPortDirections = serialDirs
+        };
+    }
+
+    private static bool IsVideoOrSignalMedia(PortMediaType media) =>
+        media is PortMediaType.Sdi3G or PortMediaType.Sdi6G or PortMediaType.Sdi12G or PortMediaType.OpticalSdi or PortMediaType.FiberSt2110;
+
+    private static bool IsMonitoringPort(PortBlueprint port) =>
+        port.Label.StartsWith("MON ", StringComparison.OrdinalIgnoreCase) ||
+        (port.ProtocolName?.Contains("Monitoring", StringComparison.OrdinalIgnoreCase) ?? false);
+
+    private DeviceBlueprint? TryLoadBlueprint(string? blueprintId)
+    {
+        if (string.IsNullOrWhiteSpace(blueprintId) ||
+            _catalogOptions is null ||
+            string.IsNullOrWhiteSpace(_catalogOptions.CatalogDirectory) ||
+            !Directory.Exists(_catalogOptions.CatalogDirectory))
+        {
+            return null;
+        }
+
+        var trimmed = blueprintId.Trim();
+        if (trimmed.Length > 64 || !trimmed.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        {
+            return null;
+        }
+
+        var root = Path.GetFullPath(_catalogOptions.CatalogDirectory);
+        var normalizedRoot = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        var candidate = Path.GetFullPath(Path.Combine(normalizedRoot, $"{trimmed}.json"));
+        if (!candidate.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(candidate))
+        {
+            return null;
+        }
+
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+
+        var json = File.ReadAllText(candidate);
+        return JsonSerializer.Deserialize<DeviceBlueprint>(json, jsonOptions);
     }
 
     private IDeviceDriver CreateSimulatedTelemetryDriver(DeviceConfiguration config)

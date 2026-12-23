@@ -16,6 +16,8 @@ interface DeviceConfigModalProps {
 
 const DEFAULT_PORTS: Record<string, number> = {
   Videohub: 9990,
+  HyperDeck: 9993,
+  EmberPlus: 9000,
   Swp08: 8910,
   TslUmd: 40001,
   Nmos: 80,
@@ -31,12 +33,15 @@ const SETTINGS_PLACEHOLDERS: Record<string, string> = {
   Swp08: '{"matrix":0,"level":0,"inputCount":16,"outputCount":16}',
   TslUmd: '{"version":"5.0","transport":"udp","dleStx":"false"}',
   Nmos: '{"scheme":"http","apiVersion":"v1.3","connectionApiVersion":"v1.1","pollIntervalSeconds":5}',
+  SimulatedRouter: '{"inputCount":16,"outputCount":16}',
   SimulatedSwitcher: '{"linkedTallyDeviceId":"tsl-mv-v5","tallyScreen":"0"}',
   SimulatedSignalSource: '{"signalName":"CAM 1","videoFormat":"1080p50","mediaLabel":"3G-SDI"}',
 };
 
 const FALLBACK_DRIVERS = [
   'Videohub',
+  'HyperDeck',
+  'EmberPlus',
   'Swp08',
   'TslUmd',
   'Nmos',
@@ -330,6 +335,11 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                 <div className="blueprint-card-meta mono">
                   {summarizeBlueprintPorts(selectedBlueprint)}
                 </div>
+                {selectedBlueprint.driverType === 'Videohub' && form.driverType === 'SimulatedRouter' && (
+                  <p className="blueprint-card-guide">
+                    <strong>In-app simulation:</strong> All {summarizeBlueprintPorts(selectedBlueprint)} ports, Videohub Internal Setup (labels, locks, Take Mode, RS-422) will be simulated locally without external hardware.
+                  </p>
+                )}
                 {selectedBlueprint.configurationGuide && (
                   <p className="blueprint-card-guide">
                     <strong>Config:</strong> {selectedBlueprint.configurationGuide}

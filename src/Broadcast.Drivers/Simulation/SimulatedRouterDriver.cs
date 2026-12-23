@@ -5,6 +5,11 @@ using Broadcast.Core;
 
 namespace Broadcast.Drivers.Simulation;
 
+public sealed record SimulatedRouterOptions(
+    IReadOnlyList<string>? InputLabels = null,
+    IReadOnlyList<string>? OutputLabels = null,
+    IReadOnlyCollection<int>? LockedOutputs = null);
+
 public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRouterLockControl
 {
     private const string DefaultLevel = "Video";
@@ -17,6 +22,9 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
 
     private readonly IEventBus _eventBus;
     private readonly TimeProvider _timeProvider;
+    private readonly string[] _inputLabels;
+    private readonly string[] _outputLabels;
+    private readonly HashSet<int> _initialLockedOutputs;
     private readonly object _stateLock = new();
     private readonly List<RouterPort> _ports = new();
     private readonly Dictionary<int, Crosspoint> _crosspoints = new();
@@ -28,7 +36,8 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
     public SimulatedRouterDriver(
         Device device,
         IEventBus eventBus,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        SimulatedRouterOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(eventBus);
@@ -36,6 +45,27 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
         _device = device;
         _eventBus = eventBus;
         _timeProvider = timeProvider ?? TimeProvider.System;
+
+        _inputLabels = options?.InputLabels is { Count: > 0 } ins
+            ? ins.ToArray()
+            : DefaultInputLabels;
+        _outputLabels = options?.OutputLabels is { Count: > 0 } outs
+            ? outs.ToArray()
+            : DefaultOutputLabels;
+
+        if (options?.LockedOutputs is not null)
+        {
+            _initialLockedOutputs = new HashSet<int>(options.LockedOutputs);
+        }
+        else if (options is null)
+        {
+            // AUX 6 (index 7) starts locked to demonstrate 409 Conflict lock enforcement.
+            _initialLockedOutputs = [_outputLabels.Length - 1];
+        }
+        else
+        {
+            _initialLockedOutputs = [];
+        }
 
         InitializeDefaults();
     }
@@ -69,13 +99,20 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
         await TransitionStateAsync(ConnectionState.Connecting, cancellationToken).ConfigureAwait(false);
         await TransitionStateAsync(ConnectionState.Connected, cancellationToken).ConfigureAwait(false);
 
+        RouterPort[] portsSnapshot;
         Crosspoint[] snapshot;
         lock (_stateLock)
         {
+            portsSnapshot = _ports.ToArray();
             snapshot = _crosspoints.Values.OrderBy(c => c.DestinationIndex).ToArray();
         }
 
         var now = _timeProvider.GetUtcNow();
+        await _eventBus.PublishAsync(
+                new RouterInventoryChangedEvent(_device.Id, portsSnapshot, now),
+                cancellationToken)
+            .ConfigureAwait(false);
+
         foreach (var crosspoint in snapshot)
         {
             await _eventBus.PublishAsync(
@@ -128,14 +165,14 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
             throw new ArgumentOutOfRangeException(nameof(level), level, "Simulated router supports only 'Video' level.");
         }
 
-        if (destinationIndex < 0 || destinationIndex >= DefaultOutputLabels.Length)
+        if (destinationIndex < 0 || destinationIndex >= _outputLabels.Length)
         {
-            throw new ArgumentOutOfRangeException(nameof(destinationIndex), destinationIndex, "Destination index out of range (0..7).");
+            throw new ArgumentOutOfRangeException(nameof(destinationIndex), destinationIndex, $"Destination index out of range (0..{_outputLabels.Length - 1}).");
         }
 
-        if (sourceIndex < 0 || sourceIndex >= DefaultInputLabels.Length)
+        if (sourceIndex < 0 || sourceIndex >= _inputLabels.Length)
         {
-            throw new ArgumentOutOfRangeException(nameof(sourceIndex), sourceIndex, "Source index out of range (0..7).");
+            throw new ArgumentOutOfRangeException(nameof(sourceIndex), sourceIndex, $"Source index out of range (0..{_inputLabels.Length - 1}).");
         }
 
         var now = _timeProvider.GetUtcNow();
@@ -148,7 +185,7 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
             if (previous.IsLocked)
             {
                 throw new InvalidOperationException(
-                    $"Destination {destinationIndex} ({DefaultOutputLabels[destinationIndex]}) is locked.");
+                    $"Destination {destinationIndex} ({_outputLabels[destinationIndex]}) is locked.");
             }
 
             updated = previous with
@@ -254,25 +291,24 @@ public sealed class SimulatedRouterDriver : IDeviceDriver, IRouterControl, IRout
     {
         var now = _timeProvider.GetUtcNow();
 
-        for (var i = 0; i < DefaultInputLabels.Length; i++)
+        for (var i = 0; i < _inputLabels.Length; i++)
         {
-            _ports.Add(new RouterPort(i, DefaultInputLabels[i], RouterPortDirection.Input, DefaultLevel, IsLocked: false));
+            _ports.Add(new RouterPort(i, _inputLabels[i], RouterPortDirection.Input, DefaultLevel, IsLocked: false));
         }
 
-        for (var i = 0; i < DefaultOutputLabels.Length; i++)
+        for (var i = 0; i < _outputLabels.Length; i++)
         {
-            // AUX 6 (index 7) starts locked to demonstrate 409 Conflict lock enforcement.
-            var isLocked = i == DefaultOutputLabels.Length - 1;
-            _ports.Add(new RouterPort(i, DefaultOutputLabels[i], RouterPortDirection.Output, DefaultLevel, isLocked));
-            _crosspoints[i] = new Crosspoint(_device.Id, i, i, DefaultLevel, isLocked, now);
+            var isLocked = _initialLockedOutputs.Contains(i);
+            _ports.Add(new RouterPort(i, _outputLabels[i], RouterPortDirection.Output, DefaultLevel, isLocked));
+            _crosspoints[i] = new Crosspoint(_device.Id, i, i % _inputLabels.Length, DefaultLevel, isLocked, now);
         }
     }
 
     private async Task<Crosspoint> SetLockAsync(int destinationIndex, bool isLocked, CancellationToken cancellationToken)
     {
-        if (destinationIndex < 0 || destinationIndex >= DefaultOutputLabels.Length)
+        if (destinationIndex < 0 || destinationIndex >= _outputLabels.Length)
         {
-            throw new ArgumentOutOfRangeException(nameof(destinationIndex), destinationIndex, "Destination index out of range (0..7).");
+            throw new ArgumentOutOfRangeException(nameof(destinationIndex), destinationIndex, $"Destination index out of range (0..{_outputLabels.Length - 1}).");
         }
 
         var now = _timeProvider.GetUtcNow();
