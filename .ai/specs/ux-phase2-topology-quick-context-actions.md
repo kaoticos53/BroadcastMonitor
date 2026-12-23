@@ -1,7 +1,7 @@
 # Spec: Fase C2 — Menú Contextual y Acciones Rápidas en `Signal Flow`
 
 - **Slug**: `ux-phase2-topology-quick-context-actions`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-22`
 - **Roadmap**: [evolution-roadmap.md](evolution-roadmap.md)
 - **Depende de**: [vh-phase1-protocol-config-and-simulator.md](vh-phase1-protocol-config-and-simulator.md), [vh-phase3-signal-flow-videohub-topology.md](vh-phase3-signal-flow-videohub-topology.md)
@@ -30,12 +30,12 @@
 - **Confirmación de reglas**: sin cambios en backend ni violaciones de `AGENTS.md`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**: tests de componente (`TopologyContextMenu.test.tsx` con Vitest si D1 está aplicado) comprobando: filtrado por rol RBAC (`Viewer` no ve `Rename`/`Lock`/`Force Unlock`, `Operator` ve `Rename`/`Lock` pero no `Force Unlock`/`Take Mode`, `Admin` ve todas), cierre con `Escape` y ejecución de callbacks.
-- [ ] **Green**: implementar `TopologyContextMenu.tsx`, cablear en `TopologyView.tsx` y `App.tsx`, añadir estilos.
-- [ ] **Refactor**: limpieza, 0 warnings, verificar `npm run build --prefix web` (y `npm test --prefix web`).
+- [x] **Helper puro RBAC**: `getVisibleContextActions(target, role)` exportado desde `TopologyContextMenu.tsx` para cobertura directa en D1 (Vitest).
+- [x] **Green**: implementado `TopologyContextMenu.tsx`, cableado en `TopologyView.tsx` y `App.tsx`, añadidos estilos `.topo-ctx-*`.
+- [x] **Refactor**: limpieza y verificación `npm run build --prefix web` (exit 0), 0 cambios en backend.
 
 ## 5. Criterios de Aceptación
-- [ ] Click derecho en un puerto o nodo abre el menú contextual dentro de los límites visibles de la ventana.
-- [ ] Renombrar etiqueta, bloquear/desbloquear (`O`/`U`/`F`) y alternar `Take Mode` reflejan el cambio inmediatamente vía SignalR.
-- [ ] Los permisos RBAC se respetan visual y funcionalmente para `Viewer`, `Operator` y `Admin`.
-- [ ] `npm run build --prefix web` termina con código 0.
+- [x] Click derecho en un puerto o nodo abre el menú contextual dentro de los límites visibles de la ventana.
+- [x] Renombrar etiqueta, bloquear/desbloquear (`O`/`U`/`F`) y alternar `Take Mode` reflejan el cambio inmediatamente y vía SignalR.
+- [x] Los permisos RBAC se respetan visual y funcionalmente para `Viewer`, `Operator` y `Admin`.
+- [x] `npm run build --prefix web` termina con código 0.

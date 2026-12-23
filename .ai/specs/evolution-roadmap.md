@@ -32,7 +32,7 @@ Este roadmap organiza las **10 mejoras propuestas** para **BroadcastMonitor** en
 | Orden | Plan / Spec | Objetivo principal | Depende de | Estado |
 | :---: | :--- | :--- | :--- | :---: |
 | **C1** | [ux-phase1-mcr-wall-kiosk-mode.md](ux-phase1-mcr-wall-kiosk-mode.md) | Modo **MCR Wall / Kiosk** a pantalla completa con presets, ticker de alarmas y SLA uptime 24h. | — | `done` |
-| **C2** | [ux-phase2-topology-quick-context-actions.md](ux-phase2-topology-quick-context-actions.md) | Menú contextual (*click derecho*) sobre puertos/nodos en `Signal Flow` (label, lock `O`/`U`/`F`, `Take Mode`, Probe). | VH-1, VH-3 | `draft` |
+| **C2** | [ux-phase2-topology-quick-context-actions.md](ux-phase2-topology-quick-context-actions.md) | Menú contextual (*click derecho*) sobre puertos/nodos en `Signal Flow` (label, lock `O`/`U`/`F`, `Take Mode`, Probe). | VH-1, VH-3 | `done` |
 
 ### Track D — Calidad Técnica y Rendimiento
 | Orden | Plan / Spec | Objetivo principal | Depende de | Estado |
