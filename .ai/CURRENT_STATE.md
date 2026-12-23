@@ -3,23 +3,25 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-23
-- **Rama / HEAD base**: `master` (`b0f89b5` — **TWIN-1** y desactivación de demos legacy commiteados; **TWIN-2** completo y verificado, pendiente de commit)
-- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1..TWIN-2 (2/5)** completados.
+- **Rama / HEAD base**: `master` (`b05c80b` — **TWIN-2** commiteado; **TWIN-3** completo y verificado, pendiente de commit)
+- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1..TWIN-3 (3/5)** completados.
 
 ## Última Verificación Conocida
 - `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **263/263 superadas** (0 fallidas, 0 omitidas).
-- `npm test --prefix web`: **9/9 suites, 26/26 tests superados**.
-- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (`index-CbflVK32.js` = `95.22 kB`).
-- Auditoría `AGENTS.md`: `OIDs=0 ApiSockets=0`.
+- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **269/269 superadas** (0 fallidas, 0 omitidas).
+- `npm test --prefix web`: **9/9 suites, 26/26 tests superados** (sin cambios de frontend desde `b05c80b`).
+- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (sin cambios de frontend desde `b05c80b`).
+- Auditoría `AGENTS.md`: `OIDs=0 ApiSockets=0` (verificado en `src/` y `tools/`).
 
-## Cambio Reciente (TWIN-2)
-- `Core` / `Contracts`: `DeviceOperationMode` (`Real` | `Simulated`), campos opcionales `SimulatedHost`/`SimulatedPort`/`SimulatorSettingsJson` en `DeviceConfiguration`, `SimulatorDaemon.cs`, `ISimulatorDaemonClient` y `IDeviceManager.SwitchModeAsync`.
-- `Infrastructure`: `SimulatedEndpointAllocator` (`127.0.10.x` + puertos estándar reales), `SimulatorDaemonOptions` + `HttpSimulatorDaemonClient` (sobre `IHttpRestTransport`), columnas en `DeviceConfigurationEntity`/`AppDbContext`, y `DriverFactory` instanciando siempre el driver real sobre el endpoint efectivo.
-- `Api`: migración SQLite `EnsureDeviceConfigModeColumnsExists`, orquestación automática en `DeviceManagerService`, `POST /api/config/devices/{id}/mode` (`Admin`, `CONFIG_MODE_SWITCH`) y `SimulatorBenchEndpoints` (`/api/simulators/*`, `Viewer`/`Operator`, `503` si daemon offline).
-- `web/`: tipos y métodos en `apiClient.ts`; selector `Operation Mode`, campos `Real Host`/`Port` + `Simulated Bind IP`/`Port`, badge de modo y botón rápido `Switch to Real`/`Switch to Sim` en `DeviceConfigModal.tsx`.
-- Tests: `DualModeOrchestratorTests.cs` (5 tests) + nuevo test en `DeviceConfigModal.test.tsx`.
+## Cambio Reciente (TWIN-3)
+- `tools/Broadcast.Simulators`:
+  - Añadida referencia `Lextm.SharpSnmpLib` `12.5.11` y copia de `profiles/*.json`.
+  - Nuevo `SnmpAgentSimulator.cs` (SNMPv2c `GET`/`GETNEXT`/`GETBULK` + `TrapV2Message` reales, dirigido exclusivamente por `SnmpProfileParser`, 0 OIDs literales en `.cs`, `set_metric`/`send_trap`, `WireLog` y `FaultInjector`).
+  - Nuevo `EmberPlusTcpSimulator.cs` (TCP 9000, `S101Codec`/`GlowCodec`, `KeepAlive`, `GetDirectory`, push `set_parameter`, `WireLog` y `FaultInjector`).
+  - Integrados en `SimulatorProfileModels.cs`, `SimulatorHostManager.cs` y `Program.cs` (`--protocol snmp|emberplus`).
+- `src/Broadcast.Infrastructure/Runtime/SimulatedEndpointAllocator.cs`: mapeo de `profilePath`/`community` para `"Snmp"`.
+- Tests: `tests/Broadcast.Tests/SnmpAndEmberPlusSimulatorTests.cs` (6 tests E2E contra drivers y transportes reales).
 
 ## Próximos Pasos
-1. Hacer commit de **TWIN-2** si el usuario lo solicita.
-2. Continuar con **TWIN-3** ([twin-phase3-snmp-and-emberplus-protocol-simulators.md](specs/twin-phase3-snmp-and-emberplus-protocol-simulators.md)): `SnmpAgentSimulator` + `EmberPlusTcpSimulator`.
+1. Hacer commit de **TWIN-3** si el usuario lo solicita.
+2. Continuar con **TWIN-4** ([twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md](specs/twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md)): UI **`Simulator Bench`** + *front-panels* visuales (`TslUmd`, `Videohub`, `HyperDeck`, `SnmpAgent`, `NmosEmber`).

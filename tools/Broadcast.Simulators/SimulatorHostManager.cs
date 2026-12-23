@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using Broadcast.Core;
+using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
@@ -371,6 +372,8 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         TslUmdProfileOptions? tsl = null;
         NmosProfileOptions? nmos = null;
         HyperDeckProfileOptions? hd = null;
+        SnmpProfileOptions? snmp = null;
+        EmberPlusProfileOptions? ember = null;
 
         if (spec.Options is { ValueKind: JsonValueKind.Object } opts)
         {
@@ -391,6 +394,12 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                 case SimulatorProtocol.HyperDeck:
                     hd = opts.Deserialize<HyperDeckProfileOptions>(JsonOptions);
                     break;
+                case SimulatorProtocol.Snmp:
+                    snmp = opts.Deserialize<SnmpProfileOptions>(JsonOptions);
+                    break;
+                case SimulatorProtocol.EmberPlus:
+                    ember = opts.Deserialize<EmberPlusProfileOptions>(JsonOptions);
+                    break;
                 default:
                     throw new NotSupportedException($"Unsupported protocol '{spec.Protocol}'.");
             }
@@ -406,7 +415,9 @@ public sealed class SimulatorHostManager : IAsyncDisposable
             TslUmd: tsl,
             Nmos: nmos,
             Faults: spec.Faults,
-            HyperDeck: hd);
+            HyperDeck: hd,
+            Snmp: snmp,
+            EmberPlus: ember);
     }
 
     private static ManagedInstance CreateManagedInstance(ResolvedScenarioDevice device, IPAddress? bindAddress)
@@ -625,6 +636,112 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                     disposeAsync: () => sim.DisposeAsync());
             }
 
+            case SimulatorProtocol.Snmp:
+            {
+                var opts = profile.Snmp ?? new SnmpProfileOptions();
+                var port = device.Port >= 0 ? device.Port : SnmpAgentSimulator.DefaultSimulatedPort;
+                var sim = new SnmpAgentSimulator(opts, port, bindAddress, profile.Faults);
+                return new ManagedInstance(
+                    id: device.Id,
+                    protocol: SimulatorProtocol.Snmp,
+                    getBindAddress: () => sim.BindAddress.ToString(),
+                    getPort: () => sim.Port,
+                    getIsListening: () => sim.IsListening,
+                    getClients: () => sim.ConnectedClientCount,
+                    getStatusSummary: () => $"Profile={Path.GetFileName(opts.ProfilePath)}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
+                    wireLog: sim.WireLog,
+                    faults: sim.Faults,
+                    getStateSnapshot: sim.GetStateSnapshot,
+                    startAsync: ct => sim.StartListeningAsync(ct),
+                    dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
+                    toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
+                    toggleSignalLossAsync: null,
+                    executeActionAsync: async (action, body, ct) =>
+                    {
+                        switch (action.ToLowerInvariant())
+                        {
+                            case "set_metric":
+                            {
+                                var target = TryGetString(body, "metricId") ?? TryGetString(body, "oid") ?? string.Empty;
+                                var value = TryGetScalar(body, "value");
+                                var index = TryGetInt(body, "index");
+                                if (string.IsNullOrWhiteSpace(target) || value is null)
+                                {
+                                    return (false, "metricId/oid and value are required.", null);
+                                }
+                                sim.SetMetricValue(target, value, index);
+                                return (true, $"Set SNMP metric '{target}' = {value}", null);
+                            }
+                            case "send_trap":
+                            {
+                                var trapId = TryGetString(body, "trapId") ?? TryGetString(body, "alarmCode") ?? string.Empty;
+                                var targetHost = TryGetString(body, "targetHost");
+                                var targetPort = TryGetInt(body, "targetPort");
+                                Dictionary<string, string>? varbinds = null;
+                                if (body.ValueKind == JsonValueKind.Object &&
+                                    body.TryGetProperty("varbinds", out var vbEl) &&
+                                    vbEl.ValueKind == JsonValueKind.Object)
+                                {
+                                    varbinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                                    foreach (var prop in vbEl.EnumerateObject())
+                                    {
+                                        varbinds[prop.Name] = prop.Value.ValueKind == JsonValueKind.String
+                                            ? prop.Value.GetString() ?? string.Empty
+                                            : prop.Value.GetRawText();
+                                    }
+                                }
+                                await sim.SendTrapAsync(trapId, varbinds, targetHost, targetPort, ct).ConfigureAwait(false);
+                                return (true, $"Sent SNMP trap '{trapId}'", null);
+                            }
+                            default:
+                                return (false, $"Unsupported SNMP action '{action}'.", null);
+                        }
+                    },
+                    disposeAsync: () => sim.DisposeAsync());
+            }
+
+            case SimulatorProtocol.EmberPlus:
+            {
+                var opts = profile.EmberPlus ?? new EmberPlusProfileOptions();
+                var port = device.Port >= 0 ? device.Port : S101Constants.DefaultPort;
+                var sim = new EmberPlusTcpSimulator(opts, port, bindAddress, profile.Faults);
+                return new ManagedInstance(
+                    id: device.Id,
+                    protocol: SimulatorProtocol.EmberPlus,
+                    getBindAddress: () => sim.BindAddress.ToString(),
+                    getPort: () => sim.Port,
+                    getIsListening: () => sim.IsListening,
+                    getClients: () => sim.ConnectedClientCount,
+                    getStatusSummary: () => $"Clients={sim.ConnectedClientCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
+                    wireLog: sim.WireLog,
+                    faults: sim.Faults,
+                    getStateSnapshot: sim.GetStateSnapshot,
+                    startAsync: ct => sim.StartListeningAsync(ct),
+                    dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
+                    toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
+                    toggleSignalLossAsync: null,
+                    executeActionAsync: async (action, body, ct) =>
+                    {
+                        if (string.Equals(action, "set_parameter", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var path = TryGetString(body, "path") ?? TryGetString(body, "identifier") ?? string.Empty;
+                            var value = TryGetScalar(body, "value");
+                            if (string.IsNullOrWhiteSpace(path))
+                            {
+                                return (false, "path or identifier is required.", null);
+                            }
+                            await sim.SetParameterAsync(path, value, ct).ConfigureAwait(false);
+                            return (true, $"Set Ember+ '{path}' = {value}", null);
+                        }
+                        return (false, $"Unsupported Ember+ action '{action}'.", null);
+                    },
+                    disposeAsync: () => sim.DisposeAsync());
+            }
+
             default:
                 throw new NotSupportedException($"Unsupported protocol '{profile.Protocol}'.");
         }
@@ -633,12 +750,35 @@ public sealed class SimulatorHostManager : IAsyncDisposable
     private static TallyState TryParseTally(string? raw, TallyState fallback) =>
         Enum.TryParse<TallyState>(raw, ignoreCase: true, out var parsed) ? parsed : fallback;
 
+    private static object? TryGetScalar(JsonElement el, string name)
+    {
+        if (el.ValueKind != JsonValueKind.Object) return null;
+        foreach (var prop in el.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return prop.Value.ValueKind switch
+                {
+                    JsonValueKind.String => prop.Value.GetString(),
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    JsonValueKind.Number => prop.Value.TryGetInt64(out var l) ? (object)l : prop.Value.GetDouble(),
+                    JsonValueKind.Null or JsonValueKind.Undefined => null,
+                    _ => prop.Value.GetRawText()
+                };
+            }
+        }
+        return null;
+    }
+
     private static int? TryGetInt(JsonElement el, string name)
     {
         if (el.ValueKind != JsonValueKind.Object) return null;
         foreach (var prop in el.EnumerateObject())
         {
-            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) && prop.Value.TryGetInt32(out var val))
+            if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                prop.Value.ValueKind == JsonValueKind.Number &&
+                prop.Value.TryGetInt32(out var val))
             {
                 return val;
             }

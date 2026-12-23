@@ -1,7 +1,7 @@
 # Spec: TWIN-3 — Simuladores reales SNMPv2c Agent + Traps y Ember+ (`S101`/`Glow`)
 
 - **Slug**: `twin-phase3-snmp-and-emberplus-protocol-simulators`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 - **Roadmap**: [digital-twin-simulators-roadmap.md](digital-twin-simulators-roadmap.md) (Fase 3 de 5)
 - **Dependencia**: `TWIN-1`
@@ -57,17 +57,17 @@
 - Registro completo en `ProtocolWireLog`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red**:
+- [x] **Red**:
   - `SnmpAgentSimulator_ServesProfileMetrics_ToRealSnmpGenericDriver`: carga `ups-rfc1628.json` o `lab-sdi-sfp-probe.json`, cambia un valor con `set_metric` y verifica que `SnmpGenericDriver` real lee el nuevo valor por UDP.
   - `SnmpAgentSimulator_SendsRealV2cTrap_ReceivedBySnmpTrapTransport`: dispara `send_trap` y comprueba que `SnmpTrapTransport` + `SnmpTrapMapper` decodifican el trap real y levantan la alarma `:trap:` correspondiente.
   - `SnmpAgentSimulator_RespectsFaultInjector_TimeoutAndPacketLoss`: verifica timeout limpio y registro en `ProtocolWireLog`.
   - `EmberPlusTcpSimulator_ServesGlowDirectory_AndPushesUpdates_ToRealEmberPlusDriver`: el driver real `EmberPlusDriver` conecta por TCP, recibe el directorio, recibe un cambio en vivo tras `set_parameter` y verifica tramas `S101` en `ProtocolWireLog`.
   - Verificación estática: **0** coincidencias de `1.3.6.1` en `src/**/*.cs` y `tools/**/*.cs`.
-- [ ] **Green**: Implementar `SnmpAgentSimulator`, `EmberPlusTcpSimulator` e integrarlos en `SimulatorHostManager` / `SimulatorControlHttpServer` / `Program.cs`.
-- [ ] **Refactor**: Revisar fugas de sockets al hacer `DisposeAsync`, comprobar `0 warnings` y ejecutar `dotnet build -c Release BroadcastMonitor.sln` y `dotnet test -c Release BroadcastMonitor.sln --no-build`.
+- [x] **Green**: Implementar `SnmpAgentSimulator`, `EmberPlusTcpSimulator` e integrarlos en `SimulatorHostManager` / `SimulatorControlHttpServer` / `Program.cs`.
+- [x] **Refactor**: Revisar fugas de sockets al hacer `DisposeAsync`, comprobar `0 warnings` y ejecutar `dotnet build -c Release BroadcastMonitor.sln` y `dotnet test -c Release BroadcastMonitor.sln --no-build`.
 
 ## 5. Criterios de Aceptación
-- [ ] Un equipo SNMP real en modo `Simulated` (`SnmpGenericDriver`) lee métricas reales y recibe traps reales desde `SnmpAgentSimulator` usando únicamente `/profiles/*.json`.
-- [ ] Un equipo Ember+ real en modo `Simulated` (`EmberPlusDriver`) conecta por TCP `9000` y recibe actualizaciones en tiempo real desde `EmberPlusTcpSimulator`.
-- [ ] `0` OIDs SNMP literales (`1.3.6.1`) en todo el código C# (`src/` y `tools/`).
-- [ ] Ambos simuladores aparecen en `GET /control/instances/{id}/state` y registran tramas en `ProtocolWireLog`.
+- [x] Un equipo SNMP real en modo `Simulated` (`SnmpGenericDriver`) lee métricas reales y recibe traps reales desde `SnmpAgentSimulator` usando únicamente `/profiles/*.json`.
+- [x] Un equipo Ember+ real en modo `Simulated` (`EmberPlusDriver`) conecta por TCP `9000` y recibe actualizaciones en tiempo real desde `EmberPlusTcpSimulator`.
+- [x] `0` OIDs SNMP literales (`1.3.6.1`) en todo el código C# (`src/` y `tools/`).
+- [x] Ambos simuladores aparecen en `GET /control/instances/{id}/state` y registran tramas en `ProtocolWireLog`.

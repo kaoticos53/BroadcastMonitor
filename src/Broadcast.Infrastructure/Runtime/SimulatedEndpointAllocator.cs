@@ -141,9 +141,52 @@ public static class SimulatedEndpointAllocator
                     ["modelName"] = blueprint?.Name ?? config.Name
                 });
 
+            case "Snmp":
+            {
+                var snmpOptions = new Dictionary<string, object?>
+                {
+                    ["profilePath"] = string.IsNullOrWhiteSpace(config.ProfilePath)
+                        ? "generic-mib2.json"
+                        : config.ProfilePath.Trim(),
+                    ["community"] = ExtractStringSetting(config.SettingsJson, "community") ?? "public"
+                };
+                return JsonSerializer.Serialize(snmpOptions);
+            }
+
             default:
                 return string.IsNullOrWhiteSpace(config.SettingsJson) ? null : config.SettingsJson.Trim();
         }
+    }
+
+    private static string? ExtractStringSetting(string? settingsJson, string key)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(settingsJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        var val = prop.Value.GetString();
+                        return string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Ignore malformed JSON.
+        }
+
+        return null;
     }
 
     private static bool IsVideoMedia(PortMediaType media) =>

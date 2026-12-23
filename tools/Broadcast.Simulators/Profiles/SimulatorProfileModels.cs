@@ -10,7 +10,9 @@ public enum SimulatorProtocol
     Swp08,
     TslUmd,
     Nmos,
-    HyperDeck
+    HyperDeck,
+    Snmp,
+    EmberPlus
 }
 
 public sealed record SimulatorProfile(
@@ -23,7 +25,9 @@ public sealed record SimulatorProfile(
     TslUmdProfileOptions? TslUmd = null,
     NmosProfileOptions? Nmos = null,
     FaultInjectionOptions? Faults = null,
-    HyperDeckProfileOptions? HyperDeck = null);
+    HyperDeckProfileOptions? HyperDeck = null,
+    SnmpProfileOptions? Snmp = null,
+    EmberPlusProfileOptions? EmberPlus = null);
 
 public sealed record VideohubProfileOptions
 {
@@ -108,4 +112,29 @@ public sealed record HyperDeckProfileOptions
     public string Slot2Volume { get; init; } = "SSD_B";
     public int Slot2RemainingSeconds { get; init; } = 10800;
     public IReadOnlyList<HyperDeckClipSeed>? InitialClips { get; init; }
+}
+
+public sealed record SnmpProfileOptions
+{
+    public string ProfilePath { get; init; } = "generic-mib2.json";
+    public string? ProfilesDirectory { get; init; }
+    public string Community { get; init; } = "public";
+    public string TrapTargetHost { get; init; } = "127.0.0.1";
+    public int TrapTargetPort { get; init; } = 162;
+    public int WalkRowCount { get; init; } = 4;
+    public IReadOnlyDictionary<string, string>? InitialValues { get; init; }
+}
+
+public sealed record EmberPlusParameterSeed(
+    int[] Path,
+    string Identifier,
+    string? Description = null,
+    object? Value = null,
+    string? Unit = null);
+
+public sealed record EmberPlusProfileOptions
+{
+    public string RootIdentifier { get; init; } = "Root";
+    public string RootDescription { get; init; } = "Simulated Ember+ Device";
+    public IReadOnlyList<EmberPlusParameterSeed>? Parameters { get; init; }
 }

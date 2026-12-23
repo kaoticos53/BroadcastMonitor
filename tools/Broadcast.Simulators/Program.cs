@@ -1,5 +1,6 @@
 using System.Net;
 using Broadcast.Core;
+using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -221,8 +222,16 @@ switch (protocol)
         await RunNmosAsync(portArg ?? NmosHttpSimulator.DefaultPort, inputs, outputs, bindAddress);
         break;
 
+    case "snmp":
+        await RunSnmpAsync(portArg ?? SnmpAgentSimulator.DefaultSimulatedPort, profilePath ?? "generic-mib2.json", bindAddress);
+        break;
+
+    case "emberplus":
+        await RunEmberPlusAsync(portArg ?? S101Constants.DefaultPort, bindAddress);
+        break;
+
     default:
-        Console.Error.WriteLine($"Unknown protocol '{protocol}'. Supported: videohub, swp08, tslumd, nmos.");
+        Console.Error.WriteLine($"Unknown protocol '{protocol}'. Supported: videohub, swp08, tslumd, nmos, snmp, emberplus.");
         Environment.ExitCode = 1;
         break;
 }
@@ -305,6 +314,53 @@ static async Task RunTslUmdAsync(int port, TslUmdVersion version, bool useTcp, I
     var useDleStx = version == TslUmdVersion.V50 && useTcp;
     await using var simulator = new TslUmdSimulator(port: port, useTcp: useTcp, version: version, useDleStx: useDleStx, bindAddress: bindAddress);
     await RunTslUmdInstanceAsync(simulator, version, useTcp, bindAddress);
+}
+
+static async Task RunSnmpAsync(int port, string profileFile, IPAddress bindAddress)
+{
+    var opts = new SnmpProfileOptions { ProfilePath = profileFile };
+    await using var simulator = new SnmpAgentSimulator(opts, port, bindAddress);
+    await simulator.StartListeningAsync();
+
+    Console.WriteLine($"SNMPv2c Agent Simulator ({profileFile}) listening on {bindAddress}:{simulator.Port}");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [L] Toggle +400ms latency | [Q] Quit");
+
+    await RunInteractiveLoopAsync(
+        onDrop: ct => simulator.StopListeningAndDropClientsAsync(ct),
+        onResume: ct => simulator.StartListeningAsync(ct),
+        onStatus: () => Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Port={simulator.Port}"),
+        onExtraKey: key =>
+        {
+            if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
+            return Task.CompletedTask;
+        });
+}
+
+static async Task RunEmberPlusAsync(int port, IPAddress bindAddress)
+{
+    await using var simulator = new EmberPlusTcpSimulator(port: port, bindAddress: bindAddress);
+    await simulator.StartListeningAsync();
+
+    Console.WriteLine($"Ember+ TCP Simulator (S101/Glow) listening on {bindAddress}:{simulator.Port}");
+    Console.WriteLine("Controls: [D] Drop & stop | [R] Resume | [L] Toggle +400ms latency | [Q] Quit");
+
+    await RunInteractiveLoopAsync(
+        onDrop: ct => simulator.StopListeningAndDropClientsAsync(ct),
+        onResume: ct => simulator.StartListeningAsync(ct),
+        onStatus: () => Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] Listening={simulator.IsListening} Clients={simulator.ConnectedClientCount}"),
+        onExtraKey: key =>
+        {
+            if (key == ConsoleKey.L)
+            {
+                var delay = simulator.Faults.ToggleHighLatency();
+                Console.WriteLine($"[{DateTimeOffset.Now:HH:mm:ss}] High latency extra delay: {delay}ms.");
+            }
+            return Task.CompletedTask;
+        });
 }
 
 static async Task RunNmosAsync(int port, int senders, int receivers, IPAddress bindAddress)
