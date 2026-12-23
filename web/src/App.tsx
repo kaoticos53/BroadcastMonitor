@@ -33,6 +33,9 @@ const NotificationsPanel = lazy(() =>
 const StudioLabDrawer = lazy(() =>
   import('./components/StudioLabDrawer').then((m) => ({ default: m.StudioLabDrawer })),
 );
+const SimulatorBenchView = lazy(() =>
+  import('./components/simulators/SimulatorBenchView').then((m) => ({ default: m.SimulatorBenchView })),
+);
 const TopologyView = lazy(() =>
   import('./components/TopologyView').then((m) => ({ default: m.TopologyView })),
 );
@@ -116,7 +119,14 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'automation' | 'notifications' | 'audit' | 'mcr-wall'>('operations');
+  const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const isSimulatorsPopOut = urlParams.get('view') === 'simulators';
+  const [simulatorBenchDeviceId, setSimulatorBenchDeviceId] = useState<string | null>(
+    () => urlParams.get('device'),
+  );
+  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'simulators' | 'automation' | 'notifications' | 'audit' | 'mcr-wall'>(
+    () => (isSimulatorsPopOut ? 'simulators' : 'operations'),
+  );
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
   const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
@@ -790,6 +800,28 @@ export function App() {
     (a) => a.state === 'Active' && a.severity === 'Critical',
   ).length;
 
+  const handleOpenSimulatorBench = useCallback((deviceId: string) => {
+    setSimulatorBenchDeviceId(deviceId);
+    setActiveView('simulators');
+  }, []);
+
+  if (isSimulatorsPopOut) {
+    return (
+      <div className="app-shell">
+        <Suspense fallback={<div className="panel lazy-fallback">Loading Simulator Bench…</div>}>
+          <SimulatorBenchView
+            authStatus={authStatus}
+            initialDeviceId={simulatorBenchDeviceId}
+            popOutMode
+            onExitPopOut={() => {
+              window.location.href = window.location.pathname;
+            }}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       {activeView === 'mcr-wall' && (
@@ -856,6 +888,13 @@ export function App() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${activeView === 'simulators' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('simulators')}
+        >
+          Simulator Bench
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${activeView === 'automation' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveView('automation')}
         >
@@ -877,7 +916,16 @@ export function App() {
         </button>
       </nav>
 
-      {activeView === 'automation' ? (
+      {activeView === 'simulators' ? (
+        <main className="topology-main">
+          <Suspense fallback={<div className="panel lazy-fallback">Loading Simulator Bench…</div>}>
+            <SimulatorBenchView
+              authStatus={authStatus}
+              initialDeviceId={simulatorBenchDeviceId}
+            />
+          </Suspense>
+        </main>
+      ) : activeView === 'automation' ? (
         <main className="topology-main">
           <Suspense fallback={<div className="panel lazy-fallback">Loading Automation…</div>}>
             <AutomationRulesPanel
@@ -953,6 +1001,7 @@ export function App() {
               }}
               onDeleteDevice={handleDeleteDevice}
               onOpenVideohubSetup={handleOpenVideohubSetup}
+              onOpenSimulatorBench={handleOpenSimulatorBench}
               onHydrateLiveState={loadTopologyLiveState}
               onQuickRoute={handleRouteForDevice}
               onQuickToggleLock={handleToggleLockForDevice}
@@ -1076,6 +1125,10 @@ export function App() {
       <DeviceConfigModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}
+        onOpenSimulatorBench={(deviceId) => {
+          setManageOpen(false);
+          handleOpenSimulatorBench(deviceId);
+        }}
         onChanged={async () => {
           await loadSnapshot();
           await loadTopologyLiveState();

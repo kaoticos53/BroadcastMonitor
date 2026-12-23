@@ -13,6 +13,7 @@ interface DeviceConfigModalProps {
   open: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
+  onOpenSimulatorBench?: (deviceId: string) => void;
 }
 
 const DEFAULT_PORTS: Record<string, number> = {
@@ -139,7 +140,7 @@ function summarizeBlueprintPorts(bp: DeviceBlueprint): string {
   return `${inCount} IN / ${outCount} OUT${mediaSet.length > 0 ? ` · ${mediaSet.join(', ')}` : ''}`;
 }
 
-export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModalProps) {
+export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBench }: DeviceConfigModalProps) {
   const [configs, setConfigs] = useState<DeviceConfiguration[]>([]);
   const [drivers, setDrivers] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<SnmpProfileSummary[]>([]);
@@ -399,6 +400,15 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                       </div>
                     </div>
                     <div className="config-actions">
+                      {rowCanSim && isSimMode && onOpenSimulatorBench && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onOpenSimulatorBench(cfg.id)}
+                        >
+                          Bench
+                        </button>
+                      )}
                       {rowCanSim && (
                         <button
                           type="button"

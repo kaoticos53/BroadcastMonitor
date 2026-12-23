@@ -249,6 +249,7 @@ interface TopologyViewProps {
   onInspectDevice: (deviceId: string) => void;
   onDeleteDevice?: (deviceId: string) => Promise<void>;
   onOpenVideohubSetup?: (deviceId: string) => void;
+  onOpenSimulatorBench?: (deviceId: string) => void;
   onHydrateLiveState: (topologyId?: string) => Promise<void>;
   onQuickRoute?: (
     deviceId: string,
@@ -1247,6 +1248,7 @@ function TopologyViewInner({
   onInspectDevice,
   onDeleteDevice,
   onOpenVideohubSetup,
+  onOpenSimulatorBench,
   onHydrateLiveState,
   onQuickRoute,
   onQuickToggleLock,
@@ -2626,6 +2628,7 @@ function TopologyViewInner({
                 : undefined
             }
             onOpenVideohubSetup={onOpenVideohubSetup}
+            onOpenSimulatorBench={onOpenSimulatorBench}
             onQuickRoute={onQuickRoute}
             onQuickToggleLock={onQuickToggleLock}
             onSetSignalState={onSetSignalState}

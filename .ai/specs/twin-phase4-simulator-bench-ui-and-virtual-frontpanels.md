@@ -1,7 +1,7 @@
 # Spec: TWIN-4 — UI `Simulator Bench`, Wire Log y *Front-Panels* visuales (UMD, Videohub, HyperDeck, SNMP, NMOS/Ember+)
 
 - **Slug**: `twin-phase4-simulator-bench-ui-and-virtual-frontpanels`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 - **Roadmap**: [digital-twin-simulators-roadmap.md](digital-twin-simulators-roadmap.md) (Fase 4 de 5)
 - **Dependencias**: `TWIN-2`, `TWIN-3`
@@ -43,18 +43,18 @@
   - `Operator` / `Admin`: puede enviar acciones frontales, limpiar Wire Log e inyectar fallos.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red** (Vitest + Testing Library):
+- [x] **Red** (Vitest + Testing Library):
   - `TslUmdFrontPanel.test.tsx`: renderiza textos recibidos, clases CSS de tally `Red`/`Green`/`Amber` (izquierdo y derecho), nivel de brillo y dispara acción `send_test_umd` solo si `canOperate`.
   - `VideohubFrontPanel.test.tsx`: muestra clientes conectados y locks, ejecuta `front_panel_take` y `toggle_sdi_loss`, bloquea controles en modo `Viewer`.
   - `SimulatorFaultBar.test.tsx`: invoca `POST /api/simulators/{id}/faults` con `drop_connection`, `latency`, `force_nak`, `timeout_no_ack` y `clear`.
   - `ProtocolWireLogPanel.test.tsx`: filtra por `RX`/`TX`/`FAULT`, pausa nuevas inserciones al activar `Pause` y llama `clear` cuando corresponde.
   - `HyperDeckFrontPanel.test.tsx` y `SnmpAgentFrontPanel.test.tsx`: renderizado de timecode/slots y disparo de `set_metric`/`send_trap`.
-- [ ] **Green**: Implementar los componentes bajo `web/src/components/simulators/`, cablear `App.tsx`, `TopologyInspector.tsx` y `DeviceConfigModal.tsx`.
-- [ ] **Refactor**: Verificar `npm test --prefix web` (0 fallos), `npm run build --prefix web` (exit 0, **0 warnings de chunk > 500 kB**) y `tsc` limpio.
+- [x] **Green**: Implementar los componentes bajo `web/src/components/simulators/`, cablear `App.tsx`, `TopologyInspector.tsx` y `DeviceConfigModal.tsx`.
+- [x] **Refactor**: Verificar `npm test --prefix web` (0 fallos), `npm run build --prefix web` (exit 0, **0 warnings de chunk > 500 kB**) y `tsc` limpio.
 
 ## 5. Criterios de Aceptación
-- [ ] La pestaña `Simulator Bench` carga en diferido (`React.lazy`) y también puede abrirse en ventana independiente con `?view=simulators`.
-- [ ] Al enviar un comando real TSL UMD v3.1/v5.0 (desde BroadcastMonitor o un tercero), el visor en `TslUmdFrontPanel` muestra inmediatamente el texto y los tallies exactos.
-- [ ] `ProtocolWireLogPanel` muestra en vivo las tramas `RX`/`TX`/`FAULT` incrementales sin congelar la UI.
-- [ ] `SimulatorFaultBar` permite provocar y revertir cortes TCP, latencia, pérdida UDP, `NAK` y timeouts desde la interfaz.
-- [ ] Roles `Viewer` quedan estrictamente en modo solo lectura.
+- [x] La pestaña `Simulator Bench` carga en diferido (`React.lazy`) y también puede abrirse en ventana independiente con `?view=simulators`.
+- [x] Al enviar un comando real TSL UMD v3.1/v5.0 (desde BroadcastMonitor o un tercero), el visor en `TslUmdFrontPanel` muestra inmediatamente el texto y los tallies exactos.
+- [x] `ProtocolWireLogPanel` muestra en vivo las tramas `RX`/`TX`/`FAULT` incrementales sin congelar la UI.
+- [x] `SimulatorFaultBar` permite provocar y revertir cortes TCP, latencia, pérdida UDP, `NAK` y timeouts desde la interfaz.
+- [x] Roles `Viewer` quedan estrictamente en modo solo lectura.

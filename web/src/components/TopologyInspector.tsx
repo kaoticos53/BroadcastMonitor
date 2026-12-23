@@ -46,6 +46,7 @@ interface TopologyInspectorProps {
   onInspectDevice: (deviceId: string) => void;
   onDeleteDevice?: (deviceId: string) => Promise<void>;
   onOpenVideohubSetup?: (deviceId: string) => void;
+  onOpenSimulatorBench?: (deviceId: string) => void;
   onQuickRoute?: (
     deviceId: string,
     destinationIndex: number,
@@ -95,6 +96,7 @@ export function TopologyInspector({
   onInspectDevice,
   onDeleteDevice,
   onOpenVideohubSetup,
+  onOpenSimulatorBench,
   onQuickRoute,
   onQuickToggleLock,
   onSetSignalState,
@@ -611,6 +613,15 @@ export function TopologyInspector({
               onClick={() => onOpenVideohubSetup(device.id)}
             >
               Open Internal Setup
+            </button>
+          )}
+          {onOpenSimulatorBench && device.endpoint.startsWith('127.0.10.') && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onOpenSimulatorBench(device.id)}
+            >
+              Open in Simulator Bench
             </button>
           )}
           {canEdit && onDeleteDevice && (

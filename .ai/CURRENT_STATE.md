@@ -3,25 +3,25 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-23
-- **Rama / HEAD base**: `master` (`b05c80b` — **TWIN-2** commiteado; **TWIN-3** completo y verificado, pendiente de commit)
-- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1..TWIN-3 (3/5)** completados.
+- **Rama / HEAD base**: `master` (`5e272f3` — **TWIN-3** commiteado; **TWIN-4** completo y verificado, pendiente de commit)
+- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1..TWIN-4 (4/5)** completados.
 
 ## Última Verificación Conocida
-- `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **269/269 superadas** (0 fallidas, 0 omitidas).
-- `npm test --prefix web`: **9/9 suites, 26/26 tests superados** (sin cambios de frontend desde `b05c80b`).
-- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (sin cambios de frontend desde `b05c80b`).
-- Auditoría `AGENTS.md`: `OIDs=0 ApiSockets=0` (verificado en `src/` y `tools/`).
+- `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (sin cambios backend desde `5e272f3`).
+- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **269/269 superadas** (sin cambios backend desde `5e272f3`).
+- `npm test --prefix web`: **10/10 suites, 32/32 tests superados** (incluye `SimulatorBench.test.tsx`).
+- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (`SimulatorBenchView` = `23.04 kB`, `index` = `96.48 kB`).
+- Auditoría `AGENTS.md`: `BackendDiffCount=0` en TWIN-4; `OIDs=0 ApiSockets=0`.
 
-## Cambio Reciente (TWIN-3)
-- `tools/Broadcast.Simulators`:
-  - Añadida referencia `Lextm.SharpSnmpLib` `12.5.11` y copia de `profiles/*.json`.
-  - Nuevo `SnmpAgentSimulator.cs` (SNMPv2c `GET`/`GETNEXT`/`GETBULK` + `TrapV2Message` reales, dirigido exclusivamente por `SnmpProfileParser`, 0 OIDs literales en `.cs`, `set_metric`/`send_trap`, `WireLog` y `FaultInjector`).
-  - Nuevo `EmberPlusTcpSimulator.cs` (TCP 9000, `S101Codec`/`GlowCodec`, `KeepAlive`, `GetDirectory`, push `set_parameter`, `WireLog` y `FaultInjector`).
-  - Integrados en `SimulatorProfileModels.cs`, `SimulatorHostManager.cs` y `Program.cs` (`--protocol snmp|emberplus`).
-- `src/Broadcast.Infrastructure/Runtime/SimulatedEndpointAllocator.cs`: mapeo de `profilePath`/`community` para `"Snmp"`.
-- Tests: `tests/Broadcast.Tests/SnmpAndEmberPlusSimulatorTests.cs` (6 tests E2E contra drivers y transportes reales).
+## Cambio Reciente (TWIN-4)
+- Nuevos componentes bajo `web/src/components/simulators/`:
+  - `SimulatorBenchView.tsx` (lazy, polling incremental con pausa en pestaña oculta, pop-out `?view=simulators[&device=<id>]`, banner cuando daemon está offline).
+  - `ProtocolWireLogPanel.tsx` (filtros `ALL`/`RX`/`TX`/`FAULT`/`SYS`, búsqueda, pausa, clear con RBAC).
+  - `SimulatorFaultBar.tsx` (`Drop Socket`/`Resume`, `Force NAK`, `Timeout (No ACK)`, slider de latencia, `Packet Loss %`, `Clear All`).
+  - *Front-panels*: `TslUmdFrontPanel.tsx`, `VideohubFrontPanel.tsx`, `HyperDeckFrontPanel.tsx`, `SnmpAgentFrontPanel.tsx` y `NmosEmberFrontPanel.tsx` (`Nmos`/`EmberPlus`/`Swp08`).
+- Integración en `App.tsx`, `DeviceConfigModal.tsx` (`Bench`), `TopologyView.tsx`, `TopologyInspector.tsx` (`Open in Simulator Bench`) y `styles.css`.
+- Tests: `web/src/components/simulators/SimulatorBench.test.tsx` (6 tests).
 
 ## Próximos Pasos
-1. Hacer commit de **TWIN-3** si el usuario lo solicita.
-2. Continuar con **TWIN-4** ([twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md](specs/twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md)): UI **`Simulator Bench`** + *front-panels* visuales (`TslUmd`, `Videohub`, `HyperDeck`, `SnmpAgent`, `NmosEmber`).
+1. Hacer commit de **TWIN-4** si el usuario lo solicita.
+2. Ejecutar **TWIN-5** ([twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md](specs/twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md)) para cerrar el roadmap 5/5.
