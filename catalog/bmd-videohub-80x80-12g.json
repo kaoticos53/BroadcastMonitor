@@ -1202,5 +1202,10 @@
       "name": "Internal Setup (Labels, Take Mode, RS-422)",
       "capability": "RouterConfigurationControl"
     }
-  ]
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 9990,
+    "defaultSimulatorSettingsJson": "{\"modelName\":\"Blackmagic Videohub 80x80 12G\",\"videoInputs\":80,\"videoOutputs\":80,\"monitoringOutputs\":0,\"serialPorts\":1}"
+  }
 }

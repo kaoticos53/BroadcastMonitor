@@ -1,7 +1,7 @@
 # Roadmap — Protocol-Faithful Digital Twin & Simulator Bench
 
 - **Slug**: `digital-twin-simulators-roadmap`
-- **Estado**: `approved`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 
 ## 1. Visión y Alcance
@@ -26,7 +26,7 @@ Este roadmap sustituye progresivamente los equipos virtuales *hardcoded* por un 
 | **TWIN-2** | [twin-phase2-dual-mode-device-config-and-orchestrator.md](twin-phase2-dual-mode-device-config-and-orchestrator.md) | TWIN-1 | Modo dual `DeviceOperationMode` (`Real` \| `Simulated`) en `DeviceConfiguration`, `SimulatedEndpointAllocator`, `ISimulatorDaemonClient` + `HttpSimulatorDaemonClient` (sin sockets en API), `DriverFactory` con el driver real sobre `SimulatedEndpoint`, hot-swap en `DeviceManagerService`, API `/api/simulators/*` y UI dual en `DeviceConfigModal.tsx`. | `done` |
 | **TWIN-3** | [twin-phase3-snmp-and-emberplus-protocol-simulators.md](twin-phase3-snmp-and-emberplus-protocol-simulators.md) | TWIN-1 | Paridad 100 % de protocolos: `SnmpAgentSimulator` (SNMPv2c `GET`/`GETNEXT`/`GETBULK` + `TRAP` desde `/profiles/*.json`, 0 OIDs en `.cs`) y `EmberPlusTcpSimulator` (`S101`/`Glow`, TCP 9000) con Wire Log e integración en `SimulatorHostManager` y aprovisionamiento. | `done` |
 | **TWIN-4** | [twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md](twin-phase4-simulator-bench-ui-and-virtual-frontpanels.md) | TWIN-2, TWIN-3 | Pestaña **`Simulator Bench`** (y modo pop-out `?view=simulators`) con `ProtocolWireLogPanel`, `SimulatorFaultBar` y *front-panels* visuales: `TslUmdFrontPanel`, `VideohubFrontPanel`, `HyperDeckFrontPanel`, `SnmpAgentFrontPanel` y `NmosEmberFrontPanel`. | `done` |
-| **TWIN-5** | [twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md](twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md) | TWIN-2, TWIN-3, TWIN-4 | `simulatorDefaults` declarativos en `/catalog/*.json`, selector global de planta (`All Simulated` \| `Hybrid` \| `All Real`), retirada de *fakes* legados del selector de nuevos equipos (manteniendo utilidades de diagrama) y prueba E2E de swap `Simulated` → `Real` sin pérdida de configuración. | `draft` |
+| **TWIN-5** | [twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md](twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup.md) | TWIN-2, TWIN-3, TWIN-4 | `simulatorDefaults` declarativos en `/catalog/*.json`, selector global de planta (`All Simulated` \| `Hybrid` \| `All Real`), retirada de *fakes* legados del selector de nuevos equipos (manteniendo utilidades de diagrama) y prueba E2E de swap `Simulated` → `Real` sin pérdida de configuración. | `done` |
 
 ---
 

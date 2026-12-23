@@ -8,6 +8,7 @@ import type {
   SnmpProfileSummary,
 } from '../types/broadcast';
 import { formatPortMediaLabel } from '../utils/portMedia';
+import { PlantModeModal, type PlantModeSummary } from './PlantModeModal';
 
 interface DeviceConfigModalProps {
   open: boolean;
@@ -108,8 +109,32 @@ const PROTOCOL_SIMULATION_DRIVERS = new Set([
   'SnmpGeneric',
 ]);
 
+const DIAGRAM_UTILITY_DRIVERS = new Set([
+  'SimulatedSwitcher',
+  'SimulatedSignalSource',
+]);
+
+const LEGACY_FAKE_DRIVERS = new Set([
+  'SimulatedRouter',
+  'SimulatedVideohub',
+  'SimulatedTelemetry',
+]);
+
 function supportsProtocolSimulation(driverType: string): boolean {
   return PROTOCOL_SIMULATION_DRIVERS.has(driverType);
+}
+
+function isLegacyFakeDriver(driverType: string): boolean {
+  return LEGACY_FAKE_DRIVERS.has(driverType);
+}
+
+function computePlantModeSummary(configs: DeviceConfiguration[]): PlantModeSummary {
+  const compatible = configs.filter((c) => supportsProtocolSimulation(c.driverType));
+  if (compatible.length === 0) return 'None';
+  const simCount = compatible.filter((c) => c.mode === 'Simulated').length;
+  if (simCount === 0) return 'All Real';
+  if (simCount === compatible.length) return 'All Simulated';
+  return 'Hybrid';
 }
 
 function createEmptyForm(defaultDriver: string): DeviceConfiguration {
@@ -150,6 +175,7 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [plantModeOpen, setPlantModeOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -165,11 +191,12 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
       setDrivers(fetchedDrivers);
       setProfiles(fetchedProfiles);
       setCatalog(fetchedCatalog);
-      if (fetchedDrivers.length > 0 && !editingId) {
+      const selectableDrivers = fetchedDrivers.filter((d) => !isLegacyFakeDriver(d));
+      if (selectableDrivers.length > 0 && !editingId) {
         setForm((prev) =>
-          fetchedDrivers.includes(prev.driverType)
+          selectableDrivers.includes(prev.driverType)
             ? prev
-            : createEmptyForm(fetchedDrivers[0]),
+            : createEmptyForm(selectableDrivers[0]),
         );
       }
     } catch (err) {
@@ -205,6 +232,13 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const showProfileSelect = form.driverType.toLowerCase().includes('snmp');
   const canSimulateProtocol = supportsProtocolSimulation(form.driverType);
   const currentMode: DeviceOperationMode = canSimulateProtocol ? (form.mode ?? 'Real') : 'Real';
+  const editingLegacyDriver = editingId !== null && isLegacyFakeDriver(form.driverType);
+  const plantModeSummary = useMemo(() => computePlantModeSummary(configs), [configs]);
+  const allDriverOptions = drivers.length > 0 ? drivers : FALLBACK_DRIVERS;
+  const protocolDriverOptions = allDriverOptions.filter(
+    (d) => !DIAGRAM_UTILITY_DRIVERS.has(d) && !isLegacyFakeDriver(d),
+  );
+  const diagramUtilityOptions = allDriverOptions.filter((d) => DIAGRAM_UTILITY_DRIVERS.has(d));
 
   const handleDriverChange = (driverType: string) => {
     const nextPort = DEFAULT_PORTS[driverType] ?? form.port;
@@ -246,6 +280,10 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
             ? ''
             : prev.host,
       port: bp.defaultPort,
+      simulatedPort: bp.simulatorDefaults?.supportsSimulation
+        ? bp.simulatorDefaults.defaultSimulatedPort
+        : prev.simulatedPort || bp.defaultPort,
+      simulatorSettingsJson: bp.simulatorDefaults?.defaultSimulatorSettingsJson ?? prev.simulatorSettingsJson,
       profilePath: bp.snmpProfilePath ?? (bp.driverType.toLowerCase().includes('snmp') ? prev.profilePath : ''),
       settingsJson: bp.defaultSettingsJson ?? prev.settingsJson,
     }));
@@ -269,7 +307,9 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const handleReset = () => {
     setEditingId(null);
     setError(null);
-    setForm(createEmptyForm(drivers[0] ?? 'Videohub'));
+    const preferred =
+      drivers.find((d) => !isLegacyFakeDriver(d)) ?? 'Videohub';
+    setForm(createEmptyForm(preferred));
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -343,9 +383,20 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
             <h2>Manage Devices (SQLite Config)</h2>
             <p className="panel-subtitle">Changes persist and hot-reload drivers automatically</p>
           </div>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-            Close
-          </button>
+          <div className="config-actions">
+            {plantModeSummary !== 'None' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setPlantModeOpen(true)}
+              >
+                Plant Mode: {plantModeSummary}
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
+              Close
+            </button>
+          </div>
         </div>
 
         {error && <p className="inline-error">{error}</p>}
@@ -466,9 +517,9 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
                 <div className="blueprint-card-meta mono">
                   {summarizeBlueprintPorts(selectedBlueprint)}
                 </div>
-                {selectedBlueprint.driverType === 'Videohub' && form.driverType === 'SimulatedRouter' && (
+                {selectedBlueprint.simulatorDefaults?.supportsSimulation && (
                   <p className="blueprint-card-guide">
-                    <strong>In-app simulation:</strong> All {summarizeBlueprintPorts(selectedBlueprint)} ports, Videohub Internal Setup (labels, locks, Take Mode, RS-422) will be simulated locally without external hardware.
+                    <strong>Digital Twin ready:</strong> Select <em>Simulated</em> mode to launch a protocol-faithful sidecar on port {selectedBlueprint.simulatorDefaults.defaultSimulatedPort}.
                   </p>
                 )}
                 {selectedBlueprint.configurationGuide && (
@@ -515,13 +566,39 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
                 value={form.driverType}
                 onChange={(e) => handleDriverChange(e.target.value)}
               >
-                {(drivers.length > 0 ? drivers : FALLBACK_DRIVERS).map((driver) => (
-                  <option key={driver} value={driver}>
-                    {driver}
-                  </option>
-                ))}
+                {protocolDriverOptions.length > 0 && (
+                  <optgroup label="Protocol Drivers">
+                    {protocolDriverOptions.map((driver) => (
+                      <option key={driver} value={driver}>
+                        {driver}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {diagramUtilityOptions.length > 0 && (
+                  <optgroup label="Diagram Utilities">
+                    {diagramUtilityOptions.map((driver) => (
+                      <option key={driver} value={driver}>
+                        {driver}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {editingLegacyDriver && (
+                  <optgroup label="Legacy (Deprecated)">
+                    <option value={form.driverType}>
+                      {form.driverType} (Legacy)
+                    </option>
+                  </optgroup>
+                )}
               </select>
             </label>
+
+            {editingLegacyDriver && (
+              <p className="legacy-warning">
+                Legacy in-process fake driver (deprecated). Prefer creating a Protocol Driver in Simulated mode.
+              </p>
+            )}
 
             {canSimulateProtocol && (
               <label>
@@ -680,6 +757,16 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
           </form>
         </div>
       </div>
+
+      <PlantModeModal
+        open={plantModeOpen}
+        currentPlantMode={plantModeSummary}
+        onClose={() => setPlantModeOpen(false)}
+        onApplied={async () => {
+          await loadData();
+          await onChanged();
+        }}
+      />
     </div>
   );
 }

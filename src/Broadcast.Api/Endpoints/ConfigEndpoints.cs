@@ -19,12 +19,14 @@ public static class ConfigEndpoints
         config.MapGet("/devices", GetConfigurationsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         config.MapPost("/devices", CreateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapPut("/devices/{id}", UpdateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapPost("/devices/switch-mode", SwitchPlantModeAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapPost("/devices/{id}/mode", SwitchDeviceModeAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapDelete("/devices/{id}", DeleteConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
         config.MapGet("/profiles", GetProfiles).RequireAuthorization(BroadcastPolicies.Viewer);
         config.MapGet("/drivers", (IDeviceManager deviceManager) =>
             Results.Ok(deviceManager.GetSupportedDriverTypes())).RequireAuthorization(BroadcastPolicies.Viewer);
+        config.MapGet("/drivers/metadata", GetDriverMetadata).RequireAuthorization(BroadcastPolicies.Viewer);
 
         return app;
     }
@@ -159,6 +161,209 @@ public static class ConfigEndpoints
         {
             return Results.BadRequest(new { error = ex.Message });
         }
+    }
+
+    private static async Task<IResult> SwitchPlantModeAsync(
+        SwitchPlantModeRequest request,
+        IDeviceConfigurationRepository repository,
+        IDeviceManager deviceManager,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var allConfigs = await repository.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        var filterIds = request.DeviceIds is { Count: > 0 }
+            ? new HashSet<string>(request.DeviceIds, StringComparer.OrdinalIgnoreCase)
+            : null;
+
+        var selectedConfigs = filterIds is null
+            ? allConfigs
+            : allConfigs.Where(c => filterIds.Contains(c.Id)).ToArray();
+
+        var workingConfigs = allConfigs.ToList();
+        var items = new List<PlantModeChangeItemDto>(selectedConfigs.Count);
+        var appliedCount = 0;
+        var skippedCount = 0;
+
+        foreach (var cfg in selectedConfigs)
+        {
+            if (!SimulatedEndpointAllocator.SupportsProtocolSimulation(cfg.DriverType))
+            {
+                skippedCount++;
+                items.Add(new PlantModeChangeItemDto(
+                    cfg.Id,
+                    cfg.Name,
+                    cfg.DriverType,
+                    cfg.Mode,
+                    cfg.Mode,
+                    TargetEndpoint: null,
+                    Applied: false,
+                    SkippedReason: "Driver does not support protocol simulation"));
+                continue;
+            }
+
+            if (request.TargetMode == DeviceOperationMode.Real && string.IsNullOrWhiteSpace(cfg.Host))
+            {
+                skippedCount++;
+                items.Add(new PlantModeChangeItemDto(
+                    cfg.Id,
+                    cfg.Name,
+                    cfg.DriverType,
+                    cfg.Mode,
+                    cfg.Mode,
+                    TargetEndpoint: null,
+                    Applied: false,
+                    SkippedReason: "Real Host is not configured"));
+                continue;
+            }
+
+            string targetEndpoint;
+            if (request.TargetMode == DeviceOperationMode.Real)
+            {
+                targetEndpoint = $"{cfg.Host}:{cfg.Port}";
+            }
+            else
+            {
+                var (simHost, simPort) = SimulatedEndpointAllocator.ResolveEndpoint(cfg, workingConfigs);
+                targetEndpoint = $"{simHost}:{simPort}";
+
+                var idx = workingConfigs.FindIndex(c => string.Equals(c.Id, cfg.Id, StringComparison.OrdinalIgnoreCase));
+                var updatedPreview = cfg with { SimulatedHost = simHost, SimulatedPort = simPort, Mode = DeviceOperationMode.Simulated };
+                if (idx >= 0)
+                {
+                    workingConfigs[idx] = updatedPreview;
+                }
+                else
+                {
+                    workingConfigs.Add(updatedPreview);
+                }
+            }
+
+            if (request.DryRun)
+            {
+                items.Add(new PlantModeChangeItemDto(
+                    cfg.Id,
+                    cfg.Name,
+                    cfg.DriverType,
+                    cfg.Mode,
+                    request.TargetMode,
+                    targetEndpoint,
+                    Applied: false,
+                    SkippedReason: cfg.Mode == request.TargetMode ? "Already in target mode" : null));
+                continue;
+            }
+
+            if (cfg.Mode == request.TargetMode)
+            {
+                skippedCount++;
+                items.Add(new PlantModeChangeItemDto(
+                    cfg.Id,
+                    cfg.Name,
+                    cfg.DriverType,
+                    cfg.Mode,
+                    cfg.Mode,
+                    targetEndpoint,
+                    Applied: false,
+                    SkippedReason: "Already in target mode"));
+                continue;
+            }
+
+            try
+            {
+                var updated = await deviceManager.SwitchModeAsync(cfg.Id, request.TargetMode, cancellationToken)
+                    .ConfigureAwait(false);
+                if (updated is null)
+                {
+                    skippedCount++;
+                    items.Add(new PlantModeChangeItemDto(
+                        cfg.Id,
+                        cfg.Name,
+                        cfg.DriverType,
+                        cfg.Mode,
+                        cfg.Mode,
+                        TargetEndpoint: null,
+                        Applied: false,
+                        SkippedReason: "Device configuration not found"));
+                    continue;
+                }
+
+                var resolvedEndpoint = updated.Mode == DeviceOperationMode.Simulated
+                    ? $"{updated.SimulatedHost}:{updated.SimulatedPort}"
+                    : $"{updated.Host}:{updated.Port}";
+
+                appliedCount++;
+                items.Add(new PlantModeChangeItemDto(
+                    updated.Id,
+                    updated.Name,
+                    updated.DriverType,
+                    cfg.Mode,
+                    updated.Mode,
+                    resolvedEndpoint,
+                    Applied: true));
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or InvalidOperationException)
+            {
+                skippedCount++;
+                items.Add(new PlantModeChangeItemDto(
+                    cfg.Id,
+                    cfg.Name,
+                    cfg.DriverType,
+                    cfg.Mode,
+                    cfg.Mode,
+                    TargetEndpoint: null,
+                    Applied: false,
+                    SkippedReason: ex.Message));
+            }
+        }
+
+        if (!request.DryRun)
+        {
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository,
+                    httpContext,
+                    timeProvider,
+                    "PLANT_MODE_SWITCH",
+                    "plant",
+                    $"target={request.TargetMode} applied={appliedCount} skipped={skippedCount}",
+                    succeeded: true,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return Results.Ok(new SwitchPlantModeResultDto(request.DryRun, request.TargetMode, items));
+    }
+
+    private static IResult GetDriverMetadata(IDeviceManager deviceManager)
+    {
+        var metadata = deviceManager.GetSupportedDriverTypes()
+            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+            .Select(ClassifyDriver)
+            .ToArray();
+        return Results.Ok(metadata);
+    }
+
+    private static DriverMetadataDto ClassifyDriver(string driverType)
+    {
+        if (SimulatedEndpointAllocator.SupportsProtocolSimulation(driverType))
+        {
+            return new DriverMetadataDto(driverType, "Protocol", SupportsProtocolSimulation: true, IsLegacyFake: false);
+        }
+
+        if (driverType.Equals("SimulatedSwitcher", StringComparison.OrdinalIgnoreCase) ||
+            driverType.Equals("SimulatedSignalSource", StringComparison.OrdinalIgnoreCase))
+        {
+            return new DriverMetadataDto(driverType, "DiagramUtility", SupportsProtocolSimulation: false, IsLegacyFake: false);
+        }
+
+        if (driverType.Equals("SimulatedRouter", StringComparison.OrdinalIgnoreCase) ||
+            driverType.Equals("SimulatedVideohub", StringComparison.OrdinalIgnoreCase) ||
+            driverType.Equals("SimulatedTelemetry", StringComparison.OrdinalIgnoreCase))
+        {
+            return new DriverMetadataDto(driverType, "LegacyFake", SupportsProtocolSimulation: false, IsLegacyFake: true);
+        }
+
+        return new DriverMetadataDto(driverType, "Other", SupportsProtocolSimulation: false, IsLegacyFake: false);
     }
 
     private static async Task<IResult> DeleteConfigurationAsync(

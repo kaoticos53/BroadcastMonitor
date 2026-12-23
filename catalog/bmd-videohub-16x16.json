@@ -9,42 +9,251 @@
   "description": "Primary 16x16 3G-SDI routing switcher with output lock/unlock protection and real-time label discovery.",
   "configurationGuide": "Set the Videohub IP address and keep TCP port 9990. Labels, routing state, and lock states are discovered automatically on connect.",
   "ports": [
-    { "index": 0, "label": "CAM 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 1, "label": "CAM 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 2, "label": "CAM 3", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 3, "label": "CAM 4", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 4, "label": "PLAYOUT 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 5, "label": "PLAYOUT 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 6, "label": "GFX 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 7, "label": "BARS/SPG", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 8, "label": "MIXER PGM", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 9, "label": "MIXER PVW", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 10, "label": "SAT RX 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 11, "label": "SAT RX 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 12, "label": "TIE IN 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 13, "label": "TIE IN 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 14, "label": "AUX IN 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 15, "label": "AUX IN 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 0, "label": "TX MAIN", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 1, "label": "TX BACKUP", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 2, "label": "MV 1", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 3, "label": "MV 2", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 4, "label": "MV 3", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 5, "label": "MV 4", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 6, "label": "RECORDER 1", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 7, "label": "RECORDER 2", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 8, "label": "GW IP 1", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 9, "label": "GW IP 2", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 10, "label": "TIE OUT 1", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 11, "label": "TIE OUT 2", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 12, "label": "MON MCR", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 13, "label": "MON STUDIO", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 14, "label": "AUX OUT 1", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" },
-    { "index": 15, "label": "AUX OUT 2", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI (SMPTE ST 424)" }
+    {
+      "index": 0,
+      "label": "CAM 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 1,
+      "label": "CAM 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 2,
+      "label": "CAM 3",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 3,
+      "label": "CAM 4",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 4,
+      "label": "PLAYOUT 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 5,
+      "label": "PLAYOUT 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 6,
+      "label": "GFX 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 7,
+      "label": "BARS/SPG",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 8,
+      "label": "MIXER PGM",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 9,
+      "label": "MIXER PVW",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 10,
+      "label": "SAT RX 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 11,
+      "label": "SAT RX 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 12,
+      "label": "TIE IN 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 13,
+      "label": "TIE IN 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 14,
+      "label": "AUX IN 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 15,
+      "label": "AUX IN 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 0,
+      "label": "TX MAIN",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 1,
+      "label": "TX BACKUP",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 2,
+      "label": "MV 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 3,
+      "label": "MV 2",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 4,
+      "label": "MV 3",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 5,
+      "label": "MV 4",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 6,
+      "label": "RECORDER 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 7,
+      "label": "RECORDER 2",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 8,
+      "label": "GW IP 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 9,
+      "label": "GW IP 2",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 10,
+      "label": "TIE OUT 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 11,
+      "label": "TIE OUT 2",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 12,
+      "label": "MON MCR",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 13,
+      "label": "MON STUDIO",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 14,
+      "label": "AUX OUT 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    },
+    {
+      "index": 15,
+      "label": "AUX OUT 2",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI (SMPTE ST 424)"
+    }
   ],
   "operations": [
-    { "name": "Route Crosspoint (Take)", "description": "Switch any input source to an unlocked output destination.", "capability": "RouterControl" },
-    { "name": "Lock / Unlock Output", "description": "Protect critical TX destinations against accidental switching.", "capability": "RouterLockControl" },
-    { "name": "Execute Salvo", "description": "Apply multiple crosspoint switches simultaneously across routers.", "capability": "RouterControl" }
-  ]
+    {
+      "name": "Route Crosspoint (Take)",
+      "description": "Switch any input source to an unlocked output destination.",
+      "capability": "RouterControl"
+    },
+    {
+      "name": "Lock / Unlock Output",
+      "description": "Protect critical TX destinations against accidental switching.",
+      "capability": "RouterLockControl"
+    },
+    {
+      "name": "Execute Salvo",
+      "description": "Apply multiple crosspoint switches simultaneously across routers.",
+      "capability": "RouterControl"
+    }
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 9990,
+    "defaultSimulatorSettingsJson": "{\"modelName\":\"Blackmagic Videohub 16x16 (3G-SDI)\",\"videoInputs\":16,\"videoOutputs\":16,\"monitoringOutputs\":0,\"serialPorts\":0}"
+  }
 }

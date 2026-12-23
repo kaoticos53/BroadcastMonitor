@@ -60,6 +60,32 @@ public sealed record DeviceConfigurationRequest(
 public sealed record SwitchDeviceModeRequest(
     DeviceOperationMode Mode);
 
+public sealed record SwitchPlantModeRequest(
+    DeviceOperationMode TargetMode,
+    IReadOnlyList<string>? DeviceIds = null,
+    bool DryRun = false);
+
+public sealed record PlantModeChangeItemDto(
+    string DeviceId,
+    string Name,
+    string DriverType,
+    DeviceOperationMode PreviousMode,
+    DeviceOperationMode NextMode,
+    string? TargetEndpoint,
+    bool Applied,
+    string? SkippedReason = null);
+
+public sealed record SwitchPlantModeResultDto(
+    bool DryRun,
+    DeviceOperationMode TargetMode,
+    IReadOnlyList<PlantModeChangeItemDto> Items);
+
+public sealed record DriverMetadataDto(
+    string DriverType,
+    string Category,
+    bool SupportsProtocolSimulation,
+    bool IsLegacyFake);
+
 public sealed record SnmpProfileSummaryDto(
     string FileName,
     string ProfileId,

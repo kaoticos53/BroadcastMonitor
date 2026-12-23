@@ -101,6 +101,11 @@ public static class SimulatedEndpointAllocator
             return config.SimulatorSettingsJson.Trim();
         }
 
+        if (!string.IsNullOrWhiteSpace(blueprint?.SimulatorDefaults?.DefaultSimulatorSettingsJson))
+        {
+            return blueprint.SimulatorDefaults.DefaultSimulatorSettingsJson.Trim();
+        }
+
         var protocol = MapDriverTypeToDaemonProtocol(config.DriverType);
         switch (protocol)
         {

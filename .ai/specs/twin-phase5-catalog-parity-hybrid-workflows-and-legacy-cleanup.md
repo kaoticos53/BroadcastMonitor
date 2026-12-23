@@ -1,7 +1,7 @@
 # Spec: TWIN-5 — Paridad de catálogo, flujo híbrido/global y limpieza de *fakes* legados
 
 - **Slug**: `twin-phase5-catalog-parity-hybrid-workflows-and-legacy-cleanup`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 - **Roadmap**: [digital-twin-simulators-roadmap.md](digital-twin-simulators-roadmap.md) (Fase 5 de 5)
 - **Dependencias**: `TWIN-2`, `TWIN-3`, `TWIN-4`
@@ -49,18 +49,18 @@
 - Registra `PLANT_MODE_SWITCH` en `AuditLogs` cuando `dryRun == false`.
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red** (Backend):
+- [x] **Red** (Backend):
   - `CatalogBlueprints_AllProtocolDevices_DefineValidSimulatorDefaults`: valida que todos los JSON en `catalog/` sean UTF-8 sin BOM válidos y que los equipos con protocolo declaren `simulatorDefaults`.
   - `SwitchPlantMode_DryRunPreviewsChanges_LiveRunSwitchesOnlyCompatibleDevices_AndAudits`: `Admin` ejecuta `dryRun` (sin cambios), luego `live` (cambia compatibles, omite utilidades de diagrama), `Viewer`/`Operator` reciben `403`.
   - `SwapSimulatedToReal_PreservesTopologyLabelsSalvosSnapshotsAndRules`: levanta dos `VideohubTcpSimulator` independientes (simulando "equipo simulado" y "hardware real"), crea topología, etiquetas de puerto, salvo, snapshot y regla en modo `Simulated`, cambia a `Real`, y comprueba que todas las referencias y ejecuciones funcionan intactas.
-- [ ] **Red** (Frontend):
+- [x] **Red** (Frontend):
   - `DeviceConfigModal.test.tsx`: al crear equipo nuevo no aparecen los *fakes* legados; al editar uno existente se muestra con aviso *Legacy*.
   - `PlantModeModal.test.tsx`: muestra el preview devuelto por `dryRun` y solo aplica al confirmar.
-- [ ] **Green**: Actualizar `DeviceCatalog.cs`, `catalog/*.json`, `ConfigEndpoints.cs`, `DeviceConfigModal.tsx` y crear el modal de modo global de planta.
-- [ ] **Refactor**: Confirmar 0 warnings, `OIDs=0 ApiSockets=0`, ejecutar `dotnet build -c Release`, `dotnet test -c Release`, `npm test --prefix web` y `npm run build --prefix web`.
+- [x] **Green**: Actualizar `DeviceCatalog.cs`, `catalog/*.json`, `ConfigEndpoints.cs`, `DeviceConfigModal.tsx` y crear el modal de modo global de planta.
+- [x] **Refactor**: Confirmar 0 warnings, `OIDs=0 ApiSockets=0`, ejecutar `dotnet build -c Release`, `dotnet test -c Release`, `npm test --prefix web` y `npm run build --prefix web`.
 
 ## 5. Criterios de Aceptación
-- [ ] Todas las fichas de equipos con protocolo en `/catalog/*.json` declaran `simulatorDefaults` válidos y coherentes.
-- [ ] `POST /api/config/devices/switch-mode` permite previsualizar y cambiar toda la planta (o un subconjunto) entre `Simulated` y `Real` con auditoría y RBAC.
-- [ ] Los drivers *fake* legados dejan de aparecer al crear nuevos equipos, manteniendo intactas las utilidades de diagrama (`Virtual Switcher`, `Signal Source`) y la compatibilidad con tests/configs antiguos.
-- [ ] La prueba E2E demuestra intercambio 1:1 `Simulated` → `Real` con **0 pérdidas** en topología, etiquetas, salvos, snapshots y automatización.
+- [x] Todas las fichas de equipos con protocolo en `/catalog/*.json` declaran `simulatorDefaults` válidos y coherentes.
+- [x] `POST /api/config/devices/switch-mode` permite previsualizar y cambiar toda la planta (o un subconjunto) entre `Simulated` y `Real` con auditoría y RBAC.
+- [x] Los drivers *fake* legados dejan de aparecer al crear nuevos equipos, manteniendo intactas las utilidades de diagrama (`Virtual Switcher`, `Signal Source`) y la compatibilidad con tests/configs antiguos.
+- [x] La prueba E2E demuestra intercambio 1:1 `Simulated` → `Real` con **0 pérdidas** en topología, etiquetas, salvos, snapshots y automatización.

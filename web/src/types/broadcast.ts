@@ -274,6 +274,12 @@ export interface OperationDescriptor {
   capability?: string | null;
 }
 
+export interface BlueprintSimulatorDefaults {
+  supportsSimulation: boolean;
+  defaultSimulatedPort: number;
+  defaultSimulatorSettingsJson?: string | null;
+}
+
 export interface DeviceBlueprint {
   id: string;
   name: string;
@@ -288,6 +294,7 @@ export interface DeviceBlueprint {
   defaultSettingsJson?: string | null;
   ports?: PortBlueprint[] | null;
   operations?: OperationDescriptor[] | null;
+  simulatorDefaults?: BlueprintSimulatorDefaults | null;
 }
 
 export interface PortCompatibilityResult {
@@ -1010,4 +1017,27 @@ export interface SimulatorFaultPayload {
   inputIndex?: number;
   enabled?: boolean;
   percent?: number;
+}
+
+export interface SwitchPlantModeRequest {
+  targetMode: DeviceOperationMode;
+  deviceIds?: string[] | null;
+  dryRun?: boolean;
+}
+
+export interface PlantModeChangeItem {
+  deviceId: string;
+  name: string;
+  driverType: string;
+  previousMode: DeviceOperationMode;
+  nextMode: DeviceOperationMode;
+  targetEndpoint?: string | null;
+  applied: boolean;
+  skippedReason?: string | null;
+}
+
+export interface SwitchPlantModeResult {
+  dryRun: boolean;
+  targetMode: DeviceOperationMode;
+  items: PlantModeChangeItem[];
 }

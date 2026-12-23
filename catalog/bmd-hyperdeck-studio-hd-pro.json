@@ -94,5 +94,10 @@
       "description": "Stream transport status, live timecode, active slot/clip, video format, and remaining SSD time.",
       "capability": "TelemetryProvider"
     }
-  ]
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 9993,
+    "defaultSimulatorSettingsJson": "{\"modelName\":\"HyperDeck Studio HD Pro\"}"
+  }
 }

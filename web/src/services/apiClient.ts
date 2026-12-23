@@ -49,6 +49,8 @@ import type {
   SnmpProfileSummary,
   StudioLabScenario,
   SwitcherState,
+  SwitchPlantModeRequest,
+  SwitchPlantModeResult,
   TelemetrySample,
   TieLineExecutionResult,
   TieLineRoutePlan,
@@ -710,6 +712,13 @@ export const apiClient = {
     return request(`/api/config/devices/${encodeURIComponent(deviceId)}/mode`, {
       method: 'POST',
       body: JSON.stringify({ mode }),
+    });
+  },
+
+  switchPlantMode(payload: SwitchPlantModeRequest): Promise<SwitchPlantModeResult> {
+    return request('/api/config/devices/switch-mode', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

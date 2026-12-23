@@ -56,6 +56,11 @@ public sealed record OperationDescriptor(
     string Description,
     string? Capability = null);
 
+public sealed record BlueprintSimulatorDefaults(
+    bool SupportsSimulation,
+    int DefaultSimulatedPort,
+    string? DefaultSimulatorSettingsJson = null);
+
 public sealed record DeviceBlueprint(
     string Id,
     string Name,
@@ -69,7 +74,8 @@ public sealed record DeviceBlueprint(
     string? SnmpProfilePath = null,
     string? DefaultSettingsJson = null,
     IReadOnlyList<PortBlueprint>? Ports = null,
-    IReadOnlyList<OperationDescriptor>? Operations = null);
+    IReadOnlyList<OperationDescriptor>? Operations = null,
+    BlueprintSimulatorDefaults? SimulatorDefaults = null);
 
 public sealed record PortCompatibilityResult(
     bool IsCompatible,

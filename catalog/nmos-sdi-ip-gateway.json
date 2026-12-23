@@ -10,27 +10,146 @@
   "configurationGuide": "Point host/port to the NMOS Registry/Node (default HTTP 8010 for simulator). WebSocket subscriptions fall back automatically to polling.",
   "defaultSettingsJson": "{\"scheme\":\"http\",\"apiVersion\":\"v1.3\",\"connectionApiVersion\":\"v1.1\",\"pollIntervalSeconds\":5}",
   "ports": [
-    { "index": 0, "label": "SDI IN 1", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 1, "label": "SDI IN 2", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 2, "label": "SDI IN 3", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 3, "label": "SDI IN 4", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 4, "label": "SDI IN 5", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 5, "label": "SDI IN 6", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 6, "label": "SDI IN 7", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 7, "label": "SDI IN 8", "direction": "Input", "mediaType": "Sdi3G", "protocolName": "3G-SDI" },
-    { "index": 8, "label": "PTP REF", "direction": "Input", "mediaType": "Ptp", "protocolName": "IEEE 1588v2 (ST 2059)" },
-    { "index": 0, "label": "IP TX 1", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 1, "label": "IP TX 2", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 2, "label": "IP TX 3", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 3, "label": "IP TX 4", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 4, "label": "IP TX 5", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 5, "label": "IP TX 6", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 6, "label": "IP TX 7", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" },
-    { "index": 7, "label": "IP TX 8", "direction": "Output", "mediaType": "FiberSt2110", "protocolName": "SMPTE ST 2110-20/30" }
+    {
+      "index": 0,
+      "label": "SDI IN 1",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 1,
+      "label": "SDI IN 2",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 2,
+      "label": "SDI IN 3",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 3,
+      "label": "SDI IN 4",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 4,
+      "label": "SDI IN 5",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 5,
+      "label": "SDI IN 6",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 6,
+      "label": "SDI IN 7",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 7,
+      "label": "SDI IN 8",
+      "direction": "Input",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI"
+    },
+    {
+      "index": 8,
+      "label": "PTP REF",
+      "direction": "Input",
+      "mediaType": "Ptp",
+      "protocolName": "IEEE 1588v2 (ST 2059)"
+    },
+    {
+      "index": 0,
+      "label": "IP TX 1",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 1,
+      "label": "IP TX 2",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 2,
+      "label": "IP TX 3",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 3,
+      "label": "IP TX 4",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 4,
+      "label": "IP TX 5",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 5,
+      "label": "IP TX 6",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 6,
+      "label": "IP TX 7",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    },
+    {
+      "index": 7,
+      "label": "IP TX 8",
+      "direction": "Output",
+      "mediaType": "FiberSt2110",
+      "protocolName": "SMPTE ST 2110-20/30"
+    }
   ],
   "operations": [
-    { "name": "IS-04 Discovery", "description": "Subscribe to senders, receivers, and devices via WebSocket or polling.", "capability": "RouterControl" },
-    { "name": "IS-05 Route (SDP Activate)", "description": "Stage and immediately activate sender-to-receiver ST 2110 flows.", "capability": "RouterControl" },
-    { "name": "IS-05 Disconnect", "description": "Disable master_enable and clear sender_id on a receiver.", "capability": "RouterControl" }
-  ]
+    {
+      "name": "IS-04 Discovery",
+      "description": "Subscribe to senders, receivers, and devices via WebSocket or polling.",
+      "capability": "RouterControl"
+    },
+    {
+      "name": "IS-05 Route (SDP Activate)",
+      "description": "Stage and immediately activate sender-to-receiver ST 2110 flows.",
+      "capability": "RouterControl"
+    },
+    {
+      "name": "IS-05 Disconnect",
+      "description": "Disable master_enable and clear sender_id on a receiver.",
+      "capability": "RouterControl"
+    }
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 8010,
+    "defaultSimulatorSettingsJson": "{\"nodeLabel\":\"NMOS SDI/IP Gateway\"}"
+  }
 }

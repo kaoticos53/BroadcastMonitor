@@ -142,4 +142,106 @@ describe('DeviceConfigModal — SimulatedSignalSource', () => {
     expect(payload.simulatedHost).toBe('127.0.10.2');
     expect(payload.simulatedPort).toBe(9990);
   });
+
+  it('hides legacy fake drivers on new device creation and warns when editing an existing legacy config', async () => {
+    const user = userEvent.setup();
+    const legacyConfig: DeviceConfiguration = {
+      id: 'legacy-sim-1',
+      name: 'Old Fake Router',
+      driverType: 'SimulatedRouter',
+      host: 'simulated',
+      port: 0,
+      enabled: true,
+    };
+
+    vi.spyOn(apiClient, 'getDeviceConfigs').mockResolvedValue([legacyConfig]);
+    vi.spyOn(apiClient, 'getSupportedDrivers').mockResolvedValue([
+      'Videohub',
+      'HyperDeck',
+      'SimulatedSwitcher',
+      'SimulatedSignalSource',
+      'SimulatedRouter',
+      'SimulatedVideohub',
+      'SimulatedTelemetry',
+    ]);
+    vi.spyOn(apiClient, 'getProfiles').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getCatalog').mockResolvedValue([]);
+
+    render(<DeviceConfigModal open onClose={vi.fn()} onChanged={vi.fn().mockResolvedValue(undefined)} />);
+
+    const driverSelect = await screen.findByLabelText('Driver Type');
+    const optionValues = Array.from((driverSelect as HTMLSelectElement).options).map((o) => o.value);
+
+    // Protocol Drivers and Diagram Utilities remain selectable.
+    expect(optionValues).toContain('Videohub');
+    expect(optionValues).toContain('HyperDeck');
+    expect(optionValues).toContain('SimulatedSwitcher');
+    expect(optionValues).toContain('SimulatedSignalSource');
+
+    // Legacy fake drivers are hidden when creating a new device.
+    expect(optionValues).not.toContain('SimulatedRouter');
+    expect(optionValues).not.toContain('SimulatedVideohub');
+    expect(optionValues).not.toContain('SimulatedTelemetry');
+
+    // When editing an existing legacy config, it is shown with a Legacy warning banner.
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const editOptions = Array.from((driverSelect as HTMLSelectElement).options).map((o) => o.value);
+    expect(editOptions).toContain('SimulatedRouter');
+    expect(driverSelect).toHaveValue('SimulatedRouter');
+    expect(screen.getByText(/legacy in-process fake driver/i)).toBeInTheDocument();
+  });
+
+  it('applies blueprint simulatorDefaults when selecting a catalog template', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(apiClient, 'getDeviceConfigs').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getSupportedDrivers').mockResolvedValue(['Videohub']);
+    vi.spyOn(apiClient, 'getProfiles').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getCatalog').mockResolvedValue([
+      {
+        id: 'bmd-videohub-40x40-12g',
+        name: 'Blackmagic Videohub 40x40 12G',
+        role: 'Distribution',
+        driverType: 'Videohub',
+        controlTransport: 'Tcp',
+        defaultPort: 9990,
+        controlProtocol: 'Videohub TCP 2.8',
+        description: '40x40 router',
+        ports: [],
+        operations: [],
+        simulatorDefaults: {
+          supportsSimulation: true,
+          defaultSimulatedPort: 19990,
+          defaultSimulatorSettingsJson: '{"modelName":"Blackmagic Videohub 40x40 12G","videoInputs":40,"videoOutputs":40}',
+        },
+      },
+    ]);
+    const createSpy = vi.spyOn(apiClient, 'createDeviceConfig').mockResolvedValue({
+      id: 'vh-40',
+      name: 'Blackmagic Videohub 40x40 12G',
+      driverType: 'Videohub',
+      host: '10.0.0.40',
+      port: 9990,
+      enabled: true,
+      mode: 'Simulated',
+      simulatedPort: 19990,
+    });
+
+    render(<DeviceConfigModal open onClose={vi.fn()} onChanged={vi.fn().mockResolvedValue(undefined)} />);
+
+    const templateSelect = await screen.findByLabelText(/Device Catalog Template/i);
+    await user.selectOptions(templateSelect, 'bmd-videohub-40x40-12g');
+    await user.selectOptions(screen.getByLabelText('Operation Mode'), 'Simulated');
+    expect(screen.getByLabelText('Simulated Port')).toHaveValue(19990);
+
+    await user.type(screen.getByLabelText('ID'), 'vh-40');
+    await user.type(screen.getByLabelText('Real Host'), '10.0.0.40');
+    await user.click(screen.getByRole('button', { name: 'Create Device' }));
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const payload = createSpy.mock.calls[0][0];
+    expect(payload.simulatedPort).toBe(19990);
+    expect(payload.simulatorSettingsJson).toBe(
+      '{"modelName":"Blackmagic Videohub 40x40 12G","videoInputs":40,"videoOutputs":40}',
+    );
+  });
 });

@@ -229,5 +229,10 @@
       "name": "Internal Setup (Labels, Take Mode, RS-422)",
       "capability": "RouterConfigurationControl"
     }
-  ]
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 9990,
+    "defaultSimulatorSettingsJson": "{\"modelName\":\"Blackmagic Smart Videohub CleanSwitch 12x12\",\"videoInputs\":12,\"videoOutputs\":12,\"monitoringOutputs\":0,\"serialPorts\":1}"
+  }
 }
