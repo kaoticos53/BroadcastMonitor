@@ -10,6 +10,11 @@ public interface IDeviceManager
         DeviceConfiguration configuration,
         CancellationToken cancellationToken = default);
 
+    Task<DeviceConfiguration?> SwitchModeAsync(
+        string deviceId,
+        DeviceOperationMode targetMode,
+        CancellationToken cancellationToken = default);
+
     Task<bool> DeleteAndStopAsync(
         string deviceId,
         CancellationToken cancellationToken = default);

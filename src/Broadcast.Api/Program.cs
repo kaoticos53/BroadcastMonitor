@@ -17,6 +17,7 @@ using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Routing;
 using Broadcast.Infrastructure.Runtime;
 using Broadcast.Infrastructure.Scheduling;
+using Broadcast.Infrastructure.Simulators;
 using Broadcast.Infrastructure.Snmp;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Data.Sqlite;
@@ -145,6 +146,11 @@ builder.Services.AddSingleton<AutomationEngineService>();
 builder.Services.AddSingleton<IAutomationEngine>(sp => sp.GetRequiredService<AutomationEngineService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<AutomationEngineService>());
 
+var simulatorDaemonOptions = new SimulatorDaemonOptions();
+builder.Configuration.GetSection(SimulatorDaemonOptions.SectionName).Bind(simulatorDaemonOptions);
+builder.Services.AddSingleton(simulatorDaemonOptions);
+builder.Services.AddSingleton<ISimulatorDaemonClient, HttpSimulatorDaemonClient>();
+
 builder.Services.AddSingleton<DeviceManagerService>();
 builder.Services.AddSingleton<IDeviceManager>(sp => sp.GetRequiredService<DeviceManagerService>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<DeviceManagerService>());
@@ -178,7 +184,11 @@ await using (var scope = app.Services.CreateAsyncScope())
             "Enabled" INTEGER NOT NULL,
             "ProfilePath" TEXT NULL,
             "SettingsJson" TEXT NULL,
-            "BlueprintId" TEXT NULL
+            "BlueprintId" TEXT NULL,
+            "Mode" INTEGER NOT NULL DEFAULT 0,
+            "SimulatedHost" TEXT NULL,
+            "SimulatedPort" INTEGER NULL,
+            "SimulatorSettingsJson" TEXT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_DeviceConfigurations_Enabled" ON "DeviceConfigurations" ("Enabled");
 
@@ -305,6 +315,7 @@ await using (var scope = app.Services.CreateAsyncScope())
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
+    EnsureDeviceConfigModeColumnsExists(dbContext);
 
     if (!simulationEnabled)
     {
@@ -332,6 +343,7 @@ app.MapTieLineRoutingEndpoints();
 app.MapRouterSnapshotEndpoints();
 app.MapMediaRecorderEndpoints();
 app.MapNotificationEndpoints();
+app.MapSimulatorBenchEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())
@@ -402,6 +414,55 @@ static async Task CleanupRetiredDemoDevicesAsync(
                 layout with { Nodes = filteredNodes, Edges = filteredEdges },
                 cancellationToken);
         }
+    }
+}
+
+static void EnsureDeviceConfigModeColumnsExists(AppDbContext dbContext)
+{
+    var existingColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var connection = dbContext.Database.GetDbConnection();
+    var shouldClose = connection.State != System.Data.ConnectionState.Open;
+    if (shouldClose)
+    {
+        connection.Open();
+    }
+
+    try
+    {
+        using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText = """PRAGMA table_info("DeviceConfigurations");""";
+        using var reader = checkCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            existingColumns.Add(reader.GetString(1));
+        }
+    }
+    finally
+    {
+        if (shouldClose)
+        {
+            connection.Close();
+        }
+    }
+
+    if (!existingColumns.Contains("Mode"))
+    {
+        dbContext.Database.ExecuteSqlRaw("""ALTER TABLE "DeviceConfigurations" ADD COLUMN "Mode" INTEGER NOT NULL DEFAULT 0;""");
+    }
+
+    if (!existingColumns.Contains("SimulatedHost"))
+    {
+        dbContext.Database.ExecuteSqlRaw("""ALTER TABLE "DeviceConfigurations" ADD COLUMN "SimulatedHost" TEXT NULL;""");
+    }
+
+    if (!existingColumns.Contains("SimulatedPort"))
+    {
+        dbContext.Database.ExecuteSqlRaw("""ALTER TABLE "DeviceConfigurations" ADD COLUMN "SimulatedPort" INTEGER NULL;""");
+    }
+
+    if (!existingColumns.Contains("SimulatorSettingsJson"))
+    {
+        dbContext.Database.ExecuteSqlRaw("""ALTER TABLE "DeviceConfigurations" ADD COLUMN "SimulatorSettingsJson" TEXT NULL;""");
     }
 }
 

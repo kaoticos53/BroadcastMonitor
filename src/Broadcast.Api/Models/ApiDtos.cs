@@ -51,7 +51,14 @@ public sealed record DeviceConfigurationRequest(
     bool Enabled = true,
     string? ProfilePath = null,
     string? SettingsJson = null,
-    string? BlueprintId = null);
+    string? BlueprintId = null,
+    DeviceOperationMode Mode = DeviceOperationMode.Real,
+    string? SimulatedHost = null,
+    int? SimulatedPort = null,
+    string? SimulatorSettingsJson = null);
+
+public sealed record SwitchDeviceModeRequest(
+    DeviceOperationMode Mode);
 
 public sealed record SnmpProfileSummaryDto(
     string FileName,

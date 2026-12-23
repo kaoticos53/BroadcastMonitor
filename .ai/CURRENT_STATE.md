@@ -3,26 +3,23 @@
 > Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
 
 - **Última actualización**: 2026-12-23
-- **Rama / HEAD base**: `master` (`7a63d41`; cambios sin commit: desactivación de demos legacy + **TWIN-1** completo y verificado)
-- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1 (1/5)** completados.
+- **Rama / HEAD base**: `master` (`b0f89b5` — **TWIN-1** y desactivación de demos legacy commiteados; **TWIN-2** completo y verificado, pendiente de commit)
+- **Estado general**: Roadmap evolución **10/10**, **VH-1..VH-3**, **Studio Lab**, **SIG-1..SIG-3**, trazado **`Sin señal`**, arranque limpio sin demos legacy y **TWIN-1..TWIN-2 (2/5)** completados.
 
 ## Última Verificación Conocida
 - `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores** (9 proyectos).
-- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **258/258 superadas** (0 fallidas, 0 omitidas).
-- `npm test --prefix web`: **9/9 suites, 25/25 tests superados** (sin cambios de frontend desde `7a63d41`).
-- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (sin cambios de frontend).
-- Auditoría `AGENTS.md`: `OIDs=0 ApiSockets=0 PsErrors=0` (`run.ps1`, `scripts/lab-net.ps1`).
+- `dotnet test -c Release BroadcastMonitor.sln --no-build`: **263/263 superadas** (0 fallidas, 0 omitidas).
+- `npm test --prefix web`: **9/9 suites, 26/26 tests superados**.
+- `npm run build --prefix web`: **exit 0**, **0 warnings de chunk > 500 kB** (`index-CbflVK32.js` = `95.22 kB`).
+- Auditoría `AGENTS.md`: `OIDs=0 ApiSockets=0`.
 
-## Cambio Reciente (TWIN-1)
-- `tools/Broadcast.Simulators`:
-  - `ProtocolWireLog.cs` (buffer circular 200 entradas, `seq` monotónico, preview ASCII/HEX).
-  - `FaultInjector.cs` ampliado con `ForceNak`, `TimeoutNoAck`, `PacketLossPercent`, `ClearRuntimeFaults` y `ShouldDropPacket`.
-  - Instrumentados los 5 simuladores (`Videohub`, `Swp08`, `TslUmd`, `HyperDeck`, `Nmos`) con `WireLog`, `BindAddress`, `GetStateSnapshot()` y acciones frontales; `TslUmdSimulator` lanza bucle UDP vía `Task.Run` y registra errores/0-decodificados en `WireLog`.
-  - `SimulatorHostManager.cs` (`ConcurrentDictionary`, `CreateEmpty`, CRUD dinámico con `409 Conflict` ante colisión IP:puerto, `ExecuteActionAsync`) y `SimulatorControlHttpServer.cs` (`POST /control/instances`, `DELETE /control/instances/{id}`, `GET/DELETE /wire-log`, `GET /state`, `POST /action`, `NoDelay`, respuesta en 1 buffer).
-  - `Program.cs` soporta `--daemon --control-port 8099`.
-- Scripts: `run.ps1` compila y gestiona `simPid` (arranque y `-Stop`); nuevo `scripts/lab-net.ps1` (`-List`/`-Add`/`-Remove` IPs secundarias LAN en Windows).
-- Tests: `tests/Broadcast.Tests/SimulatorDaemonTests.cs` (5 tests; 3/3 ejecuciones seguidas limpias).
+## Cambio Reciente (TWIN-2)
+- `Core` / `Contracts`: `DeviceOperationMode` (`Real` | `Simulated`), campos opcionales `SimulatedHost`/`SimulatedPort`/`SimulatorSettingsJson` en `DeviceConfiguration`, `SimulatorDaemon.cs`, `ISimulatorDaemonClient` y `IDeviceManager.SwitchModeAsync`.
+- `Infrastructure`: `SimulatedEndpointAllocator` (`127.0.10.x` + puertos estándar reales), `SimulatorDaemonOptions` + `HttpSimulatorDaemonClient` (sobre `IHttpRestTransport`), columnas en `DeviceConfigurationEntity`/`AppDbContext`, y `DriverFactory` instanciando siempre el driver real sobre el endpoint efectivo.
+- `Api`: migración SQLite `EnsureDeviceConfigModeColumnsExists`, orquestación automática en `DeviceManagerService`, `POST /api/config/devices/{id}/mode` (`Admin`, `CONFIG_MODE_SWITCH`) y `SimulatorBenchEndpoints` (`/api/simulators/*`, `Viewer`/`Operator`, `503` si daemon offline).
+- `web/`: tipos y métodos en `apiClient.ts`; selector `Operation Mode`, campos `Real Host`/`Port` + `Simulated Bind IP`/`Port`, badge de modo y botón rápido `Switch to Real`/`Switch to Sim` en `DeviceConfigModal.tsx`.
+- Tests: `DualModeOrchestratorTests.cs` (5 tests) + nuevo test en `DeviceConfigModal.test.tsx`.
 
 ## Próximos Pasos
-1. Implementar **TWIN-2** ([twin-phase2-dual-mode-device-config-and-orchestrator.md](specs/twin-phase2-dual-mode-device-config-and-orchestrator.md)): modo dual `Real` / `Simulated`, `ISimulatorDaemonClient` y hot-swap en `DeviceManagerService`.
-2. (Opcional) Ejecutar **TWIN-3** en paralelo tras TWIN-1 (`SnmpAgentSimulator` + `EmberPlusTcpSimulator`).
+1. Hacer commit de **TWIN-2** si el usuario lo solicita.
+2. Continuar con **TWIN-3** ([twin-phase3-snmp-and-emberplus-protocol-simulators.md](specs/twin-phase3-snmp-and-emberplus-protocol-simulators.md)): `SnmpAgentSimulator` + `EmberPlusTcpSimulator`.

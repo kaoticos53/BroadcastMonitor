@@ -13,6 +13,10 @@ public sealed class DeviceConfigurationEntity
     public string? ProfilePath { get; set; }
     public string? SettingsJson { get; set; }
     public string? BlueprintId { get; set; }
+    public DeviceOperationMode Mode { get; set; } = DeviceOperationMode.Real;
+    public string? SimulatedHost { get; set; }
+    public int? SimulatedPort { get; set; }
+    public string? SimulatorSettingsJson { get; set; }
 
     public static DeviceConfigurationEntity FromDomain(DeviceConfiguration configuration)
     {
@@ -28,7 +32,11 @@ public sealed class DeviceConfigurationEntity
             Enabled = configuration.Enabled,
             ProfilePath = configuration.ProfilePath,
             SettingsJson = configuration.SettingsJson,
-            BlueprintId = configuration.BlueprintId
+            BlueprintId = configuration.BlueprintId,
+            Mode = configuration.Mode,
+            SimulatedHost = configuration.SimulatedHost,
+            SimulatedPort = configuration.SimulatedPort,
+            SimulatorSettingsJson = configuration.SimulatorSettingsJson
         };
     }
 
@@ -44,6 +52,10 @@ public sealed class DeviceConfigurationEntity
         ProfilePath = configuration.ProfilePath;
         SettingsJson = configuration.SettingsJson;
         BlueprintId = configuration.BlueprintId;
+        Mode = configuration.Mode;
+        SimulatedHost = configuration.SimulatedHost;
+        SimulatedPort = configuration.SimulatedPort;
+        SimulatorSettingsJson = configuration.SimulatorSettingsJson;
     }
 
     public DeviceConfiguration ToDomain() => new(
@@ -55,5 +67,9 @@ public sealed class DeviceConfigurationEntity
         Enabled: Enabled,
         ProfilePath: ProfilePath,
         SettingsJson: SettingsJson,
-        BlueprintId: BlueprintId);
+        BlueprintId: BlueprintId,
+        Mode: Mode,
+        SimulatedHost: SimulatedHost,
+        SimulatedPort: SimulatedPort,
+        SimulatorSettingsJson: SimulatorSettingsJson);
 }

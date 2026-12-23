@@ -1,3 +1,4 @@
+using Broadcast.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -47,6 +48,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Enabled).IsRequired();
             entity.Property(e => e.ProfilePath).HasMaxLength(256);
             entity.Property(e => e.BlueprintId).HasMaxLength(128);
+            entity.Property(e => e.Mode).HasConversion<int>().HasDefaultValue(DeviceOperationMode.Real).IsRequired();
+            entity.Property(e => e.SimulatedHost).HasMaxLength(256);
             entity.HasIndex(e => e.Enabled);
         });
 

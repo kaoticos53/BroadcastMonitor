@@ -1,7 +1,7 @@
 # Spec: TWIN-2 — Modo dual `Real` / `Simulated`, orquestación y swap 1:1
 
 - **Slug**: `twin-phase2-dual-mode-device-config-and-orchestrator`
-- **Estado**: `draft`
+- **Estado**: `done`
 - **Fecha**: `2026-12-23`
 - **Roadmap**: [digital-twin-simulators-roadmap.md](digital-twin-simulators-roadmap.md) (Fase 2 de 5)
 - **Dependencia**: `TWIN-1`
@@ -83,20 +83,20 @@ public sealed record DeviceConfiguration(
   - `"SimulatorSettingsJson" TEXT NULL`
 
 ## 4. Plan TDD (Red → Green → Refactor)
-- [ ] **Red** (Backend):
+- [x] **Red** (Backend):
   - `SimulatedEndpointAllocator_AssignsUniqueLoopbackIpsWithStandardPorts`: múltiples Videohub reciben `127.0.10.1:9990`, `127.0.10.2:9990`, y respeta IPs LAN explícitas.
   - `DriverFactory_ModeSimulated_InstantiatesRealDriverTargetingSimulatedEndpoint`: un `Videohub` en modo `Simulated` devuelve un `VideohubDriver` real apuntando a `127.0.10.x:9990` (no `SimulatedVideohubDriver`).
   - `DeviceManagerService_ModeSwitch_ProvisionsAndRemovesDaemonInstance_KeepingId`: al pasar `Simulated` → `Real` llama a `RemoveInstanceAsync` y reconecta al host real manteniendo `Device.Id`.
   - `SimulatorBenchEndpoints_EnforceRbac_HandleDaemonOffline_AndAudit`: `Viewer` lee, `Operator` aplica fallos/acciones con `AuditLogs`, `Admin` cambia modo; daemon caído devuelve `available: false` / `503`.
   - `SqliteMigration_UpgradesLegacyDeviceConfigurationsTable_WithDefaultRealMode`: una BD antigua sin columnas nuevas migra limpiamente con `Mode = Real`.
-- [ ] **Red** (Frontend):
+- [x] **Red** (Frontend):
   - `DeviceConfigModal.test.tsx`: cambiar `Mode` a `Simulated` muestra los campos `Simulated Host / Port`, preserva el `Real Host / Port` y envía ambos al guardar.
-- [ ] **Green**: Implementar los cambios en `Core`, `Contracts`, `Infrastructure`, `Api` y `web/`.
-- [ ] **Refactor**: Confirmar **0** sockets en `Broadcast.Api`, **0** warnings, **0** regresiones (`dotnet build -c Release`, `dotnet test -c Release`, `npm test --prefix web`, `npm run build --prefix web`).
+- [x] **Green**: Implementar los cambios en `Core`, `Contracts`, `Infrastructure`, `Api` y `web/`.
+- [x] **Refactor**: Confirmar **0** sockets en `Broadcast.Api`, **0** warnings, **0** regresiones (`dotnet build -c Release`, `dotnet test -c Release`, `npm test --prefix web`, `npm run build --prefix web`).
 
 ## 5. Criterios de Aceptación
-- [ ] Crear un `Videohub` en modo `Simulated` levanta una instancia real en el daemon y conecta el **`VideohubDriver` real** por TCP.
-- [ ] Cambiar el mismo equipo a modo `Real` solo detiene su simulador y reconecta el driver al `Host:Port` físico, preservando ID, topología, cables, etiquetas, salvos, snapshots y reglas.
-- [ ] Soportar entornos **híbridos** (equipos `Real` y `Simulated` coexistiendo).
-- [ ] `Broadcast.Api` continúa con `0` referencias a sockets o `ITransport`.
-- [ ] `DeviceConfigModal.tsx` permite configurar ambos endpoints y ver qué modo está activo.
+- [x] Crear un `Videohub` en modo `Simulated` levanta una instancia real en el daemon y conecta el **`VideohubDriver` real** por TCP.
+- [x] Cambiar el mismo equipo a modo `Real` solo detiene su simulador y reconecta el driver al `Host:Port` físico, preservando ID, topología, cables, etiquetas, salvos, snapshots y reglas.
+- [x] Soportar entornos **híbridos** (equipos `Real` y `Simulated` coexistiendo).
+- [x] `Broadcast.Api` continúa con `0` referencias a sockets o `ITransport`.
+- [x] `DeviceConfigModal.tsx` permite configurar ambos endpoints y ver qué modo está activo.

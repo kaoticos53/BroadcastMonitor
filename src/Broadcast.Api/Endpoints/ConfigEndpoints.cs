@@ -19,6 +19,7 @@ public static class ConfigEndpoints
         config.MapGet("/devices", GetConfigurationsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         config.MapPost("/devices", CreateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapPut("/devices/{id}", UpdateConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapPost("/devices/{id}/mode", SwitchDeviceModeAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapDelete("/devices/{id}", DeleteConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
         config.MapGet("/profiles", GetProfiles).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -60,7 +61,11 @@ public static class ConfigEndpoints
             Enabled: request.Enabled,
             ProfilePath: request.ProfilePath,
             SettingsJson: request.SettingsJson,
-            BlueprintId: request.BlueprintId);
+            BlueprintId: request.BlueprintId,
+            Mode: request.Mode,
+            SimulatedHost: request.SimulatedHost,
+            SimulatedPort: request.SimulatedPort,
+            SimulatorSettingsJson: request.SimulatorSettingsJson);
 
         try
         {
@@ -100,7 +105,11 @@ public static class ConfigEndpoints
             Enabled: request.Enabled,
             ProfilePath: request.ProfilePath,
             SettingsJson: request.SettingsJson,
-            BlueprintId: request.BlueprintId);
+            BlueprintId: request.BlueprintId,
+            Mode: request.Mode,
+            SimulatedHost: request.SimulatedHost,
+            SimulatedPort: request.SimulatedPort,
+            SimulatorSettingsJson: request.SimulatorSettingsJson);
 
         try
         {
@@ -115,6 +124,38 @@ public static class ConfigEndpoints
             return Results.Ok(saved);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or FormatException or FileNotFoundException or JsonException)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> SwitchDeviceModeAsync(
+        string id,
+        SwitchDeviceModeRequest request,
+        IDeviceManager deviceManager,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var updated = await deviceManager.SwitchModeAsync(id, request.Mode, cancellationToken).ConfigureAwait(false);
+            if (updated is null)
+            {
+                return Results.NotFound(new { error = $"Device configuration '{id}' was not found." });
+            }
+
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository, httpContext, timeProvider,
+                    "CONFIG_MODE_SWITCH", updated.Id,
+                    $"mode={updated.Mode} endpoint={(updated.Mode == DeviceOperationMode.Simulated ? $"{updated.SimulatedHost}:{updated.SimulatedPort}" : $"{updated.Host}:{updated.Port}")}",
+                    succeeded: true, cancellationToken)
+                .ConfigureAwait(false);
+
+            return Results.Ok(updated);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or FormatException)
         {
             return Results.BadRequest(new { error = ex.Message });
         }

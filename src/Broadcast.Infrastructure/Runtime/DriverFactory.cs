@@ -100,15 +100,31 @@ public sealed class DriverFactory : IDriverFactory
         ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Id);
         ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Name);
         ArgumentException.ThrowIfNullOrWhiteSpace(configuration.DriverType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Host);
 
-        if (!_registrations.TryGetValue(configuration.DriverType.Trim(), out var creator))
+        var effectiveConfig = configuration;
+        if (configuration.Mode == DeviceOperationMode.Simulated &&
+            SimulatedEndpointAllocator.SupportsProtocolSimulation(configuration.DriverType))
         {
-            throw new NotSupportedException(
-                $"Unsupported driver type '{configuration.DriverType}'. Supported types: {string.Join(", ", SupportedDriverTypes)}.");
+            var simHost = string.IsNullOrWhiteSpace(configuration.SimulatedHost)
+                ? "127.0.10.1"
+                : configuration.SimulatedHost.Trim();
+            var simPort = configuration.SimulatedPort is > 0
+                ? configuration.SimulatedPort.Value
+                : SimulatedEndpointAllocator.GetDefaultSimulatedPort(configuration.DriverType);
+            effectiveConfig = configuration with { Host = simHost, Port = simPort };
+        }
+        else
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(configuration.Host);
         }
 
-        return creator(configuration);
+        if (!_registrations.TryGetValue(effectiveConfig.DriverType.Trim(), out var creator))
+        {
+            throw new NotSupportedException(
+                $"Unsupported driver type '{effectiveConfig.DriverType}'. Supported types: {string.Join(", ", SupportedDriverTypes)}.");
+        }
+
+        return creator(effectiveConfig);
     }
 
     private IDeviceDriver CreateVideohubDriver(DeviceConfiguration config)

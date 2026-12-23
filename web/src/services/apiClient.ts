@@ -13,6 +13,7 @@ import type {
   Crosspoint,
   DeviceBlueprint,
   DeviceConfiguration,
+  DeviceOperationMode,
   DeviceSummary,
   LabApplyResult,
   LabFaultRequest,
@@ -42,6 +43,9 @@ import type {
   SetTakeModeRequest,
   SignalEssence,
   SignalProbeResult,
+  SimulatorDaemonStatus,
+  SimulatorFaultPayload,
+  SimulatorWireLogPage,
   SnmpProfileSummary,
   StudioLabScenario,
   SwitcherState,
@@ -700,5 +704,52 @@ export const apiClient = {
 
   getAvailabilityMetrics(window: AvailabilityWindow = '24h'): Promise<AvailabilityMetricsReport> {
     return request(`/api/metrics/availability?window=${encodeURIComponent(window)}`);
+  },
+
+  switchDeviceMode(deviceId: string, mode: DeviceOperationMode): Promise<DeviceConfiguration> {
+    return request(`/api/config/devices/${encodeURIComponent(deviceId)}/mode`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    });
+  },
+
+  getSimulators(): Promise<SimulatorDaemonStatus> {
+    return request('/api/simulators');
+  },
+
+  getSimulatorWireLog(deviceId: string, sinceSeq = 0, limit = 100): Promise<SimulatorWireLogPage> {
+    return request(
+      `/api/simulators/${encodeURIComponent(deviceId)}/wire-log?sinceSeq=${sinceSeq}&limit=${limit}`,
+    );
+  },
+
+  clearSimulatorWireLog(deviceId: string): Promise<void> {
+    return request(`/api/simulators/${encodeURIComponent(deviceId)}/wire-log`, {
+      method: 'DELETE',
+    });
+  },
+
+  getSimulatorState(deviceId: string): Promise<Record<string, unknown>> {
+    return request(`/api/simulators/${encodeURIComponent(deviceId)}/state`);
+  },
+
+  executeSimulatorAction(
+    deviceId: string,
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    return request(`/api/simulators/${encodeURIComponent(deviceId)}/action`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  applySimulatorFault(
+    deviceId: string,
+    payload: SimulatorFaultPayload,
+  ): Promise<Record<string, unknown>> {
+    return request(`/api/simulators/${encodeURIComponent(deviceId)}/faults`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 };

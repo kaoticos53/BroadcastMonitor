@@ -90,4 +90,56 @@ describe('DeviceConfigModal — SimulatedSignalSource', () => {
     expect(parsedSettings.videoFormat).toBe('2160p50');
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
+
+  it('supports Real/Simulated dual mode fields and quick mode switching for protocol devices', async () => {
+    const user = userEvent.setup();
+    const existingSim: DeviceConfiguration = {
+      id: 'vh-mcr-1',
+      name: 'MCR Videohub',
+      driverType: 'Videohub',
+      host: '10.20.1.50',
+      port: 9990,
+      enabled: true,
+      mode: 'Simulated',
+      simulatedHost: '127.0.10.1',
+      simulatedPort: 9990,
+    };
+
+    vi.spyOn(apiClient, 'getDeviceConfigs').mockResolvedValue([existingSim]);
+    vi.spyOn(apiClient, 'getSupportedDrivers').mockResolvedValue(['Videohub']);
+    vi.spyOn(apiClient, 'getProfiles').mockResolvedValue([]);
+    vi.spyOn(apiClient, 'getCatalog').mockResolvedValue([]);
+    const createSpy = vi.spyOn(apiClient, 'createDeviceConfig').mockResolvedValue(existingSim);
+    const switchSpy = vi.spyOn(apiClient, 'switchDeviceMode').mockResolvedValue({ ...existingSim, mode: 'Real' });
+    const onChanged = vi.fn().mockResolvedValue(undefined);
+
+    render(<DeviceConfigModal open onClose={vi.fn()} onChanged={onChanged} />);
+
+    // Existing row shows simulated badge and quick Switch to Real button.
+    expect(await screen.findByText('Sim: 127.0.10.1:9990')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Switch to Real' }));
+    expect(switchSpy).toHaveBeenCalledWith('vh-mcr-1', 'Real');
+
+    // Fill a new Videohub in Simulated mode while preserving Real Host/Port.
+    await user.type(screen.getByLabelText('ID'), 'vh-mcr-2');
+    await user.type(screen.getByLabelText('Name'), 'MCR Videohub 2');
+    await user.selectOptions(screen.getByLabelText('Operation Mode'), 'Simulated');
+
+    const simHostInput = screen.getByLabelText('Simulated Bind IP');
+    const simPortInput = screen.getByLabelText('Simulated Port');
+    await user.type(screen.getByLabelText('Real Host'), '10.20.1.51');
+    await user.clear(simHostInput);
+    await user.type(simHostInput, '127.0.10.2');
+    await user.clear(simPortInput);
+    await user.type(simPortInput, '9990');
+
+    await user.click(screen.getByRole('button', { name: 'Create Device' }));
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    const payload = createSpy.mock.calls[0][0];
+    expect(payload.mode).toBe('Simulated');
+    expect(payload.host).toBe('10.20.1.51');
+    expect(payload.port).toBe(9990);
+    expect(payload.simulatedHost).toBe('127.0.10.2');
+    expect(payload.simulatedPort).toBe(9990);
+  });
 });

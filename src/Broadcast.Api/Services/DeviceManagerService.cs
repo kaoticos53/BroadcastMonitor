@@ -3,6 +3,7 @@ using System.Text.Json;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
+using Broadcast.Infrastructure.Runtime;
 
 namespace Broadcast.Api.Services;
 
@@ -10,7 +11,9 @@ public sealed class DeviceManagerService(
     IServiceScopeFactory scopeFactory,
     IDriverFactory driverFactory,
     IDeviceRegistry deviceRegistry,
-    ILogger<DeviceManagerService> logger) : BackgroundService, IDeviceManager
+    ILogger<DeviceManagerService> logger,
+    ISimulatorDaemonClient? simulatorDaemon = null,
+    IDeviceCatalogProvider? catalogProvider = null) : BackgroundService, IDeviceManager
 {
     private readonly SemaphoreSlim _operationLock = new(1, 1);
     private readonly ConcurrentDictionary<string, ManagedDevice> _managedDevices = new(StringComparer.Ordinal);
@@ -41,7 +44,7 @@ public sealed class DeviceManagerService(
 
                 try
                 {
-                    await StartOrReplaceDriverLockedAsync(config, stoppingToken).ConfigureAwait(false);
+                    await StartOrReplaceDriverLockedAsync(config, enabledConfigs, stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -69,15 +72,14 @@ public sealed class DeviceManagerService(
 
         ValidateConfiguration(configuration);
 
-        var normalized = configuration with
+        IReadOnlyList<DeviceConfiguration> existingConfigs;
+        await using (var scope = scopeFactory.CreateAsyncScope())
         {
-            Id = configuration.Id.Trim(),
-            Name = configuration.Name.Trim(),
-            DriverType = configuration.DriverType.Trim(),
-            Host = configuration.Host.Trim(),
-            ProfilePath = string.IsNullOrWhiteSpace(configuration.ProfilePath) ? null : configuration.ProfilePath.Trim(),
-            SettingsJson = string.IsNullOrWhiteSpace(configuration.SettingsJson) ? null : configuration.SettingsJson.Trim()
-        };
+            var configRepo = scope.ServiceProvider.GetRequiredService<IDeviceConfigurationRepository>();
+            existingConfigs = await configRepo.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        var normalized = NormalizeConfiguration(configuration, existingConfigs);
 
         // Pre-validate driver creation before persisting when enabled so invalid configs fail cleanly.
         IDeviceDriver? candidateDriver = null;
@@ -89,6 +91,17 @@ public sealed class DeviceManagerService(
         await _operationLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (normalized.Enabled &&
+                normalized.Mode == DeviceOperationMode.Simulated &&
+                SimulatedEndpointAllocator.SupportsProtocolSimulation(normalized.DriverType))
+            {
+                await EnsureDaemonInstanceSafeAsync(normalized, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await RemoveDaemonInstanceSafeAsync(normalized.Id, cancellationToken).ConfigureAwait(false);
+            }
+
             await using (var scope = scopeFactory.CreateAsyncScope())
             {
                 var configRepo = scope.ServiceProvider.GetRequiredService<IDeviceConfigurationRepository>();
@@ -121,6 +134,39 @@ public sealed class DeviceManagerService(
         }
     }
 
+    public async Task<DeviceConfiguration?> SwitchModeAsync(
+        string deviceId,
+        DeviceOperationMode targetMode,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+
+        DeviceConfiguration? existing;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+        {
+            var configRepo = scope.ServiceProvider.GetRequiredService<IDeviceConfigurationRepository>();
+            existing = await configRepo.GetByIdAsync(deviceId.Trim(), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (existing is null)
+        {
+            return null;
+        }
+
+        if (targetMode == DeviceOperationMode.Real && string.IsNullOrWhiteSpace(existing.Host))
+        {
+            throw new ArgumentException($"Device '{existing.Id}' has no Real Host configured and cannot switch to Real mode.");
+        }
+
+        if (targetMode == DeviceOperationMode.Simulated &&
+            !SimulatedEndpointAllocator.SupportsProtocolSimulation(existing.DriverType))
+        {
+            throw new NotSupportedException($"Driver '{existing.DriverType}' does not support sidecar protocol simulation.");
+        }
+
+        return await UpsertAndApplyAsync(existing with { Mode = targetMode }, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<bool> DeleteAndStopAsync(string deviceId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
@@ -129,6 +175,7 @@ public sealed class DeviceManagerService(
         try
         {
             await StopAndRemoveManagedAsync(deviceId).ConfigureAwait(false);
+            await RemoveDaemonInstanceSafeAsync(deviceId, cancellationToken).ConfigureAwait(false);
 
             await using var scope = scopeFactory.CreateAsyncScope();
             var configRepo = scope.ServiceProvider.GetRequiredService<IDeviceConfigurationRepository>();
@@ -170,12 +217,22 @@ public sealed class DeviceManagerService(
         base.Dispose();
     }
 
-    private async Task StartOrReplaceDriverLockedAsync(DeviceConfiguration config, CancellationToken stoppingToken)
+    private async Task StartOrReplaceDriverLockedAsync(
+        DeviceConfiguration config,
+        IReadOnlyList<DeviceConfiguration> allConfigs,
+        CancellationToken stoppingToken)
     {
         await _operationLock.WaitAsync(stoppingToken).ConfigureAwait(false);
         try
         {
-            var driver = driverFactory.Create(config);
+            var normalized = NormalizeConfiguration(config, allConfigs);
+            if (normalized.Mode == DeviceOperationMode.Simulated &&
+                SimulatedEndpointAllocator.SupportsProtocolSimulation(normalized.DriverType))
+            {
+                await EnsureDaemonInstanceSafeAsync(normalized, stoppingToken).ConfigureAwait(false);
+            }
+
+            var driver = driverFactory.Create(normalized);
 
             await using (var scope = scopeFactory.CreateAsyncScope())
             {
@@ -183,12 +240,82 @@ public sealed class DeviceManagerService(
                 await deviceRepo.UpsertAsync(driver.Device, stoppingToken).ConfigureAwait(false);
             }
 
-            await StopAndRemoveManagedAsync(config.Id).ConfigureAwait(false);
-            RegisterAndLaunchDriver(config.Id, driver, stoppingToken);
+            await StopAndRemoveManagedAsync(normalized.Id).ConfigureAwait(false);
+            RegisterAndLaunchDriver(normalized.Id, driver, stoppingToken);
         }
         finally
         {
             _operationLock.Release();
+        }
+    }
+
+    private async Task EnsureDaemonInstanceSafeAsync(DeviceConfiguration config, CancellationToken cancellationToken)
+    {
+        if (simulatorDaemon is null)
+        {
+            return;
+        }
+
+        var protocol = SimulatedEndpointAllocator.MapDriverTypeToDaemonProtocol(config.DriverType);
+        if (protocol is null)
+        {
+            return;
+        }
+
+        var bindHost = string.IsNullOrWhiteSpace(config.SimulatedHost)
+            ? "127.0.10.1"
+            : config.SimulatedHost.Trim();
+        var port = config.SimulatedPort ?? SimulatedEndpointAllocator.GetDefaultSimulatedPort(config.DriverType);
+
+        DeviceBlueprint? blueprint = null;
+        if (!string.IsNullOrWhiteSpace(config.BlueprintId) && catalogProvider is not null)
+        {
+            try
+            {
+                blueprint = await catalogProvider.GetByIdAsync(config.BlueprintId, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                blueprint = null;
+            }
+        }
+
+        var optionsJson = SimulatedEndpointAllocator.BuildSimulatorOptionsJson(config, blueprint);
+        var result = await simulatorDaemon.EnsureInstanceAsync(
+            new SimulatorProvisionRequest(config.Id, protocol, bindHost, port, optionsJson),
+            cancellationToken).ConfigureAwait(false);
+
+        if (!result.Ok)
+        {
+            if (result.DaemonOffline)
+            {
+                logger.LogWarning(
+                    "Simulator daemon is offline; device '{DeviceId}' ({Protocol}) will attempt to connect to {Host}:{Port} once available.",
+                    config.Id, protocol, bindHost, port);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Failed to provision simulator instance for '{DeviceId}': {Error}",
+                    config.Id, result.Error);
+            }
+        }
+    }
+
+    private async Task RemoveDaemonInstanceSafeAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        if (simulatorDaemon is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await simulatorDaemon.RemoveInstanceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Ignoring daemon removal failure for '{DeviceId}'.", deviceId);
         }
     }
 
@@ -209,7 +336,7 @@ public sealed class DeviceManagerService(
         try
         {
             await driver.StartAsync(cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Started device driver '{DeviceId}' ({Protocol}).", deviceId, driver.Device.Protocol);
+            logger.LogInformation("Started device driver '{DeviceId}' ({Protocol}) -> {Endpoint}.", deviceId, driver.Device.Protocol, driver.Device.Endpoint);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -254,6 +381,33 @@ public sealed class DeviceManagerService(
         }
     }
 
+    private static DeviceConfiguration NormalizeConfiguration(
+        DeviceConfiguration configuration,
+        IReadOnlyList<DeviceConfiguration> existingConfigs)
+    {
+        var normalized = configuration with
+        {
+            Id = configuration.Id.Trim(),
+            Name = configuration.Name.Trim(),
+            DriverType = configuration.DriverType.Trim(),
+            Host = configuration.Host?.Trim() ?? string.Empty,
+            ProfilePath = string.IsNullOrWhiteSpace(configuration.ProfilePath) ? null : configuration.ProfilePath.Trim(),
+            SettingsJson = string.IsNullOrWhiteSpace(configuration.SettingsJson) ? null : configuration.SettingsJson.Trim(),
+            BlueprintId = string.IsNullOrWhiteSpace(configuration.BlueprintId) ? null : configuration.BlueprintId.Trim(),
+            SimulatedHost = string.IsNullOrWhiteSpace(configuration.SimulatedHost) ? null : configuration.SimulatedHost.Trim(),
+            SimulatorSettingsJson = string.IsNullOrWhiteSpace(configuration.SimulatorSettingsJson) ? null : configuration.SimulatorSettingsJson.Trim()
+        };
+
+        if (normalized.Mode == DeviceOperationMode.Simulated &&
+            SimulatedEndpointAllocator.SupportsProtocolSimulation(normalized.DriverType))
+        {
+            var (simHost, simPort) = SimulatedEndpointAllocator.ResolveEndpoint(normalized, existingConfigs);
+            normalized = normalized with { SimulatedHost = simHost, SimulatedPort = simPort };
+        }
+
+        return normalized;
+    }
+
     private static void ValidateConfiguration(DeviceConfiguration config)
     {
         if (string.IsNullOrWhiteSpace(config.Id))
@@ -271,7 +425,11 @@ public sealed class DeviceManagerService(
             throw new ArgumentException("DriverType is required.", nameof(config));
         }
 
-        if (string.IsNullOrWhiteSpace(config.Host))
+        var allowsEmptyRealHost =
+            config.Mode == DeviceOperationMode.Simulated &&
+            SimulatedEndpointAllocator.SupportsProtocolSimulation(config.DriverType);
+
+        if (!allowsEmptyRealHost && string.IsNullOrWhiteSpace(config.Host))
         {
             throw new ArgumentException("Host is required.", nameof(config));
         }
@@ -281,21 +439,37 @@ public sealed class DeviceManagerService(
             throw new ArgumentOutOfRangeException(nameof(config), config.Port, "Port must be between 0 and 65535.");
         }
 
+        if (config.SimulatedPort is < 0 or > 65535)
+        {
+            throw new ArgumentOutOfRangeException(nameof(config), config.SimulatedPort, "SimulatedPort must be between 0 and 65535.");
+        }
+
         if (!string.IsNullOrWhiteSpace(config.SettingsJson))
         {
             using var _ = JsonDocument.Parse(config.SettingsJson);
         }
+
+        if (!string.IsNullOrWhiteSpace(config.SimulatorSettingsJson))
+        {
+            using var _ = JsonDocument.Parse(config.SimulatorSettingsJson);
+        }
     }
 
-    private static Device BuildPlaceholderDevice(DeviceConfiguration config) =>
-        new(
+    private static Device BuildPlaceholderDevice(DeviceConfiguration config)
+    {
+        var endpoint = config.Mode == DeviceOperationMode.Simulated && !string.IsNullOrWhiteSpace(config.SimulatedHost)
+            ? $"{config.SimulatedHost}:{config.SimulatedPort ?? 0}"
+            : $"{config.Host}:{config.Port}";
+
+        return new Device(
             Id: config.Id,
             Name: config.Name,
             DeviceType: config.DriverType,
             Protocol: config.DriverType,
-            Endpoint: $"{config.Host}:{config.Port}",
+            Endpoint: endpoint,
             ConnectionState: ConnectionState.Disconnected,
             ProfileName: config.ProfilePath);
+    }
 
     private sealed record ManagedDevice(
         IDeviceDriver Driver,

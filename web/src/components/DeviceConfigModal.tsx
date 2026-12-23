@@ -3,6 +3,7 @@ import { apiClient } from '../services/apiClient';
 import type {
   DeviceBlueprint,
   DeviceConfiguration,
+  DeviceOperationMode,
   DeviceRole,
   SnmpProfileSummary,
 } from '../types/broadcast';
@@ -96,6 +97,20 @@ function updateSignalSourceSettings(
   return JSON.stringify(next);
 }
 
+const PROTOCOL_SIMULATION_DRIVERS = new Set([
+  'Videohub',
+  'Swp08',
+  'TslUmd',
+  'HyperDeck',
+  'Nmos',
+  'EmberPlus',
+  'SnmpGeneric',
+]);
+
+function supportsProtocolSimulation(driverType: string): boolean {
+  return PROTOCOL_SIMULATION_DRIVERS.has(driverType);
+}
+
 function createEmptyForm(defaultDriver: string): DeviceConfiguration {
   return {
     id: '',
@@ -107,6 +122,10 @@ function createEmptyForm(defaultDriver: string): DeviceConfiguration {
     profilePath: '',
     settingsJson: '',
     blueprintId: '',
+    mode: 'Real',
+    simulatedHost: '',
+    simulatedPort: DEFAULT_PORTS[defaultDriver] ?? 0,
+    simulatorSettingsJson: '',
   };
 }
 
@@ -183,13 +202,18 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
   if (!open) return null;
 
   const showProfileSelect = form.driverType.toLowerCase().includes('snmp');
+  const canSimulateProtocol = supportsProtocolSimulation(form.driverType);
+  const currentMode: DeviceOperationMode = canSimulateProtocol ? (form.mode ?? 'Real') : 'Real';
 
   const handleDriverChange = (driverType: string) => {
+    const nextPort = DEFAULT_PORTS[driverType] ?? form.port;
     setForm((prev) => ({
       ...prev,
       driverType,
       host: prev.host || (driverType.startsWith('Simulated') ? 'simulated' : ''),
-      port: DEFAULT_PORTS[driverType] ?? prev.port,
+      port: nextPort,
+      mode: supportsProtocolSimulation(driverType) ? (prev.mode ?? 'Real') : 'Real',
+      simulatedPort: prev.simulatedPort || nextPort,
       profilePath: driverType.toLowerCase().includes('snmp')
         ? prev.profilePath || profiles[0]?.fileName || ''
         : '',
@@ -234,6 +258,10 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       profilePath: config.profilePath ?? '',
       settingsJson: config.settingsJson ?? '',
       blueprintId: config.blueprintId ?? '',
+      mode: config.mode ?? 'Real',
+      simulatedHost: config.simulatedHost ?? '',
+      simulatedPort: config.simulatedPort ?? DEFAULT_PORTS[config.driverType] ?? 0,
+      simulatorSettingsJson: config.simulatorSettingsJson ?? '',
     });
   };
 
@@ -258,6 +286,10 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       profilePath: showProfileSelect ? (form.profilePath?.trim() || null) : null,
       settingsJson: form.settingsJson?.trim() || null,
       blueprintId: form.blueprintId?.trim() || null,
+      mode: canSimulateProtocol ? currentMode : 'Real',
+      simulatedHost: canSimulateProtocol ? (form.simulatedHost?.trim() || null) : null,
+      simulatedPort: canSimulateProtocol && form.simulatedPort ? Number(form.simulatedPort) : null,
+      simulatorSettingsJson: canSimulateProtocol ? (form.simulatorSettingsJson?.trim() || null) : null,
     };
 
     try {
@@ -290,6 +322,18 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
     }
   };
 
+  const handleQuickSwitchMode = async (cfg: DeviceConfiguration) => {
+    const nextMode: DeviceOperationMode = cfg.mode === 'Simulated' ? 'Real' : 'Simulated';
+    setError(null);
+    try {
+      await apiClient.switchDeviceMode(cfg.id, nextMode);
+      await loadData();
+      await onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Manage device configurations">
       <div className="modal-card">
@@ -314,7 +358,10 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
               <p className="empty-state">No persistent device configurations yet.</p>
             ) : (
               <ul className="config-list">
-                {configs.map((cfg) => (
+                {configs.map((cfg) => {
+                  const rowCanSim = supportsProtocolSimulation(cfg.driverType);
+                  const isSimMode = cfg.mode === 'Simulated';
+                  return (
                   <li key={cfg.id} className={`config-item ${editingId === cfg.id ? 'selected' : ''}`}>
                     <div>
                       <div className="device-item-top">
@@ -322,11 +369,18 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                         <span className={`badge ${cfg.enabled ? 'badge-connected' : 'badge-disconnected'}`}>
                           {cfg.enabled ? 'Enabled' : 'Disabled'}
                         </span>
+                        {rowCanSim && (
+                          <span className={`badge ${isSimMode ? 'badge-info' : 'badge-secondary'}`}>
+                            {isSimMode
+                              ? `Sim: ${cfg.simulatedHost || 'auto'}:${cfg.simulatedPort || DEFAULT_PORTS[cfg.driverType] || 0}`
+                              : 'Real'}
+                          </span>
+                        )}
                       </div>
                       <div className="device-meta mono">
                         <span>{cfg.driverType}</span>
                         <span>•</span>
-                        <span>{cfg.host}:{cfg.port}</span>
+                        <span>{cfg.host || '—'}:{cfg.port}</span>
                         {cfg.driverType === 'SimulatedSignalSource' && (() => {
                           const s = parseSignalSourceSettings(cfg.settingsJson);
                           return s.signalName ? (
@@ -345,6 +399,15 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                       </div>
                     </div>
                     <div className="config-actions">
+                      {rowCanSim && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => void handleQuickSwitchMode(cfg)}
+                        >
+                          {isSimMode ? 'Switch to Real' : 'Switch to Sim'}
+                        </button>
+                      )}
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleEdit(cfg)}>
                         Edit
                       </button>
@@ -353,7 +416,8 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                       </button>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -449,28 +513,71 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
               </select>
             </label>
 
+            {canSimulateProtocol && (
+              <label>
+                Operation Mode
+                <select
+                  aria-label="Operation Mode"
+                  value={currentMode}
+                  onChange={(e) =>
+                    setForm({ ...form, mode: e.target.value as DeviceOperationMode })
+                  }
+                >
+                  <option value="Real">Real Hardware</option>
+                  <option value="Simulated">Simulated (Protocol Sidecar)</option>
+                </select>
+              </label>
+            )}
+
             <div className="form-row">
               <label>
-                Host
+                {canSimulateProtocol ? 'Real Host' : 'Host'}
                 <input
-                  required
+                  required={currentMode === 'Real'}
+                  aria-label={canSimulateProtocol ? 'Real Host' : 'Host'}
                   value={form.host}
                   onChange={(e) => setForm({ ...form, host: e.target.value })}
                   placeholder="192.168.10.150"
                 />
               </label>
               <label>
-                Port
+                {canSimulateProtocol ? 'Real Port' : 'Port'}
                 <input
                   required
                   type="number"
                   min={0}
                   max={65535}
+                  aria-label={canSimulateProtocol ? 'Real Port' : 'Port'}
                   value={form.port}
                   onChange={(e) => setForm({ ...form, port: Number(e.target.value) })}
                 />
               </label>
             </div>
+
+            {canSimulateProtocol && currentMode === 'Simulated' && (
+              <div className="form-row">
+                <label>
+                  Simulated Bind IP
+                  <input
+                    aria-label="Simulated Bind IP"
+                    value={form.simulatedHost ?? ''}
+                    onChange={(e) => setForm({ ...form, simulatedHost: e.target.value })}
+                    placeholder="auto (127.0.10.x)"
+                  />
+                </label>
+                <label>
+                  Simulated Port
+                  <input
+                    type="number"
+                    min={0}
+                    max={65535}
+                    aria-label="Simulated Port"
+                    value={form.simulatedPort ?? DEFAULT_PORTS[form.driverType] ?? 0}
+                    onChange={(e) => setForm({ ...form, simulatedPort: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            )}
 
             {showProfileSelect && (
               <label>

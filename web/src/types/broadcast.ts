@@ -204,6 +204,8 @@ export interface ConnectionStateChangedEvent {
   reason?: string | null;
 }
 
+export type DeviceOperationMode = 'Real' | 'Simulated';
+
 export interface DeviceConfiguration {
   id: string;
   name: string;
@@ -214,6 +216,10 @@ export interface DeviceConfiguration {
   profilePath?: string | null;
   settingsJson?: string | null;
   blueprintId?: string | null;
+  mode?: DeviceOperationMode;
+  simulatedHost?: string | null;
+  simulatedPort?: number | null;
+  simulatorSettingsJson?: string | null;
 }
 
 export type PortMediaType =
@@ -952,4 +958,56 @@ export interface AvailabilityMetricsReport {
   generatedAt: string;
   overallUptimePercent: number;
   devices: DeviceAvailabilitySummary[];
+}
+
+export interface SimulatorDaemonInstance {
+  id: string;
+  protocol: string;
+  bindAddress: string;
+  port: number;
+  isListening: boolean;
+  connectedClientCount: number;
+  extraLatencyMs: number;
+  forceNak: boolean;
+  timeoutNoAck: boolean;
+  packetLossPercent: number;
+  summary: string;
+}
+
+export interface SimulatorDaemonStatus {
+  available: boolean;
+  instances: SimulatorDaemonInstance[];
+  error?: string | null;
+}
+
+export interface SimulatorWireLogEntry {
+  seq: number;
+  timestamp: string;
+  direction: string;
+  remote: string;
+  summary: string;
+  rawPreview?: string | null;
+  latencyMs?: number | null;
+}
+
+export interface SimulatorWireLogPage {
+  instanceId: string;
+  latestSeq: number;
+  entries: SimulatorWireLogEntry[];
+}
+
+export interface SimulatorFaultPayload {
+  faultType:
+    | 'drop_connection'
+    | 'resume'
+    | 'latency'
+    | 'force_nak'
+    | 'timeout_no_ack'
+    | 'packet_loss'
+    | 'signal_loss'
+    | 'clear';
+  latencyMs?: number;
+  inputIndex?: number;
+  enabled?: boolean;
+  percent?: number;
 }

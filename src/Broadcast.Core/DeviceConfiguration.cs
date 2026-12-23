@@ -1,5 +1,11 @@
 namespace Broadcast.Core;
 
+public enum DeviceOperationMode
+{
+    Real = 0,
+    Simulated = 1
+}
+
 public sealed record DeviceConfiguration(
     string Id,
     string Name,
@@ -9,4 +15,8 @@ public sealed record DeviceConfiguration(
     bool Enabled = true,
     string? ProfilePath = null,
     string? SettingsJson = null,
-    string? BlueprintId = null);
+    string? BlueprintId = null,
+    DeviceOperationMode Mode = DeviceOperationMode.Real,
+    string? SimulatedHost = null,
+    int? SimulatedPort = null,
+    string? SimulatorSettingsJson = null);
