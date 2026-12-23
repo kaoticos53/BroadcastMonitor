@@ -153,14 +153,17 @@ builder.Services.AddHostedService<SwitcherTallyBridgeService>();
 builder.Services.AddHostedService<TelemetryRecorderService>();
 builder.Services.AddHostedService<RetentionCleanupService>();
 
-if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue("Simulation:Enabled", true))
+var simulationEnabled = builder.Environment.IsDevelopment()
+    && builder.Configuration.GetValue("Simulation:Enabled", false);
+
+if (simulationEnabled)
 {
     builder.Services.AddHostedService<DevelopmentSimulationHostedService>();
 }
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
+await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     dbContext.Database.EnsureCreated();
@@ -302,6 +305,12 @@ using (var scope = app.Services.CreateScope())
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
+
+    if (!simulationEnabled)
+    {
+        var topologyRepository = scope.ServiceProvider.GetRequiredService<ITopologyRepository>();
+        await CleanupRetiredDemoDevicesAsync(dbContext, topologyRepository, CancellationToken.None);
+    }
 }
 
 if (!app.Environment.IsDevelopment())
@@ -332,6 +341,69 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+static async Task CleanupRetiredDemoDevicesAsync(
+    AppDbContext dbContext,
+    ITopologyRepository topologyRepository,
+    CancellationToken cancellationToken)
+{
+    string[] retiredDemoIds = ["sim-router-1", "sim-server-1", "sim-source-1"];
+
+    var managedIds = await dbContext.DeviceConfigurations
+        .AsNoTracking()
+        .Where(c => retiredDemoIds.Contains(c.Id))
+        .Select(c => c.Id)
+        .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
+
+    var idsToRemove = retiredDemoIds
+        .Where(id => !managedIds.Contains(id))
+        .ToArray();
+
+    if (idsToRemove.Length == 0)
+    {
+        return;
+    }
+
+    var removeSet = idsToRemove.ToHashSet(StringComparer.Ordinal);
+
+    await dbContext.Devices
+        .Where(d => idsToRemove.Contains(d.Id))
+        .ExecuteDeleteAsync(cancellationToken);
+
+    await dbContext.Alarms
+        .Where(a => idsToRemove.Contains(a.DeviceId))
+        .ExecuteDeleteAsync(cancellationToken);
+
+    await dbContext.PortLabels
+        .Where(p => idsToRemove.Contains(p.DeviceId))
+        .ExecuteDeleteAsync(cancellationToken);
+
+    var summaries = await topologyRepository.ListAsync(cancellationToken);
+    foreach (var summary in summaries)
+    {
+        var layout = await topologyRepository.GetByIdAsync(summary.Id, cancellationToken);
+        if (layout is null)
+        {
+            continue;
+        }
+
+        var filteredNodes = layout.Nodes
+            .Where(n => !(n.Kind == TopologyNodeKind.Device && removeSet.Contains(n.DeviceId)))
+            .ToArray();
+
+        var filteredEdges = layout.Edges
+            .Where(e => !removeSet.Contains(e.SourceDeviceId) && !removeSet.Contains(e.TargetDeviceId))
+            .ToArray();
+
+        if (filteredNodes.Length != layout.Nodes.Count || filteredEdges.Length != layout.Edges.Count)
+        {
+            await topologyRepository.SaveAsync(
+                layout.Id,
+                layout with { Nodes = filteredNodes, Edges = filteredEdges },
+                cancellationToken);
+        }
+    }
+}
 
 static void EnsureBlueprintIdColumnExists(AppDbContext dbContext)
 {
