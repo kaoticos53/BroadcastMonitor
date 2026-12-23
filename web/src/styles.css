@@ -2337,6 +2337,16 @@ th {
   padding: 0 0.2rem;
 }
 
+.flow-port-nosig-tag {
+  font-size: 0.54rem;
+  color: var(--muted);
+  background: rgba(139, 148, 158, 0.14);
+  border: 1px solid rgba(139, 148, 158, 0.35);
+  border-radius: 3px;
+  padding: 0 0.2rem;
+  white-space: nowrap;
+}
+
 /* SIG-3 Port Technical Hover Popover */
 .port-tooltip-card {
   position: fixed;

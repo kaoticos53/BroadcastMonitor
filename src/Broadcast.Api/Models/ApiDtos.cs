@@ -79,7 +79,8 @@ public sealed record TopologyLiveStateDto(
     IReadOnlyDictionary<string, IReadOnlyList<UmdUpdate>> TalliesByDevice,
     IReadOnlyDictionary<string, IReadOnlyList<Parameter>> ParametersByDevice,
     IReadOnlyDictionary<string, RouterConfigurationSnapshot>? RouterConfigsByDevice = null,
-    IReadOnlyDictionary<string, IReadOnlyList<ResolvedPortLabel>>? ResolvedPortLabelsByDevice = null);
+    IReadOnlyDictionary<string, IReadOnlyList<ResolvedPortLabel>>? ResolvedPortLabelsByDevice = null,
+    IReadOnlyDictionary<string, IReadOnlyList<SignalEssence>>? SignalEssencesByDevice = null);
 
 public sealed record ValidateTopologyLinkRequest(
     string? SourceBlueprintId,

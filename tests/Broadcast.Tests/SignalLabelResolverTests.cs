@@ -133,7 +133,7 @@ public sealed class SignalLabelResolverTests
 
         var mvIn0 = result["mv-1"].Single(p => p.PortIndex == 0);
         Assert.True(mvIn0.IsLostOrImpacted);
-        Assert.Equal("NO SIGNAL", mvIn0.EffectiveLabel);
+        Assert.Equal("Sin señal", mvIn0.EffectiveLabel);
 
         // Unrouted port on a connected node with FollowUpstream reports UNROUTED (or NO SIGNAL if node itself is impacted).
         var cleanStates = new Dictionary<string, SignalDeviceState>
@@ -154,6 +154,68 @@ public sealed class SignalLabelResolverTests
 
         var unroutedOut2 = cleanResult["r-2"].Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 2);
         Assert.False(unroutedOut2.IsLostOrImpacted);
-        Assert.Equal("UNROUTED", unroutedOut2.EffectiveLabel);
+        Assert.Equal("Sin señal", unroutedOut2.EffectiveLabel);
+        Assert.Equal("Sin señal", cleanResult["mv-1"].Single(p => p.PortIndex == 0).EffectiveLabel);
+    }
+
+    [Fact]
+    public void ResolveTopologyPortLabels_UnconnectedRouterInputReportsNoSignal_ConnectedSourcePropagatesName()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var layout = new TopologyLayout(
+            Nodes:
+            [
+                new TopologyNodePosition("src-1", 0, 0, TopologyNodeKind.Device, "Fuente 1"),
+                new TopologyNodePosition("vh-1", 200, 0, TopologyNodeKind.Device, "Router 1")
+            ],
+            Edges:
+            [
+                new TopologyEdge("e1", "src-1", "vh-1", "SDI", SignalType.Sdi, SourcePortIndex: 0, TargetPortIndex: 0, Level: "Video")
+            ],
+            UpdatedAt: now,
+            Id: "default");
+
+        var deviceStates = new Dictionary<string, SignalDeviceState>
+        {
+            ["src-1"] = new("src-1", ConnectionState.Connected, [], []),
+            ["vh-1"] = new("vh-1", ConnectionState.Connected, [], [
+                new Crosspoint("vh-1", DestinationIndex: 0, SourceIndex: 0, Level: "Video", IsLocked: false, UpdatedAt: now),
+                new Crosspoint("vh-1", DestinationIndex: 1, SourceIndex: 1, Level: "Video", IsLocked: false, UpdatedAt: now)
+            ])
+        };
+
+        var essences = new Dictionary<(string, int), SignalEssence>
+        {
+            [("src-1", 0)] = new("src-1", 0, "CAM ESTUDIO 1", "1080p50", "3G-SDI", SignalPresence.Present, 8, -20.0, true, TallyState.Off, now)
+        };
+
+        var nativePorts = new Dictionary<string, IReadOnlyList<RouterPort>>
+        {
+            ["vh-1"] = [
+                new RouterPort(0, "IN 1", RouterPortDirection.Input, "Video", false),
+                new RouterPort(1, "IN 2", RouterPortDirection.Input, "Video", false),
+                new RouterPort(0, "OUT 1", RouterPortDirection.Output, "Video", false),
+                new RouterPort(1, "OUT 2", RouterPortDirection.Output, "Video", false)
+            ]
+        };
+
+        var result = SignalLabelResolver.ResolveTopologyPortLabels(
+            layout,
+            deviceStates,
+            essences,
+            [],
+            nativePorts);
+
+        // Source Output 0 exposes its own signal name.
+        var srcOut0 = result["src-1"].Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 0);
+        Assert.Equal("CAM ESTUDIO 1", srcOut0.TracedSourceLabel);
+
+        // Router Input 0 & Output 0 (connected to src-1) receive "CAM ESTUDIO 1".
+        Assert.Equal("CAM ESTUDIO 1", result["vh-1"].Single(p => p.Direction == RouterPortDirection.Input && p.PortIndex == 0).TracedSourceLabel);
+        Assert.Equal("CAM ESTUDIO 1", result["vh-1"].Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 0).TracedSourceLabel);
+
+        // Router Input 1 & Output 1 (nothing connected!) report null (Sin señal).
+        Assert.Null(result["vh-1"].Single(p => p.Direction == RouterPortDirection.Input && p.PortIndex == 1).TracedSourceLabel);
+        Assert.Null(result["vh-1"].Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 1).TracedSourceLabel);
     }
 }

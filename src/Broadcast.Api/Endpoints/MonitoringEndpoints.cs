@@ -187,6 +187,7 @@ public static class MonitoringEndpoints
         string deviceId,
         IDeviceRepository deviceRepository,
         IDeviceRegistry deviceRegistry,
+        IPortLabelRepository portLabelRepository,
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
@@ -197,6 +198,14 @@ public static class MonitoringEndpoints
 
         if (deletedFromDb || removedFromRegistry)
         {
+            var staleLabels = await portLabelRepository.GetByDeviceAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            foreach (var label in staleLabels)
+            {
+                await portLabelRepository
+                    .DeleteAsync(deviceId, label.Direction, label.Level, label.PortIndex, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             await AuditLogHelper.RecordAsync(
                     auditLogRepository, httpContext, timeProvider,
                     "DEVICE_DELETE", deviceId, "Deleted device",
@@ -1798,6 +1807,22 @@ public static class MonitoringEndpoints
                 .ConfigureAwait(false);
         }
 
+        if (request.Direction == RouterPortDirection.Output &&
+            cleanedLabel is not null &&
+            deviceRegistry.GetDriver(deviceId) is ISignalSourceProvider signalSource)
+        {
+            try
+            {
+                await signalSource
+                    .SetSignalNameAsync(request.PortIndex, cleanedLabel, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                // Ignore if the port index does not exist on the signal source provider.
+            }
+        }
+
         await AuditLogHelper.RecordAsync(
                 auditLogRepository,
                 httpContext,
@@ -1957,6 +1982,7 @@ public static class MonitoringEndpoints
         }
 
         IReadOnlyDictionary<string, IReadOnlyList<ResolvedPortLabel>> resolvedPortLabelsByDevice;
+        IReadOnlyDictionary<string, IReadOnlyList<SignalEssence>> signalEssencesByDevice;
         try
         {
             var effectiveTopologyId = string.IsNullOrWhiteSpace(topologyId) ? "default" : topologyId.Trim();
@@ -1971,6 +1997,13 @@ public static class MonitoringEndpoints
                     alarmRepository,
                     cancellationToken)
                 .ConfigureAwait(false);
+
+            signalEssencesByDevice = sourceEssences.Values
+                .GroupBy(e => e.SourceDeviceId, StringComparer.Ordinal)
+                .ToDictionary(
+                    g => g.Key,
+                    g => (IReadOnlyList<SignalEssence>)g.OrderBy(e => e.SourcePortIndex).ToArray(),
+                    StringComparer.Ordinal);
 
             var configs = await deviceConfigurationRepository.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             var catalog = await deviceCatalogProvider.GetAllAsync(cancellationToken).ConfigureAwait(false);
@@ -2000,6 +2033,7 @@ public static class MonitoringEndpoints
         catch
         {
             resolvedPortLabelsByDevice = new Dictionary<string, IReadOnlyList<ResolvedPortLabel>>(StringComparer.Ordinal);
+            signalEssencesByDevice = new Dictionary<string, IReadOnlyList<SignalEssence>>(StringComparer.Ordinal);
         }
 
         return Results.Ok(new TopologyLiveStateDto(
@@ -2008,7 +2042,8 @@ public static class MonitoringEndpoints
             talliesByDevice,
             parametersByDevice,
             routerConfigsByDevice,
-            resolvedPortLabelsByDevice));
+            resolvedPortLabelsByDevice,
+            signalEssencesByDevice));
     }
 
     private static async Task<IResult> GetAuditLogsAsync(

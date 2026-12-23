@@ -2,7 +2,9 @@ import type {
   Alarm,
   Crosspoint,
   DeviceSummary,
+  ResolvedPortLabel,
   RouterPort,
+  SignalEssence,
   SignalType,
   TopologyEdge,
   TopologyNodePosition,
@@ -398,4 +400,155 @@ export function computeFaultImpact(
   }
 
   return { rootCauseNodeIds, impactedNodeIds, impactedEdgeIds };
+}
+
+export interface LivePortSignal {
+  signalName: string | null;
+  isLos: boolean;
+  isOrigin: boolean;
+}
+
+export interface LivePortSignalContext {
+  edges: TopologyEdge[];
+  crosspointsByDevice: Record<string, Crosspoint[]>;
+  devicesById: Map<string, DeviceSummary>;
+  virtualNodesById: Map<string, TopologyNodePosition>;
+  signalEssencesByDevice?: Record<string, SignalEssence[]>;
+  resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
+  impactedNodeIds?: Set<string>;
+  rootCauseNodeIds?: Set<string>;
+  impactedEdgeIds?: Set<string>;
+}
+
+export function resolveLivePortSignal(
+  ctx: LivePortSignalContext,
+  deviceId: string,
+  direction: 'Input' | 'Output',
+  level: string,
+  portIndex: number,
+): LivePortSignal {
+  const incoming = new Map<string, TopologyEdge[]>();
+  for (const edge of ctx.edges) {
+    if (!isSignalEdge(edge)) continue;
+    const list = incoming.get(edge.targetDeviceId) ?? [];
+    list.push(edge);
+    incoming.set(edge.targetDeviceId, list);
+  }
+
+  const findResolved = (devId: string, dir: 'Input' | 'Output', lvl: string, idx: number) =>
+    (ctx.resolvedPortLabelsByDevice?.[devId] ?? []).find(
+      (r) =>
+        r.direction === dir &&
+        r.portIndex === idx &&
+        normalizeLevel(r.level).toLowerCase() === normalizeLevel(lvl).toLowerCase(),
+    );
+
+  const findEssence = (devId: string, idx: number) =>
+    (ctx.signalEssencesByDevice?.[devId] ?? []).find((e) => e.sourcePortIndex === idx);
+
+  const visited = new Set<string>();
+
+  const trace = (
+    nodeId: string,
+    dir: 'Input' | 'Output',
+    lvl: string,
+    idx: number,
+  ): LivePortSignal => {
+    const key = `${nodeId}|${dir}|${normalizeLevel(lvl).toLowerCase()}|${idx}`;
+    if (visited.has(key)) {
+      return { signalName: null, isLos: false, isOrigin: false };
+    }
+    visited.add(key);
+
+    const nodeImpacted =
+      Boolean(ctx.rootCauseNodeIds?.has(nodeId)) || Boolean(ctx.impactedNodeIds?.has(nodeId));
+    const device = ctx.devicesById.get(nodeId);
+    const virtualNode = ctx.virtualNodesById.get(nodeId);
+
+    // Originating signal source output.
+    if (dir === 'Output') {
+      const essence = findEssence(nodeId, idx);
+      const isSourceDevice =
+        Boolean(device?.capabilities.includes('SignalSourceProvider')) ||
+        Boolean(essence) ||
+        virtualNode?.kind === 'VirtualSource';
+
+      if (isSourceDevice) {
+        const resolved = findResolved(nodeId, 'Output', lvl, idx);
+        const lost =
+          nodeImpacted ||
+          Boolean(resolved?.isLostOrImpacted) ||
+          Boolean(
+            essence && (essence.presence === 'LossOfSignal' || !essence.syncLocked),
+          );
+        const originLabel =
+          resolved?.fixedLabel ||
+          essence?.signalName ||
+          resolved?.nativeLabel ||
+          virtualNode?.label ||
+          device?.name ||
+          `${nodeId} OUT ${idx + 1}`;
+        return { signalName: lost ? null : originLabel, isLos: lost, isOrigin: true };
+      }
+    }
+
+    // Router output follows active crosspoint to its routed input.
+    if (dir === 'Output') {
+      const xpts = ctx.crosspointsByDevice[nodeId] ?? [];
+      const hasLevelXpt = xpts.some((cp) => matchesLevel(cp.level, lvl));
+      if (hasLevelXpt) {
+        const routed = xpts.find(
+          (cp) => matchesLevel(cp.level, lvl) && cp.destinationIndex === idx,
+        );
+        if (!routed) {
+          return { signalName: null, isLos: nodeImpacted, isOrigin: false };
+        }
+        const inputLevel = lvl.toLowerCase() === 'monitoring' ? 'Video' : lvl;
+        const upstream = trace(nodeId, 'Input', inputLevel, routed.sourceIndex);
+        return {
+          signalName: nodeImpacted ? null : upstream.signalName,
+          isLos: nodeImpacted || upstream.isLos,
+          isOrigin: false,
+        };
+      }
+    }
+
+    // Follow incoming signal edge connected to this Input (or pass-through Output).
+    const inEdges = (incoming.get(nodeId) ?? [])
+      .filter((e) => edgeMatchesLevel(e, lvl))
+      .filter(
+        (e) =>
+          dir !== 'Input' ||
+          e.targetPortIndex === null ||
+          e.targetPortIndex === undefined ||
+          e.targetPortIndex === idx,
+      )
+      .sort((a, b) => {
+        const aExact = a.targetPortIndex === idx ? 0 : 1;
+        const bExact = b.targetPortIndex === idx ? 0 : 1;
+        return aExact !== bExact ? aExact - bExact : a.id.localeCompare(b.id);
+      });
+
+    for (const edge of inEdges) {
+      const edgeImpacted = Boolean(ctx.impactedEdgeIds?.has(edge.id));
+      const upstream = trace(
+        edge.sourceDeviceId,
+        'Output',
+        lvl,
+        edge.sourcePortIndex ?? 0,
+      );
+      if (upstream.signalName || upstream.isLos) {
+        const lost = nodeImpacted || edgeImpacted || upstream.isLos;
+        return {
+          signalName: lost ? null : upstream.signalName,
+          isLos: lost,
+          isOrigin: false,
+        };
+      }
+    }
+
+    return { signalName: null, isLos: nodeImpacted, isOrigin: false };
+  };
+
+  return trace(deviceId, direction, normalizeLevel(level), portIndex);
 }

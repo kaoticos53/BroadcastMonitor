@@ -2,6 +2,7 @@ using System.Text.Json;
 using Broadcast.Api.Models;
 using Broadcast.Api.Security;
 using Broadcast.Contracts;
+using Broadcast.Contracts.Events;
 using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
 using Broadcast.Infrastructure.Profiles;
@@ -38,6 +39,8 @@ public static class ConfigEndpoints
     private static async Task<IResult> CreateConfigurationAsync(
         DeviceConfigurationRequest request,
         IDeviceManager deviceManager,
+        IPortLabelRepository portLabelRepository,
+        IEventBus eventBus,
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
@@ -62,6 +65,8 @@ public static class ConfigEndpoints
         try
         {
             var saved = await deviceManager.UpsertAndApplyAsync(configuration, cancellationToken).ConfigureAwait(false);
+            await SyncSignalSourcePortLabelAsync(saved, portLabelRepository, eventBus, timeProvider, cancellationToken)
+                .ConfigureAwait(false);
             await AuditLogHelper.RecordAsync(
                     auditLogRepository, httpContext, timeProvider,
                     "CONFIG_UPSERT", saved.Id, $"driver={saved.DriverType} endpoint={saved.Host}:{saved.Port} enabled={saved.Enabled}",
@@ -79,6 +84,8 @@ public static class ConfigEndpoints
         string id,
         DeviceConfigurationRequest request,
         IDeviceManager deviceManager,
+        IPortLabelRepository portLabelRepository,
+        IEventBus eventBus,
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
@@ -98,6 +105,8 @@ public static class ConfigEndpoints
         try
         {
             var saved = await deviceManager.UpsertAndApplyAsync(configuration, cancellationToken).ConfigureAwait(false);
+            await SyncSignalSourcePortLabelAsync(saved, portLabelRepository, eventBus, timeProvider, cancellationToken)
+                .ConfigureAwait(false);
             await AuditLogHelper.RecordAsync(
                     auditLogRepository, httpContext, timeProvider,
                     "CONFIG_UPSERT", saved.Id, $"driver={saved.DriverType} endpoint={saved.Host}:{saved.Port} enabled={saved.Enabled}",
@@ -114,6 +123,8 @@ public static class ConfigEndpoints
     private static async Task<IResult> DeleteConfigurationAsync(
         string id,
         IDeviceManager deviceManager,
+        IPortLabelRepository portLabelRepository,
+        IEventBus eventBus,
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
@@ -122,6 +133,20 @@ public static class ConfigEndpoints
         var deleted = await deviceManager.DeleteAndStopAsync(id, cancellationToken).ConfigureAwait(false);
         if (deleted)
         {
+            var staleLabels = await portLabelRepository.GetByDeviceAsync(id, cancellationToken).ConfigureAwait(false);
+            foreach (var label in staleLabels)
+            {
+                await portLabelRepository
+                    .DeleteAsync(id, label.Direction, label.Level, label.PortIndex, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            if (staleLabels.Count > 0)
+            {
+                await eventBus
+                    .PublishAsync(new PortLabelChangedEvent(id, Config: null, timeProvider.GetUtcNow()), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
             await AuditLogHelper.RecordAsync(
                     auditLogRepository, httpContext, timeProvider,
                     "CONFIG_DELETE", id, "Deleted device configuration",
@@ -131,6 +156,70 @@ public static class ConfigEndpoints
         }
 
         return Results.NotFound(new { error = $"Device configuration '{id}' was not found." });
+    }
+
+    private static async Task SyncSignalSourcePortLabelAsync(
+        DeviceConfiguration saved,
+        IPortLabelRepository portLabelRepository,
+        IEventBus eventBus,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(saved.DriverType, "SimulatedSignalSource", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var signalName = ExtractSignalName(saved);
+        if (string.IsNullOrWhiteSpace(signalName))
+        {
+            return;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var config = new PortLabelConfig(
+            DeviceId: saved.Id,
+            Direction: RouterPortDirection.Output,
+            Level: "Video",
+            PortIndex: 0,
+            FixedLabel: signalName,
+            Mode: PortLabelMode.Fixed,
+            UpdatedAt: now);
+
+        await portLabelRepository.UpsertAsync(config, cancellationToken).ConfigureAwait(false);
+        await eventBus.PublishAsync(new PortLabelChangedEvent(saved.Id, config, now), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string ExtractSignalName(DeviceConfiguration config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.SettingsJson))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(config.SettingsJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (string.Equals(prop.Name, "signalName", StringComparison.OrdinalIgnoreCase) &&
+                            prop.Value.ValueKind == JsonValueKind.String)
+                        {
+                            var value = prop.Value.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(value))
+                            {
+                                return value;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Fall back to device display name if SettingsJson is invalid.
+            }
+        }
+
+        return config.Name.Trim();
     }
 
     private static IResult GetProfiles(

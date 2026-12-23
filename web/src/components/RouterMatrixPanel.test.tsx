@@ -182,8 +182,8 @@ describe('RouterMatrixPanel', () => {
     expect(table).toHaveClass('xy-table-numbers');
     expect(within(table).queryByText('CAM 1')).not.toBeInTheDocument();
     expect(within(table).queryByText('CAM 2')).not.toBeInTheDocument();
-    expect(within(table).getByTitle('IN 1: CAM 1').textContent?.trim()).toBe('1');
-    expect(within(table).getByTitle('IN 2: CAM 2').textContent?.trim()).toBe('2');
+    expect(within(table).getByTitle(/^IN 1: CAM 1/).textContent?.trim()).toBe('1');
+    expect(within(table).getByTitle(/^IN 2: CAM 2/).textContent?.trim()).toBe('2');
 
     // Routing still works with full accessible labels in # mode.
     await user.click(screen.getByRole('button', { name: 'Route CAM 2 to AUX 1' }));
@@ -235,7 +235,8 @@ describe('RouterMatrixPanel', () => {
 
     const table = screen.getByRole('table', { name: 'XY router crosspoint matrix' });
     expect(within(table).getAllByText('STUDIO A CAM 1').length).toBeGreaterThanOrEqual(2);
-    expect(within(table).getByTitle(/OUT 3: AUX 1 ← STUDIO A CAM 1/)).toBeInTheDocument();
+    expect(within(table).getAllByText('Sin señal').length).toBeGreaterThanOrEqual(1);
+    expect(within(table).getByTitle(/OUT 3: AUX 1 · ← STUDIO A CAM 1/)).toBeInTheDocument();
   });
 
   afterEach(() => {
@@ -298,7 +299,7 @@ describe('RouterMatrixPanel', () => {
       />,
     );
 
-    const header = screen.getByTitle('IN 1: CAM 1');
+    const header = screen.getByTitle(/^IN 1: CAM 1/);
     fireEvent.mouseEnter(header, { clientX: 80, clientY: 90 });
     await act(async () => {
       vi.advanceTimersByTime(260);

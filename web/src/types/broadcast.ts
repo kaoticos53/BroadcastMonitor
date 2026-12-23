@@ -605,6 +605,7 @@ export interface TopologyLiveState {
   parametersByDevice: Record<string, Parameter[]>;
   routerConfigsByDevice?: Record<string, RouterConfigurationSnapshot>;
   resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
+  signalEssencesByDevice?: Record<string, SignalEssence[]>;
 }
 
 export interface SalvoEntry {

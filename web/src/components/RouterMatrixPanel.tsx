@@ -109,14 +109,16 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
               const resolved = resolvedByKey.get(
                 makeResolvedKey('Input', input.level || selectedLevel, input.index),
               );
-              const tracedLabel = resolved?.isLostOrImpacted
-                ? 'NO SIGNAL'
-                : (resolved?.tracedSourceLabel ?? resolved?.effectiveLabel ?? formatPortMnemonic(input));
+              const tracedLabel = resolved
+                ? (resolved.isLostOrImpacted || !resolved.tracedSourceLabel
+                    ? 'Sin señal'
+                    : resolved.tracedSourceLabel)
+                : 'Sin señal';
               const colDisplay = labelMode === 'traced' ? tracedLabel : formatPortMnemonic(input);
-              const titleText = `IN ${input.index + 1}: ${input.label}${
-                resolved?.tracedSourceLabel && resolved.tracedSourceLabel !== input.label
-                  ? ` ← ${resolved.tracedSourceLabel}`
-                  : ''
+              const titleText = `IN ${input.index + 1}: ${input.label} · ${
+                resolved?.tracedSourceLabel && !resolved.isLostOrImpacted
+                  ? `← ${resolved.tracedSourceLabel}`
+                  : 'Sin señal'
               }`;
 
               return (
@@ -168,9 +170,11 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
             const resolvedOut = resolvedByKey.get(
               makeResolvedKey('Output', output.level || selectedLevel, output.index),
             );
-            const tracedOutLabel = resolvedOut?.isLostOrImpacted
-              ? 'NO SIGNAL'
-              : (resolvedOut?.tracedSourceLabel ?? resolvedOut?.effectiveLabel ?? formatPortMnemonic(output));
+            const tracedOutLabel = resolvedOut
+              ? (resolvedOut.isLostOrImpacted || !resolvedOut.tracedSourceLabel
+                  ? 'Sin señal'
+                  : resolvedOut.tracedSourceLabel)
+              : 'Sin señal';
             const rowDisplay = labelMode === 'traced' ? tracedOutLabel : formatPortMnemonic(output);
 
             return (
@@ -178,8 +182,10 @@ const XyMatrixGrid = memo(function XyMatrixGrid({
                 <th
                   scope="row"
                   className="xy-row-header"
-                  title={`OUT ${output.index + 1}: ${output.label}${
-                    resolvedOut?.tracedSourceLabel ? ` ← ${resolvedOut.tracedSourceLabel}` : ''
+                  title={`OUT ${output.index + 1}: ${output.label} · ${
+                    resolvedOut?.tracedSourceLabel && !resolvedOut.isLostOrImpacted
+                      ? `← ${resolvedOut.tracedSourceLabel}`
+                      : 'Sin señal'
                   }${isLocked ? ` (Locked: ${ownership})` : ''}`}
                   onMouseEnter={
                     onHeaderHoverStart
@@ -501,17 +507,19 @@ export function RouterMatrixPanel({
     const isLocked = xpt?.isLocked ?? output.isLocked ?? false;
     const resolvedIn = resolvedByKey.get(makeResolvedKey('Input', input.level || selectedLevel, input.index));
     const resolvedOut = resolvedByKey.get(makeResolvedKey('Output', output.level || selectedLevel, output.index));
-    const inTag =
-      resolvedIn?.tracedSourceLabel && resolvedIn.tracedSourceLabel !== input.label
-        ? `${input.label} ← ${resolvedIn.tracedSourceLabel}`
+    const inTag = resolvedIn?.tracedSourceLabel && !resolvedIn.isLostOrImpacted
+      ? `${input.label} ← ${resolvedIn.tracedSourceLabel}`
+      : resolvedPortLabels
+        ? `${input.label} · Sin señal`
         : input.label;
-    const outTag =
-      resolvedOut?.tracedSourceLabel && resolvedOut.tracedSourceLabel !== output.label
-        ? `${output.label} ← ${resolvedOut.tracedSourceLabel}`
+    const outTag = resolvedOut?.tracedSourceLabel && !resolvedOut.isLostOrImpacted
+      ? `${output.label} ← ${resolvedOut.tracedSourceLabel}`
+      : resolvedPortLabels
+        ? `${output.label} · Sin señal`
         : output.label;
     const status = isLocked ? ' [Locked]' : isActive ? ' [Active]' : '';
     return `IN ${input.index + 1} (${inTag}) → OUT ${output.index + 1} (${outTag})${status}`;
-  }, [hoveredCell, inputByIndex, outputByIndex, crosspointByDest, resolvedByKey, selectedLevel]);
+  }, [hoveredCell, inputByIndex, outputByIndex, crosspointByDest, resolvedByKey, resolvedPortLabels, selectedLevel]);
 
   const handleHoverCell = useCallback((cell: HoveredCell | null) => {
     setHoveredCell((prev) => {

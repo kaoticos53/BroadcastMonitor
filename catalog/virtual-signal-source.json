@@ -1,0 +1,33 @@
+{
+  "id": "virtual-signal-source",
+  "name": "Simulated Signal Source (1x SDI Out)",
+  "role": "Ingest",
+  "driverType": "SimulatedSignalSource",
+  "controlTransport": "Virtual",
+  "defaultPort": 0,
+  "defaultSettingsJson": "{\"signalName\":\"CAM 1\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\",\"portCount\":\"1\"}",
+  "controlProtocol": "Virtual Signal Essence Source",
+  "description": "Simulated broadcast signal generator with a single renameable 3G-SDI output carrying live signal presence, format, audio level, and sync status.",
+  "configurationGuide": "Use host 'simulated', port 0, and set Output Signal Name (e.g. 'CAM 1'). Connect SDI OUT 1 to any router or destination input in Signal Flow to propagate its signal name.",
+  "ports": [
+    {
+      "index": 0,
+      "label": "SDI OUT 1",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI 1080p50"
+    }
+  ],
+  "operations": [
+    {
+      "name": "Rename Output Signal",
+      "description": "Change the emitted signal name live from Signal Flow (right-click -> Rename Label) or API.",
+      "capability": "SignalSourceProvider"
+    },
+    {
+      "name": "Simulate Presence / Sync",
+      "description": "Toggle Live, Bars, Black, Loss of Signal (LOS), or Sync Lock from Signal Flow Inspector.",
+      "capability": "SignalSourceProvider"
+    }
+  ]
+}

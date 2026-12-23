@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Alarm, Crosspoint, DeviceSummary, TopologyEdge, TopologyNodePosition } from '../types/broadcast';
-import { computeFaultImpact, traceSignalPath } from './signalPath';
+import type { Alarm, Crosspoint, DeviceSummary, SignalEssence, TopologyEdge, TopologyNodePosition } from '../types/broadcast';
+import { computeFaultImpact, resolveLivePortSignal, traceSignalPath } from './signalPath';
 
 function makeDevice(id: string): DeviceSummary {
   return {
@@ -117,5 +117,115 @@ describe('signalPath utilities', () => {
     expect(impact.impactedEdgeIds.has('e-pwr')).toBe(true);
     expect(impact.impactedEdgeIds.has('e-sdi')).toBe(true);
     expect(impact.impactedEdgeIds.has('e-ctrl')).toBe(false);
+  });
+
+  it('resolves connected source signal name and returns null (Sin señal) for unconnected or LOS ports', () => {
+    const srcDev: DeviceSummary = {
+      id: 'src1',
+      name: 'Fuente 1',
+      deviceType: 'SignalSource',
+      protocol: 'SimulatedSignalSource',
+      endpoint: 'simulated:0',
+      connectionState: 'Connected',
+      capabilities: ['SignalSourceProvider'],
+    };
+    const rtrDev = makeDevice('vh1');
+    const edges: TopologyEdge[] = [
+      {
+        id: 'e1',
+        sourceDeviceId: 'src1',
+        targetDeviceId: 'vh1',
+        sourcePortIndex: 0,
+        targetPortIndex: 0,
+        signalType: 'Sdi',
+        level: 'Video',
+      },
+    ];
+    const crosspoints: Record<string, Crosspoint[]> = {
+      vh1: [
+        {
+          deviceId: 'vh1',
+          destinationIndex: 0,
+          sourceIndex: 0,
+          level: 'Video',
+          isLocked: false,
+          updatedAt: '2026-12-23T00:00:00Z',
+        },
+        {
+          deviceId: 'vh1',
+          destinationIndex: 1,
+          sourceIndex: 1,
+          level: 'Video',
+          isLocked: false,
+          updatedAt: '2026-12-23T00:00:00Z',
+        },
+      ],
+    };
+    const essences: Record<string, SignalEssence[]> = {
+      src1: [
+        {
+          sourceDeviceId: 'src1',
+          sourcePortIndex: 0,
+          signalName: 'CAM ESTUDIO 1',
+          videoFormat: '1080p50',
+          mediaLabel: '3G-SDI',
+          presence: 'Present',
+          audioChannels: 8,
+          audioLevelDbfs: -20,
+          syncLocked: true,
+          tallyState: 'Off',
+          updatedAt: '2026-12-23T00:00:00Z',
+        },
+      ],
+    };
+
+    const ctx = {
+      edges,
+      crosspointsByDevice: crosspoints,
+      devicesById: new Map([
+        ['src1', srcDev],
+        ['vh1', rtrDev],
+      ]),
+      virtualNodesById: new Map(),
+      signalEssencesByDevice: essences,
+    };
+
+    expect(resolveLivePortSignal(ctx, 'src1', 'Output', 'Video', 0)).toEqual({
+      signalName: 'CAM ESTUDIO 1',
+      isLos: false,
+      isOrigin: true,
+    });
+    expect(resolveLivePortSignal(ctx, 'vh1', 'Input', 'Video', 0)).toEqual({
+      signalName: 'CAM ESTUDIO 1',
+      isLos: false,
+      isOrigin: false,
+    });
+    expect(resolveLivePortSignal(ctx, 'vh1', 'Output', 'Video', 0)).toEqual({
+      signalName: 'CAM ESTUDIO 1',
+      isLos: false,
+      isOrigin: false,
+    });
+    expect(resolveLivePortSignal(ctx, 'vh1', 'Input', 'Video', 1)).toEqual({
+      signalName: null,
+      isLos: false,
+      isOrigin: false,
+    });
+    expect(resolveLivePortSignal(ctx, 'vh1', 'Output', 'Video', 1)).toEqual({
+      signalName: null,
+      isLos: false,
+      isOrigin: false,
+    });
+
+    const losCtx = {
+      ...ctx,
+      signalEssencesByDevice: {
+        src1: [{ ...essences.src1[0], presence: 'LossOfSignal' as const, syncLocked: false }],
+      },
+    };
+    expect(resolveLivePortSignal(losCtx, 'vh1', 'Output', 'Video', 0)).toEqual({
+      signalName: null,
+      isLos: true,
+      isOrigin: false,
+    });
   });
 });

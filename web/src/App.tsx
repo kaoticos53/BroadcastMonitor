@@ -10,7 +10,7 @@ import { StatusBar } from './components/StatusBar';
 import { TallyDisplayPanel } from './components/TallyDisplayPanel';
 import { TieLineRouterPanel } from './components/TieLineRouterPanel';
 import { useMonitoringHub } from './hooks/useMonitoringHub';
-import { apiClient, getAuthToken, setAuthToken } from './services/apiClient';
+import { ApiError, apiClient, getAuthToken, setAuthToken } from './services/apiClient';
 
 const AuditLogPanel = lazy(() =>
   import('./components/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })),
@@ -219,9 +219,9 @@ export function App() {
       });
   }, [loadSnapshot]);
 
-  const loadTopologyLiveState = useCallback(async () => {
+  const loadTopologyLiveState = useCallback(async (topologyId?: string) => {
     try {
-      const live = await apiClient.getTopologyLiveState();
+      const live = await apiClient.getTopologyLiveState(topologyId);
       setPortsByDevice((prev) => ({ ...prev, ...live.portsByDevice }));
       setCrosspointsByDevice((prev) => ({ ...prev, ...live.crosspointsByDevice }));
       setTalliesByDevice((prev) => ({ ...prev, ...live.talliesByDevice }));
@@ -231,6 +231,9 @@ export function App() {
       }
       if (live.resolvedPortLabelsByDevice) {
         setResolvedPortLabelsByDevice(live.resolvedPortLabelsByDevice);
+      }
+      if (live.signalEssencesByDevice) {
+        setSignalEssencesByDevice(live.signalEssencesByDevice);
       }
       return;
     } catch {
@@ -440,14 +443,31 @@ export function App() {
     setSelectedDeviceId(created.id);
   };
 
-  const handleDeleteDevice = async (deviceId: string) => {
-    await apiClient.deleteDevice(deviceId);
-    setDevices((prev) => {
-      const remaining = prev.filter((d) => d.id !== deviceId);
-      setSelectedDeviceId((curr) => (curr === deviceId ? remaining[0]?.id ?? null : curr));
-      return remaining;
-    });
-  };
+  const handleDeleteDevice = useCallback(
+    async (deviceId: string) => {
+      try {
+        await apiClient.deleteDeviceConfig(deviceId);
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) {
+          throw err;
+        }
+      }
+      try {
+        await apiClient.deleteDevice(deviceId);
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 404)) {
+          throw err;
+        }
+      }
+      setDevices((prev) => {
+        const remaining = prev.filter((d) => d.id !== deviceId);
+        setSelectedDeviceId((curr) => (curr === deviceId ? remaining[0]?.id ?? null : curr));
+        return remaining;
+      });
+      await loadTopologyLiveState();
+    },
+    [loadTopologyLiveState],
+  );
 
   const handlePollNow = async () => {
     if (!selectedDevice) return;
@@ -922,6 +942,7 @@ export function App() {
               parametersByDevice={parametersByDevice}
               routerConfigsByDevice={routerConfigByDevice}
               resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
+              signalEssencesByDevice={signalEssencesByDevice}
               authStatus={authStatus}
               topologyUpdateSeq={topologyUpdateSeq}
               signalEssenceSeq={signalEssenceSeq}
@@ -930,6 +951,7 @@ export function App() {
                 setSelectedDeviceId(deviceId);
                 setActiveView('operations');
               }}
+              onDeleteDevice={handleDeleteDevice}
               onOpenVideohubSetup={handleOpenVideohubSetup}
               onHydrateLiveState={loadTopologyLiveState}
               onQuickRoute={handleRouteForDevice}
@@ -1054,7 +1076,11 @@ export function App() {
       <DeviceConfigModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}
-        onChanged={loadSnapshot}
+        onChanged={async () => {
+          await loadSnapshot();
+          await loadTopologyLiveState();
+          setSignalEssenceSeq((n) => n + 1);
+        }}
       />
 
       {labOpen && (

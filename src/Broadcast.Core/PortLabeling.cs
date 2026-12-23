@@ -109,6 +109,10 @@ public static class SignalLabelResolver
 
         foreach (var key in customByKey.Keys) candidateKeys.Add(key);
         foreach (var key in nativeByKey.Keys) candidateKeys.Add(key);
+        foreach (var (srcDeviceId, srcPortIndex) in sourceEssences.Keys)
+        {
+            candidateKeys.Add(MakeKey(srcDeviceId, RouterPortDirection.Output, "Video", srcPortIndex));
+        }
 
         if (blueprintsByDevice is not null)
         {
@@ -173,7 +177,7 @@ public static class SignalLabelResolver
                          impact.ImpactedNodeIds.Contains(key.DeviceId);
 
             var effectiveLabel = mode == PortLabelMode.FollowUpstream
-                ? (isLost ? "NO SIGNAL" : (trace.Label ?? "UNROUTED"))
+                ? (isLost || trace.Label is null ? "Sin señal" : trace.Label)
                 : localLabel;
 
             var resolved = new ResolvedPortLabel(
@@ -262,6 +266,31 @@ public static class SignalLabelResolver
         var nodeImpacted = impact.RootCauseNodeIds.Contains(deviceId) ||
                            impact.ImpactedNodeIds.Contains(deviceId);
 
+        // Originating signal source output (SimulatedSignalSource or VirtualSource).
+        if (direction == RouterPortDirection.Output)
+        {
+            var hasEssence = sourceEssences.TryGetValue((deviceId, portIndex), out var directEssence);
+            var isVirtualSource = nodesById.TryGetValue(deviceId, out var nodeMeta) &&
+                                  nodeMeta.Kind == TopologyNodeKind.VirtualSource;
+            if (hasEssence || isVirtualSource)
+            {
+                var srcOriginLabel = ResolveOriginLabel(
+                    deviceId,
+                    direction,
+                    level,
+                    portIndex,
+                    nodesById,
+                    sourceEssences,
+                    customByKey,
+                    nativeByKey,
+                    blueprintByKey,
+                    out var srcEssenceLost);
+                var lost = nodeImpacted || srcEssenceLost ||
+                           (directEssence is not null && (directEssence.Presence == SignalPresence.LossOfSignal || !directEssence.SyncLocked));
+                return new TraceOutcome(lost ? null : srcOriginLabel, deviceId, portIndex, lost);
+            }
+        }
+
         // If we are on a router Output port and crosspoints exist on this level, follow the active crosspoint first.
         if (direction == RouterPortDirection.Output)
         {
@@ -305,23 +334,8 @@ public static class SignalLabelResolver
                     return fromInput with { IsLostOrImpacted = fromInput.IsLostOrImpacted || nodeImpacted };
                 }
 
-                // Unconnected router input acts as the traced origin for this router output.
-                var inputLabel = ResolveOriginLabel(
-                    deviceId,
-                    RouterPortDirection.Input,
-                    inputLevel,
-                    routed.SourceIndex,
-                    nodesById,
-                    sourceEssences,
-                    customByKey,
-                    nativeByKey,
-                    blueprintByKey,
-                    out var inputEssenceLost);
-                return new TraceOutcome(
-                    inputLabel,
-                    deviceId,
-                    routed.SourceIndex,
-                    nodeImpacted || inputEssenceLost);
+                // Connected-only tracing: an unconnected router input carries NO arriving signal.
+                return new TraceOutcome(null, null, null, nodeImpacted);
             }
         }
 
@@ -378,12 +392,14 @@ public static class SignalLabelResolver
             }
         }
 
-        // No further incoming edge: if this is the starting call, it has no upstream source to trace.
-        if (isOriginCall)
+        // An unconnected Input port (or starting call without upstream source) carries NO signal.
+        if (isOriginCall || direction == RouterPortDirection.Input)
         {
             return null;
         }
 
+        // Only consider non-router Output ports with no incoming edges as origins if they are actually emitting from a device.
+        // Wait: preserve fallback for plain camera/device Output ports connected via topology edge (e.g. cam-1 Output 0 -> vh-a Input 2).
         var originLabel = ResolveOriginLabel(
             deviceId,
             direction,

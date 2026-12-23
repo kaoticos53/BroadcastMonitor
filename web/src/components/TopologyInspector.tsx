@@ -44,6 +44,7 @@ interface TopologyInspectorProps {
   onTraceEdge: (edgeId: string) => void;
   onClearTrace: () => void;
   onInspectDevice: (deviceId: string) => void;
+  onDeleteDevice?: (deviceId: string) => Promise<void>;
   onOpenVideohubSetup?: (deviceId: string) => void;
   onQuickRoute?: (
     deviceId: string,
@@ -92,6 +93,7 @@ export function TopologyInspector({
   onTraceEdge,
   onClearTrace,
   onInspectDevice,
+  onDeleteDevice,
   onOpenVideohubSetup,
   onQuickRoute,
   onQuickToggleLock,
@@ -609,6 +611,15 @@ export function TopologyInspector({
               onClick={() => onOpenVideohubSetup(device.id)}
             >
               Open Internal Setup
+            </button>
+          )}
+          {canEdit && onDeleteDevice && (
+            <button
+              type="button"
+              className="btn btn-sm badge-critical"
+              onClick={() => void onDeleteDevice(device.id)}
+            >
+              Delete Device
             </button>
           )}
         </div>

@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Broadcast.Api.Models;
 using Broadcast.Contracts;
 using Broadcast.Contracts.Events;
+using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
 using Broadcast.Drivers.Simulation;
 using Microsoft.AspNetCore.Http.Connections;
@@ -49,12 +50,34 @@ public sealed class PortLabelApiTests : IClassFixture<AuthEnabledApiFactory>
         viewerClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", viewerToken);
         operatorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", opToken);
 
-        // Register a SimulatedVideohubDriver so we can verify SyncToHardware via IRouterConfigurationControl.
+        // Register a SimulatedSignalSourceDriver + SimulatedVideohubDriver linked src Out 0 -> vh In 0.
+        const string srcId = "src-label-test";
         const string devId = "vh-label-test";
+        var now = DateTimeOffset.UtcNow;
+        SimulatedSignalSourceDriver? sourceDriver = null;
         using (var scope = _factory.Services.CreateScope())
         {
             var registry = scope.ServiceProvider.GetRequiredService<IDeviceRegistry>();
             var eventBus = scope.ServiceProvider.GetRequiredService<IEventBus>();
+            var topoRepo = scope.ServiceProvider.GetRequiredService<ITopologyRepository>();
+
+            sourceDriver = registry.GetDriver(srcId) as SimulatedSignalSourceDriver;
+            if (sourceDriver is null)
+            {
+                sourceDriver = new SimulatedSignalSourceDriver(
+                    new Device(
+                        srcId,
+                        "Fuente Test",
+                        "SignalSource",
+                        "SimulatedSignalSource",
+                        "simulated:0",
+                        ConnectionState.Connected,
+                        Metadata: new Dictionary<string, string> { ["signalName"] = "ORIG", ["portCount"] = "1" }),
+                    eventBus);
+                await sourceDriver.StartAsync();
+                registry.Register(sourceDriver);
+            }
+
             if (registry.GetDriver(devId) is null)
             {
                 var driver = new SimulatedVideohubDriver(
@@ -69,6 +92,19 @@ public sealed class PortLabelApiTests : IClassFixture<AuthEnabledApiFactory>
                 await driver.StartAsync();
                 registry.Register(driver);
             }
+
+            await topoRepo.SaveAsync(new TopologyLayout(
+                Nodes:
+                [
+                    new TopologyNodePosition(srcId, 0, 0, TopologyNodeKind.Device, "Fuente Test"),
+                    new TopologyNodePosition(devId, 200, 0, TopologyNodeKind.Device, "Label Test VH")
+                ],
+                Edges:
+                [
+                    new TopologyEdge("e-src-vh", srcId, devId, "SDI", SignalType.Sdi, SourcePortIndex: 0, TargetPortIndex: 0, Level: "Video")
+                ],
+                UpdatedAt: now,
+                Id: "default"));
         }
 
         // Viewer is forbidden from mutating port labels.
@@ -117,12 +153,22 @@ public sealed class PortLabelApiTests : IClassFixture<AuthEnabledApiFactory>
         var ports = await viewerClient.GetFromJsonAsync<RouterPort[]>($"/api/devices/{devId}/ports", JsonOptions);
         Assert.Contains(ports!, p => p.Direction == RouterPortDirection.Input && p.Index == 0 && p.Label == "CAM STUDIO 1");
 
-        // Verify live-state exposes resolvedPortLabelsByDevice with upstream trace on Output 0 (routed from Input 0).
+        // Verify live-state exposes resolvedPortLabelsByDevice: Output 0 (connected via Input 0) has CAM STUDIO 1, Output 1 (unconnected Input 1) is null.
+        var srcRename = await operatorClient.PutAsJsonAsync(
+            $"/api/devices/{srcId}/port-labels",
+            new UpsertPortLabelConfigRequest(RouterPortDirection.Output, 0, "CAM STUDIO 1", PortLabelMode.Fixed, "Video"));
+        Assert.Equal(HttpStatusCode.OK, srcRename.StatusCode);
+
+        var essences = await sourceDriver.GetOutputEssencesAsync();
+        Assert.Equal("CAM STUDIO 1", essences[0].SignalName);
+
         var live = await viewerClient.GetFromJsonAsync<TopologyLiveStateDto>("/api/topology/live-state", JsonOptions);
         Assert.NotNull(live?.ResolvedPortLabelsByDevice);
         Assert.True(live.ResolvedPortLabelsByDevice.TryGetValue(devId, out var devLabels));
         var out0 = devLabels.Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 0 && p.Level == "Video");
+        var out1 = devLabels.Single(p => p.Direction == RouterPortDirection.Output && p.PortIndex == 1 && p.Level == "Video");
         Assert.Equal("CAM STUDIO 1", out0.TracedSourceLabel);
+        Assert.Null(out1.TracedSourceLabel);
 
         // Delete enforces RBAC (Viewer 403, Operator 204).
         var viewerDel = await viewerClient.DeleteAsync($"/api/devices/{devId}/port-labels?direction=Input&portIndex=0&level=Video");
@@ -130,5 +176,69 @@ public sealed class PortLabelApiTests : IClassFixture<AuthEnabledApiFactory>
 
         var opDel = await operatorClient.DeleteAsync($"/api/devices/{devId}/port-labels?direction=Input&portIndex=0&level=Video");
         Assert.Equal(HttpStatusCode.NoContent, opDel.StatusCode);
+    }
+
+    [Fact]
+    public async Task ManageDevices_SimulatedSignalSource_CreateEditDelete_SyncsSignalNameAndLiveState()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminToken = await LoginAsync(adminClient, "admin", "admin-pass");
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
+
+        const string srcId = "managed-cam-1";
+
+        // Create via Manage Devices (/api/config/devices).
+        var createResp = await adminClient.PostAsJsonAsync(
+            "/api/config/devices",
+            new DeviceConfigurationRequest(
+                Id: srcId,
+                Name: "Cámara Estudio 1",
+                DriverType: "SimulatedSignalSource",
+                Host: "simulated",
+                Port: 0,
+                Enabled: true,
+                ProfilePath: null,
+                SettingsJson: "{\"signalName\":\"CAM 1\",\"videoFormat\":\"1080p50\",\"mediaLabel\":\"3G-SDI\",\"portCount\":\"1\"}",
+                BlueprintId: "virtual-signal-source"));
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+
+        var live1 = await adminClient.GetFromJsonAsync<TopologyLiveStateDto>("/api/topology/live-state", JsonOptions);
+        Assert.NotNull(live1?.SignalEssencesByDevice);
+        Assert.True(live1.SignalEssencesByDevice.TryGetValue(srcId, out var ess1));
+        Assert.Equal("CAM 1", ess1[0].SignalName);
+
+        var labels1 = await adminClient.GetFromJsonAsync<PortLabelConfig[]>($"/api/devices/{srcId}/port-labels", JsonOptions);
+        Assert.Contains(labels1!, l => l.Direction == RouterPortDirection.Output && l.PortIndex == 0 && l.FixedLabel == "CAM 1");
+
+        // Edit signalName and display name via Manage Devices (PUT).
+        var updateResp = await adminClient.PutAsJsonAsync(
+            $"/api/config/devices/{srcId}",
+            new DeviceConfigurationRequest(
+                Id: srcId,
+                Name: "Generador Barras",
+                DriverType: "SimulatedSignalSource",
+                Host: "simulated",
+                Port: 0,
+                Enabled: true,
+                ProfilePath: null,
+                SettingsJson: "{\"signalName\":\"BARRAS EBU\",\"videoFormat\":\"2160p50\",\"mediaLabel\":\"3G-SDI\",\"portCount\":\"1\"}",
+                BlueprintId: "virtual-signal-source"));
+        Assert.Equal(HttpStatusCode.OK, updateResp.StatusCode);
+
+        var live2 = await adminClient.GetFromJsonAsync<TopologyLiveStateDto>("/api/topology/live-state", JsonOptions);
+        Assert.NotNull(live2?.SignalEssencesByDevice);
+        Assert.True(live2.SignalEssencesByDevice.TryGetValue(srcId, out var ess2));
+        Assert.Equal("BARRAS EBU", ess2[0].SignalName);
+        Assert.Equal("2160p50", ess2[0].VideoFormat);
+
+        var labels2 = await adminClient.GetFromJsonAsync<PortLabelConfig[]>($"/api/devices/{srcId}/port-labels", JsonOptions);
+        Assert.Contains(labels2!, l => l.Direction == RouterPortDirection.Output && l.PortIndex == 0 && l.FixedLabel == "BARRAS EBU");
+
+        // Delete removes config and cleans up stale port labels.
+        var deleteResp = await adminClient.DeleteAsync($"/api/config/devices/{srcId}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        var labelsAfterDelete = await adminClient.GetFromJsonAsync<PortLabelConfig[]>($"/api/devices/{srcId}/port-labels", JsonOptions);
+        Assert.Empty(labelsAfterDelete!);
     }
 }

@@ -10,4 +10,8 @@ public interface ISignalSourceProvider
         SignalPresence presence,
         bool syncLocked = true,
         CancellationToken cancellationToken = default);
+    Task<SignalEssence> SetSignalNameAsync(
+        int portIndex,
+        string signalName,
+        CancellationToken cancellationToken = default);
 }

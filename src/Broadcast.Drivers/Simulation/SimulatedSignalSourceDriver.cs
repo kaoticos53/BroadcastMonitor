@@ -197,6 +197,51 @@ public sealed class SimulatedSignalSourceDriver : IDeviceDriver, ISignalSourcePr
         return updated;
     }
 
+    public async Task<SignalEssence> SetSignalNameAsync(
+        int portIndex,
+        string signalName,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(signalName);
+
+        var trimmed = signalName.Trim();
+        if (trimmed.Contains('\r') || trimmed.Contains('\n'))
+        {
+            throw new ArgumentException("Signal name cannot contain newline characters.", nameof(signalName));
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        SignalEssence previous;
+        SignalEssence updated;
+
+        lock (_stateLock)
+        {
+            if (!_essences.TryGetValue(portIndex, out previous!))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(portIndex),
+                    portIndex,
+                    $"Port index {portIndex} does not exist on signal source '{_device.Id}'.");
+            }
+
+            updated = previous with
+            {
+                SignalName = trimmed,
+                UpdatedAt = now
+            };
+            _essences[portIndex] = updated;
+        }
+
+        await _eventBus.PublishAsync(
+                new SignalEssenceChangedEvent(_device.Id, updated, now, previous),
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return updated;
+    }
+
     public async Task<IReadOnlyList<Parameter>> PollParametersAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
@@ -269,6 +314,30 @@ public sealed class SimulatedSignalSourceDriver : IDeviceDriver, ISignalSourcePr
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         ArgumentNullException.ThrowIfNull(command);
+
+        if (string.Equals(command.Action, "set_signal_name", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var port = command.Arguments is not null && command.Arguments.TryGetValue("portIndex", out var rawPort) && rawPort is not null
+                    ? Convert.ToInt32(rawPort, CultureInfo.InvariantCulture)
+                    : 0;
+                var nameRaw = command.Arguments is not null && command.Arguments.TryGetValue("signalName", out var rawName)
+                    ? rawName?.ToString()
+                    : null;
+                if (string.IsNullOrWhiteSpace(nameRaw))
+                {
+                    return new CommandResult(command.Id, false, "'signalName' argument is required.", _timeProvider.GetUtcNow());
+                }
+
+                var updated = await SetSignalNameAsync(port, nameRaw, cancellationToken).ConfigureAwait(false);
+                return new CommandResult(command.Id, true, $"Signal port {port} renamed to '{updated.SignalName}'.", _timeProvider.GetUtcNow());
+            }
+            catch (Exception ex)
+            {
+                return new CommandResult(command.Id, false, ex.Message, _timeProvider.GetUtcNow());
+            }
+        }
 
         if (!string.Equals(command.Action, "set_signal", StringComparison.OrdinalIgnoreCase))
         {

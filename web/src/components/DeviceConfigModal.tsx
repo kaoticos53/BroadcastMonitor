@@ -52,6 +52,50 @@ const FALLBACK_DRIVERS = [
   'SimulatedSignalSource',
 ];
 
+function parseSignalSourceSettings(settingsJson?: string | null): {
+  signalName: string;
+  videoFormat: string;
+  mediaLabel: string;
+  portCount: string;
+  extra: Record<string, unknown>;
+} {
+  let obj: Record<string, unknown> = {};
+  if (settingsJson && settingsJson.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(settingsJson);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      obj = {};
+    }
+  }
+  return {
+    signalName: typeof obj.signalName === 'string' ? obj.signalName : '',
+    videoFormat: typeof obj.videoFormat === 'string' ? obj.videoFormat : '1080p50',
+    mediaLabel: typeof obj.mediaLabel === 'string' ? obj.mediaLabel : '3G-SDI',
+    portCount: typeof obj.portCount === 'string' || typeof obj.portCount === 'number'
+      ? String(obj.portCount)
+      : '1',
+    extra: obj,
+  };
+}
+
+function updateSignalSourceSettings(
+  settingsJson: string | null | undefined,
+  patch: { signalName?: string; videoFormat?: string },
+): string {
+  const cur = parseSignalSourceSettings(settingsJson);
+  const next: Record<string, unknown> = {
+    ...cur.extra,
+    signalName: patch.signalName ?? cur.signalName,
+    videoFormat: patch.videoFormat ?? cur.videoFormat,
+    mediaLabel: cur.mediaLabel || '3G-SDI',
+    portCount: cur.portCount || '1',
+  };
+  return JSON.stringify(next);
+}
+
 function createEmptyForm(defaultDriver: string): DeviceConfiguration {
   return {
     id: '',
@@ -149,6 +193,10 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
       profilePath: driverType.toLowerCase().includes('snmp')
         ? prev.profilePath || profiles[0]?.fileName || ''
         : '',
+      settingsJson:
+        driverType === 'SimulatedSignalSource' && !(prev.settingsJson ?? '').trim()
+          ? updateSignalSourceSettings(null, { signalName: prev.name.trim() || 'CAM 1' })
+          : prev.settingsJson,
     }));
   };
 
@@ -279,6 +327,15 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                         <span>{cfg.driverType}</span>
                         <span>•</span>
                         <span>{cfg.host}:{cfg.port}</span>
+                        {cfg.driverType === 'SimulatedSignalSource' && (() => {
+                          const s = parseSignalSourceSettings(cfg.settingsJson);
+                          return s.signalName ? (
+                            <>
+                              <span>•</span>
+                              <span>Signal: {s.signalName}</span>
+                            </>
+                          ) : null;
+                        })()}
                         {cfg.profilePath && (
                           <>
                             <span>•</span>
@@ -432,6 +489,48 @@ export function DeviceConfigModal({ open, onClose, onChanged }: DeviceConfigModa
                 </select>
               </label>
             )}
+
+            {form.driverType === 'SimulatedSignalSource' && (() => {
+              const sigSettings = parseSignalSourceSettings(form.settingsJson);
+              return (
+                <div className="form-row">
+                  <label>
+                    Output Signal Name
+                    <input
+                      value={sigSettings.signalName}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          settingsJson: updateSignalSourceSettings(form.settingsJson, {
+                            signalName: e.target.value,
+                          }),
+                        })
+                      }
+                      placeholder="CAM 1"
+                    />
+                  </label>
+                  <label>
+                    Video Format
+                    <select
+                      value={sigSettings.videoFormat}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          settingsJson: updateSignalSourceSettings(form.settingsJson, {
+                            videoFormat: e.target.value,
+                          }),
+                        })
+                      }
+                    >
+                      <option value="1080p50">1080p50</option>
+                      <option value="1080i50">1080i50</option>
+                      <option value="2160p50">2160p50</option>
+                      <option value="720p50">720p50</option>
+                    </select>
+                  </label>
+                </div>
+              );
+            })()}
 
             <label>
               Settings JSON (optional)

@@ -53,6 +53,23 @@ public sealed class DevelopmentSimulationHostedService(
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var deviceRepository = scope.ServiceProvider.GetRequiredService<IDeviceRepository>();
+            var configRepository = scope.ServiceProvider.GetRequiredService<IDeviceConfigurationRepository>();
+            var portLabelRepository = scope.ServiceProvider.GetRequiredService<IPortLabelRepository>();
+
+            // Clean up retired hardcoded demo source "sim-source-1" if not created by the user in Manage Devices.
+            var managedSource = await configRepository.GetByIdAsync("sim-source-1", stoppingToken).ConfigureAwait(false);
+            if (managedSource is null)
+            {
+                await deviceRepository.DeleteAsync("sim-source-1", stoppingToken).ConfigureAwait(false);
+                var staleLabels = await portLabelRepository.GetByDeviceAsync("sim-source-1", stoppingToken).ConfigureAwait(false);
+                foreach (var label in staleLabels)
+                {
+                    await portLabelRepository
+                        .DeleteAsync("sim-source-1", label.Direction, label.Level, label.PortIndex, stoppingToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
             await deviceRepository.UpsertAsync(routerDevice, stoppingToken).ConfigureAwait(false);
             await deviceRepository.UpsertAsync(serverDevice, stoppingToken).ConfigureAwait(false);
         }

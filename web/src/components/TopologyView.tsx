@@ -63,7 +63,12 @@ import {
   getSignalTypeStyle,
   inferSignalTypeFromPortMedia,
 } from '../utils/topologyLayout';
-import { computeFaultImpact, traceSignalPath, type TraceTarget } from '../utils/signalPath';
+import {
+  computeFaultImpact,
+  resolveLivePortSignal,
+  traceSignalPath,
+  type TraceTarget,
+} from '../utils/signalPath';
 import { formatPortMediaLabel, validatePortMediaLocal } from '../utils/portMedia';
 import {
   TopologyContextMenu,
@@ -157,6 +162,7 @@ interface InputPortDisplay {
   tracedSourceLabel?: string;
   labelMode?: PortLabelMode;
   isLostOrImpacted?: boolean;
+  liveSignalName?: string | null;
 }
 
 interface OutputPortDisplay {
@@ -174,6 +180,8 @@ interface OutputPortDisplay {
   tracedSourceLabel?: string;
   labelMode?: PortLabelMode;
   isLostOrImpacted?: boolean;
+  liveSignalName?: string | null;
+  isSignalOrigin?: boolean;
 }
 
 interface FlowNodeData extends Record<string, unknown> {
@@ -232,14 +240,16 @@ interface TopologyViewProps {
   parametersByDevice: Record<string, Parameter[]>;
   routerConfigsByDevice: Record<string, RouterConfigurationSnapshot>;
   resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
+  signalEssencesByDevice?: Record<string, SignalEssence[]>;
   authStatus: AuthStatus | null;
   kioskMode?: boolean;
   topologyUpdateSeq: number;
   signalEssenceSeq: number;
   telemetryCacheVersion?: number;
   onInspectDevice: (deviceId: string) => void;
+  onDeleteDevice?: (deviceId: string) => Promise<void>;
   onOpenVideohubSetup?: (deviceId: string) => void;
-  onHydrateLiveState: () => Promise<void>;
+  onHydrateLiveState: (topologyId?: string) => Promise<void>;
   onQuickRoute?: (
     deviceId: string,
     destinationIndex: number,
@@ -619,14 +629,18 @@ export function buildDevicePorts(
       inputPorts: sorted.map((t) => {
         const tallyColor =
           t.leftTally !== 'Off' ? t.leftTally : t.rightTally !== 'Off' ? t.rightTally : undefined;
+        const resolved = getResolved('Input', 'Video', t.index);
         return {
           index: t.index,
-          label: t.text || `UMD ${t.index}`,
+          label: resolved?.effectiveLabel || t.text || `UMD ${t.index}`,
           group: 'video',
           handleId: inputPortHandleId(t.index, 'video'),
           tallyColor,
           mediaType: 'TslUmd',
           mediaLabel: 'TSL',
+          tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+          labelMode: resolved?.mode,
+          isLostOrImpacted: resolved?.isLostOrImpacted,
         };
       }),
       outputPorts: [],
@@ -645,13 +659,17 @@ export function buildDevicePorts(
             p.mediaType === 'AcPower' ||
             p.mediaType === 'EthernetControl';
           const group: PortGroup = isAux ? 'aux' : 'video';
+          const resolved = !isAux ? getResolved('Input', 'Video', p.index) : undefined;
           return {
             index: p.index,
-            label: p.label,
+            label: resolved?.effectiveLabel ?? p.label,
             group,
             handleId: inputPortHandleId(p.index, group),
             mediaType: p.mediaType,
             mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
+            tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+            labelMode: resolved?.mode,
+            isLostOrImpacted: resolved?.isLostOrImpacted,
           };
         }),
       outputPorts: bpPorts
@@ -668,16 +686,41 @@ export function buildDevicePorts(
                   p.mediaType === 'EthernetControl'
                 ? 'aux'
                 : 'video';
+          const resolved = group === 'video' ? getResolved('Output', 'Video', p.index) : undefined;
           return {
             index: p.index,
-            label: p.label,
+            label: resolved?.effectiveLabel ?? p.label,
             group,
             handleId: outputPortHandleId(p.index, group),
             isLocked: false,
             mediaType: p.mediaType,
             mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
+            tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+            labelMode: resolved?.mode,
+            isLostOrImpacted: resolved?.isLostOrImpacted,
           };
         }),
+    };
+  }
+
+  if (device.capabilities.includes('SignalSourceProvider')) {
+    const resolved = getResolved('Output', 'Video', 0);
+    return {
+      inputPorts: [],
+      outputPorts: [
+        {
+          index: 0,
+          label: resolved?.effectiveLabel ?? 'SDI OUT 1',
+          group: 'video',
+          handleId: outputPortHandleId(0, 'video'),
+          isLocked: false,
+          mediaType: 'Sdi3G',
+          mediaLabel: '3G-SDI',
+          tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
+          labelMode: resolved?.mode,
+          isLostOrImpacted: resolved?.isLostOrImpacted,
+        },
+      ],
     };
   }
 
@@ -947,21 +990,23 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                               />
                             )}
                             <span className="flow-port-label">{inPort.label}</span>
-                            {inPort.isLostOrImpacted ? (
-                              <span className="flow-port-los-tag" title="Signal lost or impacted">
-                                LOS
-                              </span>
-                            ) : (
-                              inPort.tracedSourceLabel &&
-                              inPort.tracedSourceLabel !== inPort.label && (
+                            {(inPort.group === 'video' || inPort.group === 'monitoring') &&
+                              (inPort.isLostOrImpacted ? (
+                                <span className="flow-port-los-tag" title="Sin señal o impacto aguas arriba">
+                                  Sin señal
+                                </span>
+                              ) : inPort.liveSignalName ? (
                                 <span
                                   className="flow-port-traced-tag"
-                                  title={`Upstream source: ${inPort.tracedSourceLabel}`}
+                                  title={`Señal entrante: ${inPort.liveSignalName}`}
                                 >
-                                  ← {inPort.tracedSourceLabel}
+                                  ← {inPort.liveSignalName}
                                 </span>
-                              )
-                            )}
+                              ) : (
+                                <span className="flow-port-nosig-tag" title="Nada conectado">
+                                  Sin señal
+                                </span>
+                              ))}
                             {inHw && (
                               <span className={`port-hw-pill ${inHw.cls}`} title={inHw.title}>
                                 {inHw.text}
@@ -1052,21 +1097,27 @@ function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
                             {outPort.mediaLabel && (
                               <span className="port-media-tag">{outPort.mediaLabel}</span>
                             )}
-                            {outPort.isLostOrImpacted ? (
-                              <span className="flow-port-los-tag" title="Signal lost or impacted">
-                                LOS
-                              </span>
-                            ) : (
-                              outPort.tracedSourceLabel &&
-                              outPort.tracedSourceLabel !== outPort.label && (
+                            {(outPort.group === 'video' || outPort.group === 'monitoring') &&
+                              (outPort.isLostOrImpacted ? (
+                                <span className="flow-port-los-tag" title="Sin señal o impacto aguas arriba">
+                                  Sin señal
+                                </span>
+                              ) : outPort.liveSignalName ? (
                                 <span
                                   className="flow-port-traced-tag"
-                                  title={`Upstream source: ${outPort.tracedSourceLabel}`}
+                                  title={
+                                    outPort.isSignalOrigin
+                                      ? `Fuente de señal: ${outPort.liveSignalName}`
+                                      : `Señal saliente: ${outPort.liveSignalName}`
+                                  }
                                 >
-                                  ← {outPort.tracedSourceLabel}
+                                  {outPort.isSignalOrigin ? '●' : '→'} {outPort.liveSignalName}
                                 </span>
-                              )
-                            )}
+                              ) : (
+                                <span className="flow-port-nosig-tag" title="Sin señal conectada">
+                                  Sin señal
+                                </span>
+                              ))}
                             <span className="flow-port-label">{outPort.label}</span>
                             <span className="flow-port-index mono">{outPort.index}</span>
                             <Handle
@@ -1187,12 +1238,14 @@ function TopologyViewInner({
   parametersByDevice,
   routerConfigsByDevice,
   resolvedPortLabelsByDevice,
+  signalEssencesByDevice,
   authStatus,
   kioskMode = false,
   topologyUpdateSeq,
   signalEssenceSeq,
   telemetryCacheVersion = 0,
   onInspectDevice,
+  onDeleteDevice,
   onOpenVideohubSetup,
   onHydrateLiveState,
   onQuickRoute,
@@ -1367,6 +1420,15 @@ function TopologyViewInner({
         activePortFilter: string;
       }
     >();
+    const liveSignalCtx = {
+      edges: edgeMetas,
+      crosspointsByDevice,
+      devicesById: new Map(devices.map((d) => [d.id, d])),
+      virtualNodesById: new Map(virtualNodes.map((v) => [v.deviceId, v])),
+      signalEssencesByDevice,
+      resolvedPortLabelsByDevice,
+    };
+
     for (const device of devices) {
       const raw = buildDevicePorts(
         device,
@@ -1377,10 +1439,41 @@ function TopologyViewInner({
         routerConfigsByDevice[device.id] ?? null,
         resolvedPortLabelsByDevice?.[device.id],
       );
-      const totalPortCount = raw.inputPorts.length + raw.outputPorts.length;
+      const enrichedInputs: InputPortDisplay[] = raw.inputPorts.map((p) => {
+        if (p.group !== 'video' && p.group !== 'monitoring') return p;
+        const sig = resolveLivePortSignal(
+          liveSignalCtx,
+          device.id,
+          'Input',
+          levelFromGroup(p.group),
+          p.index,
+        );
+        return {
+          ...p,
+          liveSignalName: sig.signalName,
+          isLostOrImpacted: p.isLostOrImpacted || sig.isLos,
+        };
+      });
+      const enrichedOutputs: OutputPortDisplay[] = raw.outputPorts.map((p) => {
+        if (p.group !== 'video' && p.group !== 'monitoring') return p;
+        const sig = resolveLivePortSignal(
+          liveSignalCtx,
+          device.id,
+          'Output',
+          levelFromGroup(p.group),
+          p.index,
+        );
+        return {
+          ...p,
+          liveSignalName: sig.signalName,
+          isSignalOrigin: sig.isOrigin,
+          isLostOrImpacted: p.isLostOrImpacted || sig.isLos,
+        };
+      });
+      const totalPortCount = enrichedInputs.length + enrichedOutputs.length;
       const maxVideoIdx = Math.max(
-        ...raw.inputPorts.filter((p) => p.group === 'video').map((p) => p.index),
-        ...raw.outputPorts.filter((p) => p.group === 'video').map((p) => p.index),
+        ...enrichedInputs.filter((p) => p.group === 'video').map((p) => p.index),
+        ...enrichedOutputs.filter((p) => p.group === 'video').map((p) => p.index),
         -1,
       );
       const videoBankCount = maxVideoIdx >= 0 ? Math.ceil((maxVideoIdx + 1) / BANK_SIZE) : 0;
@@ -1404,10 +1497,10 @@ function TopologyViewInner({
       };
 
       map.set(device.id, {
-        inputPorts: raw.inputPorts.filter(matchesFilter),
-        outputPorts: raw.outputPorts.filter(matchesFilter),
-        allInputs: raw.inputPorts,
-        allOutputs: raw.outputPorts,
+        inputPorts: enrichedInputs.filter(matchesFilter),
+        outputPorts: enrichedOutputs.filter(matchesFilter),
+        allInputs: enrichedInputs,
+        allOutputs: enrichedOutputs,
         totalPortCount,
         videoBankCount,
         activePortFilter,
@@ -1416,12 +1509,15 @@ function TopologyViewInner({
     return map;
   }, [
     devices,
+    virtualNodes,
+    edgeMetas,
     portsByDevice,
     crosspointsByDevice,
     talliesByDevice,
     blueprintsByDeviceId,
     routerConfigsByDevice,
     resolvedPortLabelsByDevice,
+    signalEssencesByDevice,
     portFilterByDevice,
     connectedHandlesByNode,
   ]);
@@ -1521,6 +1617,7 @@ function TopologyViewInner({
         setSelectedEdgeId(null);
         setTraceTarget(null);
         setLoaded(true);
+        void onHydrateLiveState(topologyId);
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
         setLoaded(true);
@@ -1537,6 +1634,11 @@ function TopologyViewInner({
     void apiClient.getCatalog().then(setCatalog).catch(() => {});
     void apiClient.getDeviceConfigs().then(setDeviceConfigs).catch(() => {});
   }, [loadTopologyList, loadTopology, onHydrateLiveState]);
+
+  // Refresh device configs when Manage Devices adds/edits/deletes devices.
+  useEffect(() => {
+    void apiClient.getDeviceConfigs().then(setDeviceConfigs).catch(() => {});
+  }, [devices.length, signalEssenceSeq]);
 
   // Real-time SignalR sync when another client saves/deletes a topology.
   useEffect(() => {
@@ -1825,6 +1927,7 @@ function TopologyViewInner({
       const saved = await apiClient.saveTopologyById(activeTopologyId, payload);
       applyLayoutData(saved);
       await loadTopologyList();
+      void onHydrateLiveState(activeTopologyId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -2507,6 +2610,21 @@ function TopologyViewInner({
             onTraceEdge={(edgeId) => setTraceTarget({ kind: 'edge', edgeId })}
             onClearTrace={() => setTraceTarget(null)}
             onInspectDevice={onInspectDevice}
+            onDeleteDevice={
+              onDeleteDevice
+                ? async (deviceId) => {
+                    await onDeleteDevice(deviceId);
+                    setEdgeMetas((prev) =>
+                      prev.filter(
+                        (e) => e.sourceDeviceId !== deviceId && e.targetDeviceId !== deviceId,
+                      ),
+                    );
+                    setSelectedNodeId((curr) => (curr === deviceId ? null : curr));
+                    setDirty(true);
+                    void onHydrateLiveState(activeTopologyId);
+                  }
+                : undefined
+            }
             onOpenVideohubSetup={onOpenVideohubSetup}
             onQuickRoute={onQuickRoute}
             onQuickToggleLock={onQuickToggleLock}
