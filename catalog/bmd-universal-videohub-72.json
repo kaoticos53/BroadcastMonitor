@@ -14,1078 +14,1555 @@
       "label": "BNC IN 1",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "BNC IN 2",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "BNC IN 3",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 3,
       "label": "BNC IN 4",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 4,
       "label": "BNC IN 5",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 5,
       "label": "BNC IN 6",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 6,
       "label": "BNC IN 7",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 7,
       "label": "BNC IN 8",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 8,
       "label": "BNC IN 9",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 9,
       "label": "BNC IN 10",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 10,
       "label": "BNC IN 11",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 11,
       "label": "BNC IN 12",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 12,
       "label": "BNC IN 13",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 13,
       "label": "BNC IN 14",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 14,
       "label": "BNC IN 15",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 15,
       "label": "BNC IN 16",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 16,
       "label": "BNC IN 17",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 17,
       "label": "BNC IN 18",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 18,
       "label": "BNC IN 19",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 19,
       "label": "BNC IN 20",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 20,
       "label": "BNC IN 21",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 21,
       "label": "BNC IN 22",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 22,
       "label": "BNC IN 23",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 23,
       "label": "BNC IN 24",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 24,
       "label": "BNC IN 25",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 25,
       "label": "BNC IN 26",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 26,
       "label": "BNC IN 27",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 27,
       "label": "BNC IN 28",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 28,
       "label": "BNC IN 29",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 29,
       "label": "BNC IN 30",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 30,
       "label": "BNC IN 31",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 31,
       "label": "BNC IN 32",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 32,
       "label": "BNC IN 33",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 33,
       "label": "BNC IN 34",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 34,
       "label": "BNC IN 35",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 35,
       "label": "BNC IN 36",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 36,
       "label": "OPT IN 1",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 37,
       "label": "OPT IN 2",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 38,
       "label": "OPT IN 3",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 39,
       "label": "OPT IN 4",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 40,
       "label": "OPT IN 5",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 41,
       "label": "OPT IN 6",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 42,
       "label": "OPT IN 7",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 43,
       "label": "OPT IN 8",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 44,
       "label": "OPT IN 9",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 45,
       "label": "OPT IN 10",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 46,
       "label": "OPT IN 11",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 47,
       "label": "OPT IN 12",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 48,
       "label": "OPT IN 13",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 49,
       "label": "OPT IN 14",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 50,
       "label": "OPT IN 15",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 51,
       "label": "OPT IN 16",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 52,
       "label": "OPT IN 17",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 53,
       "label": "OPT IN 18",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 54,
       "label": "OPT IN 19",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 55,
       "label": "OPT IN 20",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 56,
       "label": "OPT IN 21",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 57,
       "label": "OPT IN 22",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 58,
       "label": "OPT IN 23",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 59,
       "label": "OPT IN 24",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 60,
       "label": "OPT IN 25",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 61,
       "label": "OPT IN 26",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 62,
       "label": "OPT IN 27",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 63,
       "label": "OPT IN 28",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 64,
       "label": "OPT IN 29",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 65,
       "label": "OPT IN 30",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 66,
       "label": "OPT IN 31",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 67,
       "label": "OPT IN 32",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 68,
       "label": "OPT IN 33",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 69,
       "label": "OPT IN 34",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 70,
       "label": "OPT IN 35",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 71,
       "label": "OPT IN 36",
       "direction": "Input",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 0,
       "label": "BNC OUT 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "BNC OUT 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "BNC OUT 3",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 3,
       "label": "BNC OUT 4",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 4,
       "label": "BNC OUT 5",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 5,
       "label": "BNC OUT 6",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 6,
       "label": "BNC OUT 7",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 7,
       "label": "BNC OUT 8",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 8,
       "label": "BNC OUT 9",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 9,
       "label": "BNC OUT 10",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 10,
       "label": "BNC OUT 11",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 11,
       "label": "BNC OUT 12",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 12,
       "label": "BNC OUT 13",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 13,
       "label": "BNC OUT 14",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 14,
       "label": "BNC OUT 15",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 15,
       "label": "BNC OUT 16",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 16,
       "label": "BNC OUT 17",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 17,
       "label": "BNC OUT 18",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 18,
       "label": "BNC OUT 19",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 19,
       "label": "BNC OUT 20",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 20,
       "label": "BNC OUT 21",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 21,
       "label": "BNC OUT 22",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 22,
       "label": "BNC OUT 23",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 23,
       "label": "BNC OUT 24",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 24,
       "label": "BNC OUT 25",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 25,
       "label": "BNC OUT 26",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 26,
       "label": "BNC OUT 27",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 27,
       "label": "BNC OUT 28",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 28,
       "label": "BNC OUT 29",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 29,
       "label": "BNC OUT 30",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 30,
       "label": "BNC OUT 31",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 31,
       "label": "BNC OUT 32",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 32,
       "label": "BNC OUT 33",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 33,
       "label": "BNC OUT 34",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 34,
       "label": "BNC OUT 35",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 35,
       "label": "BNC OUT 36",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 36,
       "label": "OPT OUT 1",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 37,
       "label": "OPT OUT 2",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 38,
       "label": "OPT OUT 3",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 39,
       "label": "OPT OUT 4",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 40,
       "label": "OPT OUT 5",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 41,
       "label": "OPT OUT 6",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 42,
       "label": "OPT OUT 7",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 43,
       "label": "OPT OUT 8",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 44,
       "label": "OPT OUT 9",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 45,
       "label": "OPT OUT 10",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 46,
       "label": "OPT OUT 11",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 47,
       "label": "OPT OUT 12",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 48,
       "label": "OPT OUT 13",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 49,
       "label": "OPT OUT 14",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 50,
       "label": "OPT OUT 15",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 51,
       "label": "OPT OUT 16",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 52,
       "label": "OPT OUT 17",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 53,
       "label": "OPT OUT 18",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 54,
       "label": "OPT OUT 19",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 55,
       "label": "OPT OUT 20",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 56,
       "label": "OPT OUT 21",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 57,
       "label": "OPT OUT 22",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 58,
       "label": "OPT OUT 23",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 59,
       "label": "OPT OUT 24",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 60,
       "label": "OPT OUT 25",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 61,
       "label": "OPT OUT 26",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 62,
       "label": "OPT OUT 27",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 63,
       "label": "OPT OUT 28",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 64,
       "label": "OPT OUT 29",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 65,
       "label": "OPT OUT 30",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 66,
       "label": "OPT OUT 31",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 67,
       "label": "OPT OUT 32",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 68,
       "label": "OPT OUT 33",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 69,
       "label": "OPT OUT 34",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 70,
       "label": "OPT OUT 35",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 71,
       "label": "OPT OUT 36",
       "direction": "Output",
       "mediaType": "OpticalSdi",
-      "protocolName": "3G-SDI Optical Fiber"
+      "protocolName": "3G-SDI Optical Fiber",
+      "acceptedMediaTypes": [
+        "OpticalSdi"
+      ]
     },
     {
       "index": 72,
       "label": "MON OUT 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI Monitoring Output"
+      "protocolName": "3G-SDI Monitoring Output",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 73,
       "label": "MON OUT 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI Monitoring Output"
+      "protocolName": "3G-SDI Monitoring Output",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 72,
       "label": "REF IN 1",
       "direction": "Input",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 74,
       "label": "RS-422 1",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 75,
       "label": "RS-422 2",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 76,
       "label": "RS-422 3",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 77,
       "label": "RS-422 4",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 73,
       "label": "ETH CTRL",
       "direction": "Input",
       "mediaType": "EthernetControl",
-      "protocolName": "Videohub TCP 9990"
+      "protocolName": "Videohub TCP 9990",
+      "acceptedMediaTypes": [
+        "EthernetControl"
+      ],
+      "allowedProtocols": [
+        "Videohub TCP 9990"
+      ]
     },
     {
       "index": 74,
       "label": "AC PSU A",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "IEC C14 AC Power"
+      "protocolName": "IEC C14 AC Power",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     },
     {
       "index": 75,
       "label": "AC PSU B",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "IEC C14 AC Power"
+      "protocolName": "IEC C14 AC Power",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     }
   ],
   "operations": [

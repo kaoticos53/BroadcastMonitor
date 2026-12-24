@@ -9,13 +9,60 @@
   "description": "Simulated broadcast studio camera emitting 3G-SDI video and embedded AES audio with Genlock and Tally return inputs.",
   "configurationGuide": "Use host 'simulated' and port 0. Connect Genlock IN to an SPG/PTP generator and 3G-SDI OUT to a routing switcher.",
   "ports": [
-    { "index": 0, "label": "GENLOCK IN", "direction": "Input", "mediaType": "Genlock", "protocolName": "Tri-Level / Black Burst" },
-    { "index": 1, "label": "TALLY IN", "direction": "Input", "mediaType": "TslUmd", "protocolName": "TSL Tally" },
-    { "index": 0, "label": "PGM SDI OUT", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI 1080p50" },
-    { "index": 1, "label": "AUDIO OUT", "direction": "Output", "mediaType": "AesAudio", "protocolName": "AES3 Digital Audio" }
+    {
+      "index": 0,
+      "label": "GENLOCK IN",
+      "direction": "Input",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level / Black Burst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
+    },
+    {
+      "index": 1,
+      "label": "TALLY IN",
+      "direction": "Input",
+      "mediaType": "TslUmd",
+      "protocolName": "TSL Tally",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL Tally"
+      ]
+    },
+    {
+      "index": 0,
+      "label": "PGM SDI OUT",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI 1080p50",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
+    },
+    {
+      "index": 1,
+      "label": "AUDIO OUT",
+      "direction": "Output",
+      "mediaType": "AesAudio",
+      "protocolName": "AES3 Digital Audio",
+      "acceptedMediaTypes": [
+        "AesAudio"
+      ]
+    }
   ],
   "operations": [
-    { "name": "Telemetry Monitoring", "description": "Monitor simulated camera sensor temperature and health status.", "capability": "TelemetryProvider" },
-    { "name": "Alarm Supervision", "description": "Raise/acknowledge simulated hardware warning alarms.", "capability": "AlarmSource" }
+    {
+      "name": "Telemetry Monitoring",
+      "description": "Monitor simulated camera sensor temperature and health status.",
+      "capability": "TelemetryProvider"
+    },
+    {
+      "name": "Alarm Supervision",
+      "description": "Raise/acknowledge simulated hardware warning alarms.",
+      "capability": "AlarmSource"
+    }
   ]
 }

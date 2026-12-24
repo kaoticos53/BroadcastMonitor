@@ -5,6 +5,7 @@ using Broadcast.Core;
 using Broadcast.Drivers.EmberPlus;
 using Broadcast.Drivers.HyperDeck;
 using Broadcast.Drivers.Nmos;
+using Broadcast.Drivers.Prtp;
 using Broadcast.Drivers.Simulation;
 using Broadcast.Drivers.Snmp;
 using Broadcast.Drivers.Swp08;
@@ -15,6 +16,7 @@ using Broadcast.Infrastructure.Profiles;
 using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
 using Broadcast.Protocols.Nmos;
+using Broadcast.Protocols.Prtp;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -67,6 +69,7 @@ public sealed class DriverFactory : IDriverFactory
         Register("Swp08", CreateSwp08Driver);
         Register("Nmos", CreateNmosDriver);
         Register("TslUmd", CreateTslUmdDriver);
+        Register("Prtp", CreatePrtpDriver);
         Register("SnmpGeneric", CreateSnmpGenericDriver);
         Register("SimulatedRouter", CreateSimulatedRouterDriver);
         Register("SimulatedTelemetry", CreateSimulatedTelemetryDriver);
@@ -325,6 +328,32 @@ public sealed class DriverFactory : IDriverFactory
             timeProvider: _timeProvider);
     }
 
+    private IDeviceDriver CreatePrtpDriver(DeviceConfiguration config)
+    {
+        var port = config.Port > 0 ? config.Port : PrtpCodec.DefaultPort;
+        var settings = ParseStringDictionary(config.SettingsJson);
+        var keyCount = ParseIntSetting(settings, "keyCount", 4, 64, defaultValue: 24);
+        var localPort = ParseIntSetting(settings, "localPort", 0, 65535, defaultValue: 0);
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: "IntercomPanel",
+            Protocol: "Prtp",
+            Endpoint: $"{config.Host}:{port}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: null,
+            Metadata: settings);
+
+        var transport = new UdpTransport(new UdpTransportOptions(config.Host, port, localPort), _timeProvider);
+        return new PrtpIntercomDriver(
+            device,
+            transport,
+            _eventBus,
+            defaultKeyCount: keyCount,
+            timeProvider: _timeProvider);
+    }
+
     private IDeviceDriver CreateSnmpGenericDriver(DeviceConfiguration config)
     {
         var profileFullPath = ResolveProfilePath(config.ProfilePath);
@@ -352,6 +381,63 @@ public sealed class DriverFactory : IDriverFactory
 
         var transport = new SnmpTransport(
             new SnmpTransportOptions(config.Host, port, community, snmpVersion),
+            _timeProvider);
+
+        return new SnmpGenericDriver(
+            device,
+            transport,
+            profile,
+            _eventBus,
+            _pollingScheduler,
+            _timeProvider);
+    }
+
+    public IDeviceDriver? CreateAuxiliarySnmpDriver(DeviceConfiguration config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        if (string.Equals(config.DriverType, "SnmpGeneric", StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(config.ProfilePath))
+        {
+            return null;
+        }
+
+        var effectiveHost = config.Mode == DeviceOperationMode.Simulated &&
+                            !string.IsNullOrWhiteSpace(config.SimulatedHost)
+            ? config.SimulatedHost
+            : config.Host;
+
+        if (string.IsNullOrWhiteSpace(effectiveHost))
+        {
+            return null;
+        }
+
+        var profileFullPath = ResolveProfilePath(config.ProfilePath);
+        var profile = _profileLoader.LoadFromFile(profileFullPath);
+        var settings = ParseStringDictionary(config.SettingsJson);
+
+        var defaultSnmpPort = profile.DefaultPort > 0 ? profile.DefaultPort : 161;
+        var snmpPort = ParseIntSetting(settings, "snmpPort", 1, 65535, defaultValue: defaultSnmpPort);
+        var community = GetOptionalSetting(settings, "snmpCommunity")
+            ?? GetOptionalSetting(settings, "community")
+            ?? "public";
+
+        var snmpVersion = string.Equals(profile.EffectiveVersion, "v1", StringComparison.OrdinalIgnoreCase)
+            ? SnmpProtocolVersion.V1
+            : SnmpProtocolVersion.V2c;
+
+        var device = new Device(
+            Id: config.Id,
+            Name: config.Name,
+            DeviceType: profile.DeviceType,
+            Protocol: "SNMP",
+            Endpoint: $"{effectiveHost}:{snmpPort}",
+            ConnectionState: ConnectionState.Disconnected,
+            ProfileName: profile.ProfileId,
+            Metadata: settings);
+
+        var transport = new SnmpTransport(
+            new SnmpTransportOptions(effectiveHost, snmpPort, community, snmpVersion),
             _timeProvider);
 
         return new SnmpGenericDriver(

@@ -36,11 +36,12 @@ export type TraceTarget =
 
 function isSignalEdge(edge: TopologyEdge): boolean {
   const sig = edge.signalType ?? 'Generic';
-  return sig !== 'Control' && sig !== 'Power' && sig !== 'Reference';
+  return sig !== 'Control' && sig !== 'Power' && sig !== 'Reference' && sig !== 'Ethernet';
 }
 
 function isFaultPropagatingEdge(edge: TopologyEdge): boolean {
-  return (edge.signalType ?? 'Generic') !== 'Control';
+  const sig = edge.signalType ?? 'Generic';
+  return sig !== 'Control' && sig !== 'Ethernet';
 }
 
 function normalizeLevel(level?: string | null): string {
@@ -415,6 +416,7 @@ export interface LivePortSignalContext {
   virtualNodesById: Map<string, TopologyNodePosition>;
   signalEssencesByDevice?: Record<string, SignalEssence[]>;
   resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
+  edgeSignals?: Record<string, SignalEssence | null>;
   impactedNodeIds?: Set<string>;
   rootCauseNodeIds?: Set<string>;
   impactedEdgeIds?: Set<string>;
@@ -544,6 +546,30 @@ export function resolveLivePortSignal(
           isOrigin: false,
         };
       }
+
+      const edgeEssence = ctx.edgeSignals?.[edge.id];
+      if (edgeEssence) {
+        const lost =
+          nodeImpacted ||
+          edgeImpacted ||
+          edgeEssence.presence === 'LossOfSignal' ||
+          !edgeEssence.syncLocked;
+        return {
+          signalName: lost ? null : edgeEssence.signalName,
+          isLos: lost,
+          isOrigin: false,
+        };
+      }
+    }
+
+    const resolved = findResolved(nodeId, dir, lvl, idx);
+    if (resolved?.tracedSourceLabel || resolved?.isLostOrImpacted) {
+      const lost = nodeImpacted || Boolean(resolved.isLostOrImpacted);
+      return {
+        signalName: lost ? null : (resolved.tracedSourceLabel ?? null),
+        isLos: lost,
+        isOrigin: false,
+      };
     }
 
     return { signalName: null, isLos: nodeImpacted, isOrigin: false };

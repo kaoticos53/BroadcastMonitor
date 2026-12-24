@@ -14,203 +14,296 @@
       "label": "6G IN 1",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 1,
       "label": "6G IN 2",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 2,
       "label": "6G IN 3",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 3,
       "label": "6G IN 4",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 4,
       "label": "6G IN 5",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 5,
       "label": "6G IN 6",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 6,
       "label": "6G IN 7",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 7,
       "label": "6G IN 8",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 8,
       "label": "6G IN 9",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 9,
       "label": "6G IN 10",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 10,
       "label": "6G IN 11",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 11,
       "label": "6G IN 12",
       "direction": "Input",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 0,
       "label": "6G OUT 1",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 1,
       "label": "6G OUT 2",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 2,
       "label": "6G OUT 3",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 3,
       "label": "6G OUT 4",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 4,
       "label": "6G OUT 5",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 5,
       "label": "6G OUT 6",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 6,
       "label": "6G OUT 7",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 7,
       "label": "6G OUT 8",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 8,
       "label": "6G OUT 9",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 9,
       "label": "6G OUT 10",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 10,
       "label": "6G OUT 11",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 11,
       "label": "6G OUT 12",
       "direction": "Output",
       "mediaType": "Sdi6G",
-      "protocolName": "6G-SDI (SMPTE ST 2081)"
+      "protocolName": "6G-SDI (SMPTE ST 2081)",
+      "acceptedMediaTypes": [
+        "Sdi6G"
+      ]
     },
     {
       "index": 12,
       "label": "REF IN",
       "direction": "Input",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 12,
       "label": "REF LOOP",
       "direction": "Output",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 13,
       "label": "RS-422 1",
       "direction": "Output",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 13,
       "label": "ETH CTRL",
       "direction": "Input",
       "mediaType": "EthernetControl",
-      "protocolName": "Videohub TCP 9990"
+      "protocolName": "Videohub TCP 9990",
+      "acceptedMediaTypes": [
+        "EthernetControl"
+      ],
+      "allowedProtocols": [
+        "Videohub TCP 9990"
+      ]
     },
     {
       "index": 14,
       "label": "AC PSU",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "IEC C14 AC Power"
+      "protocolName": "IEC C14 AC Power",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     }
   ],
   "operations": [

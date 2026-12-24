@@ -29,6 +29,7 @@ public class AppDbContext : DbContext
     public DbSet<RouterSnapshotEntity> RouterSnapshots => Set<RouterSnapshotEntity>();
     public DbSet<NotificationChannelEntity> NotificationChannels => Set<NotificationChannelEntity>();
     public DbSet<PortLabelEntity> PortLabels => Set<PortLabelEntity>();
+    public DbSet<PlantPresetEntity> PlantPresets => Set<PlantPresetEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -232,6 +233,17 @@ public class AppDbContext : DbContext
             entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
 
             entity.HasIndex(e => e.DeviceId);
+        });
+
+        modelBuilder.Entity<PlantPresetEntity>(entity =>
+        {
+            entity.ToTable("PlantPresets");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(1024);
+            entity.Property(e => e.BundleJson).IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
         });
     }
 }

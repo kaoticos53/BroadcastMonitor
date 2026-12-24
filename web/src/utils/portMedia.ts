@@ -1,4 +1,12 @@
-import type { PortBlueprint, PortCompatibilityResult, PortMediaType } from '../types/broadcast';
+import type {
+  DeviceBlueprint,
+  PortBlueprint,
+  PortCompatibilityResult,
+  PortMediaType,
+  SignalType,
+} from '../types/broadcast';
+import { SIGNAL_TYPES } from './signalPalette';
+import { inferSignalTypeFromPortMedia } from './topologyLayout';
 
 export function formatPortMediaLabel(media?: PortMediaType | null): string {
   switch (media) {
@@ -41,12 +49,108 @@ export function formatPortMediaLabel(media?: PortMediaType | null): string {
   }
 }
 
-export function validatePortMediaLocal(
+export function getAcceptedMediaTypes(port?: PortBlueprint | null): PortMediaType[] {
+  if (!port) return ['Generic'];
+  if (port.acceptedMediaTypes && port.acceptedMediaTypes.length > 0) {
+    return port.acceptedMediaTypes;
+  }
+  return [port.mediaType];
+}
+
+export function getAllowedProtocols(port?: PortBlueprint | null): string[] {
+  if (!port) return [];
+  if (port.allowedProtocols && port.allowedProtocols.length > 0) {
+    return port.allowedProtocols;
+  }
+  if (port.protocolName && port.protocolName.trim()) {
+    return [port.protocolName.trim()];
+  }
+  return [];
+}
+
+function isControlMedia(m: PortMediaType): boolean {
+  return (
+    m === 'EthernetControl' ||
+    m === 'Rs232' ||
+    m === 'Rs422' ||
+    m === 'TslUmd' ||
+    m === 'Gpi' ||
+    m === 'Ptp'
+  );
+}
+
+export function isSignalTypeCompatibleWithPort(
+  signalType: SignalType,
+  port?: PortBlueprint | null,
+): boolean {
+  if (!port || signalType === 'Generic') return true;
+  const accepted = getAcceptedMediaTypes(port);
+  if (accepted.includes('Generic')) return true;
+  return accepted.some((m) => {
+    const inferred = inferSignalTypeFromPortMedia(m, m);
+    if (inferred === signalType) return true;
+    if (
+      signalType === 'Audio' &&
+      (inferred === 'AudioAnalog' || inferred === 'AudioAes' || inferred === 'AudioDante')
+    ) {
+      return true;
+    }
+    if (
+      inferred === 'Audio' &&
+      (signalType === 'AudioAnalog' || signalType === 'AudioAes' || signalType === 'AudioDante')
+    ) {
+      return true;
+    }
+    if (signalType === 'Control' && (inferred === 'Ethernet' || inferred === 'Tally')) {
+      return true;
+    }
+    if (signalType === 'Ethernet' && inferred === 'Control') {
+      return true;
+    }
+    return false;
+  });
+}
+
+export function getCompatibleSignalTypesForPorts(
   source?: PortBlueprint | null,
   target?: PortBlueprint | null,
+): SignalType[] {
+  const filtered = SIGNAL_TYPES.filter(
+    (s) =>
+      isSignalTypeCompatibleWithPort(s, source) &&
+      isSignalTypeCompatibleWithPort(s, target),
+  );
+  return filtered.length > 0 ? filtered : ['Generic'];
+}
+
+export function getAllowedProtocolsForEdge(
+  srcBp?: DeviceBlueprint | null,
+  srcPort?: PortBlueprint | null,
+  dstBp?: DeviceBlueprint | null,
+  dstPort?: PortBlueprint | null,
+): string[] {
+  const srcList = getAllowedProtocols(srcPort);
+  const dstList = getAllowedProtocols(dstPort);
+  if (srcList.length > 0 && dstList.length > 0) {
+    const overlap = srcList.filter((sp) =>
+      dstList.some((dp) => dp.toLowerCase() === sp.toLowerCase()),
+    );
+    return overlap.length > 0 ? overlap : srcList;
+  }
+  if (srcList.length > 0) return srcList;
+  if (dstList.length > 0) return dstList;
+  const fallback: string[] = [];
+  if (srcBp?.controlProtocol) fallback.push(srcBp.controlProtocol);
+  if (dstBp?.controlProtocol && !fallback.includes(dstBp.controlProtocol)) {
+    fallback.push(dstBp.controlProtocol);
+  }
+  return fallback;
+}
+
+export function validatePortMediaPair(
+  s: PortMediaType,
+  t: PortMediaType,
 ): PortCompatibilityResult {
-  const s = source?.mediaType ?? 'Generic';
-  const t = target?.mediaType ?? 'Generic';
 
   if (s === 'Generic' || t === 'Generic' || s === t) {
     return { isCompatible: true, severity: 'Ok' };
@@ -124,4 +228,52 @@ export function validatePortMediaLocal(
     warningMessage: `Incompatible port media: ${formatPortMediaLabel(s) || s} → ${formatPortMediaLabel(t) || t}.`,
     suggestion: 'Check port protocols or use an appropriate interface converter.',
   };
+}
+
+export function validatePortMediaLocal(
+  source?: PortBlueprint | null,
+  target?: PortBlueprint | null,
+): PortCompatibilityResult {
+  const srcList = getAcceptedMediaTypes(source);
+  const dstList = getAcceptedMediaTypes(target);
+
+  const score = (r: PortCompatibilityResult) =>
+    r.severity === 'Ok' ? 4 : r.severity === 'Info' ? 3 : r.severity === 'Warning' ? 2 : 1;
+
+  let best: PortCompatibilityResult | null = null;
+  for (const s of srcList) {
+    for (const t of dstList) {
+      const candidate = validatePortMediaPair(s, t);
+      if (candidate.isCompatible && candidate.severity === 'Ok') {
+        best = candidate;
+        break;
+      }
+      if (!best || score(candidate) > score(best)) {
+        best = candidate;
+      }
+    }
+    if (best?.isCompatible && best.severity === 'Ok') break;
+  }
+
+  const mediaRes = best ?? { isCompatible: true, severity: 'Ok' };
+  if (!mediaRes.isCompatible) return mediaRes;
+
+  const srcProtocols = getAllowedProtocols(source);
+  const dstProtocols = getAllowedProtocols(target);
+  const involvesControl = srcList.some(isControlMedia) || dstList.some(isControlMedia);
+  if (involvesControl && srcProtocols.length > 0 && dstProtocols.length > 0) {
+    const overlap = srcProtocols.some((sp) =>
+      dstProtocols.some((dp) => dp.toLowerCase() === sp.toLowerCase()),
+    );
+    if (!overlap) {
+      return {
+        isCompatible: false,
+        severity: 'Error',
+        warningMessage: `Control protocol mismatch (${srcProtocols.join('/')} → ${dstProtocols.join('/')}).`,
+        suggestion: 'Use a control protocol supported by both device templates.',
+      };
+    }
+  }
+
+  return mediaRes;
 }

@@ -266,6 +266,8 @@ export interface PortBlueprint {
   mediaType: PortMediaType;
   protocolName?: string | null;
   description?: string | null;
+  acceptedMediaTypes?: PortMediaType[] | null;
+  allowedProtocols?: string[] | null;
 }
 
 export interface OperationDescriptor {
@@ -477,13 +479,54 @@ export type SignalType =
   | 'Tally'
   | 'Control'
   | 'Power'
-  | 'Reference';
+  | 'Reference'
+  | 'AudioAnalog'
+  | 'AudioAes'
+  | 'AudioDante'
+  | 'Hdmi'
+  | 'Ethernet'
+  | 'Rf';
 
 export type TopologyNodeKind =
   | 'Device'
   | 'VirtualSource'
   | 'VirtualDestination'
-  | 'Group';
+  | 'Group'
+  | 'Subsystem'
+  | 'OffPageConnector';
+
+export type TopologyViewLevel = 'Detail' | 'Macro';
+
+export interface BoundaryPortRef {
+  id: string;
+  label: string;
+  direction: RouterPortDirection;
+  signalType?: SignalType;
+  portGroup?: string | null;
+  wireLabel?: string | null;
+  offPageNodeId?: string | null;
+  targetLabel?: string | null;
+}
+
+export interface TopologyBreadcrumbItem {
+  id: string;
+  name: string;
+  viewLevel: TopologyViewLevel;
+}
+
+export interface BoundaryMismatch {
+  subsystemNodeId: string;
+  childTopologyId?: string | null;
+  boundaryPortId: string;
+  reason: string;
+}
+
+export interface TopologyHierarchyReport {
+  topologyId: string;
+  breadcrumbs: TopologyBreadcrumbItem[];
+  children: TopologySummary[];
+  boundaryMismatches: BoundaryMismatch[];
+}
 
 export interface TopologyNodePosition {
   deviceId: string;
@@ -493,6 +536,19 @@ export interface TopologyNodePosition {
   label?: string | null;
   subtitle?: string | null;
   groupId?: string | null;
+  childTopologyId?: string | null;
+  rackLocation?: string | null;
+  patchPanelRef?: string | null;
+  brand?: string | null;
+  model?: string | null;
+  width?: number | null;
+  height?: number | null;
+  boundaryPorts?: BoundaryPortRef[] | null;
+  offPageDirection?: RouterPortDirection | null;
+  offPageTargetLabel?: string | null;
+  linkedBoundaryPortId?: string | null;
+  linkedTopologyId?: string | null;
+  signalType?: SignalType | null;
 }
 
 export interface TopologyEdge {
@@ -504,6 +560,14 @@ export interface TopologyEdge {
   sourcePortIndex?: number | null;
   targetPortIndex?: number | null;
   level?: string | null;
+  wireLabel?: string | null;
+  busGroupId?: string | null;
+  portGroup?: string | null;
+  aggregatedCount?: number | null;
+  aggregatedSummary?: string | null;
+  sourceBoundaryPortId?: string | null;
+  targetBoundaryPortId?: string | null;
+  protocolName?: string | null;
 }
 
 export interface TopologyLayout {
@@ -513,6 +577,8 @@ export interface TopologyLayout {
   id?: string;
   name?: string;
   description?: string | null;
+  parentTopologyId?: string | null;
+  viewLevel?: TopologyViewLevel;
 }
 
 export interface TopologySummary {
@@ -522,6 +588,8 @@ export interface TopologySummary {
   nodeCount: number;
   edgeCount: number;
   updatedAt: string;
+  parentTopologyId?: string | null;
+  viewLevel?: TopologyViewLevel;
 }
 
 export interface SaveTopologyRequest {
@@ -529,6 +597,53 @@ export interface SaveTopologyRequest {
   edges: TopologyEdge[];
   name?: string | null;
   description?: string | null;
+  parentTopologyId?: string | null;
+  viewLevel?: TopologyViewLevel;
+}
+
+export interface PlantConfigurationBundle {
+  devices: DeviceConfiguration[];
+  topologies: TopologyLayout[];
+  portLabels: PortLabelConfig[];
+  salvos: RoutingSalvo[];
+  automationRules: AutomationRule[];
+  schemaVersion?: number;
+}
+
+export interface PlantPresetSummary {
+  id: string;
+  name: string;
+  description?: string | null;
+  deviceCount: number;
+  topologyCount: number;
+  salvoCount: number;
+  ruleCount: number;
+  updatedAt: string;
+}
+
+export interface PlantPresetApplyResult {
+  presetId: string;
+  name: string;
+  devicesApplied: number;
+  topologiesApplied: number;
+  portLabelsApplied: number;
+  salvosApplied: number;
+  rulesApplied: number;
+  warnings: string[];
+  appliedAt: string;
+}
+
+export interface SaveWorkspacePresetRequest {
+  id?: string | null;
+  name: string;
+  description?: string | null;
+}
+
+export interface ImportWorkspaceRequest {
+  bundle: PlantConfigurationBundle;
+  saveAsName?: string | null;
+  description?: string | null;
+  applyNow?: boolean;
 }
 
 export interface TopologyUpdatedEvent {
@@ -1040,4 +1155,142 @@ export interface SwitchPlantModeResult {
   dryRun: boolean;
   targetMode: DeviceOperationMode;
   items: PlantModeChangeItem[];
+}
+
+export type IntercomLedState =
+  | 'Off'
+  | 'GreenFixed'
+  | 'RedFixed'
+  | 'GreenBlink'
+  | 'RedBlink';
+
+export interface IntercomKeyState {
+  index: number;
+  label: string;
+  pressed: boolean;
+  ledState: IntercomLedState;
+}
+
+export interface IntercomPanelState {
+  deviceId: string;
+  panelName: string;
+  panelModel: string;
+  keyCount: number;
+  keys: IntercomKeyState[];
+  audioStreamActive: boolean;
+  rxAudioLevelDbfs?: number | null;
+  updatedAt?: string | null;
+}
+
+export interface IntercomStateChangedEvent {
+  deviceId: string;
+  state: IntercomPanelState;
+  occurredAt: string;
+  previousState?: IntercomPanelState | null;
+}
+
+export interface SetIntercomKeyRequest {
+  pressed: boolean;
+}
+
+export type DrcSeverity = 'Info' | 'Warning' | 'Error';
+
+export interface DrcFinding {
+  ruleCode: string;
+  severity: DrcSeverity;
+  topologyId: string;
+  topologyName: string;
+  message: string;
+  nodeId?: string | null;
+  edgeId?: string | null;
+  suggestion?: string | null;
+}
+
+export interface TopologyDrcReport {
+  errorCount: number;
+  warningCount: number;
+  infoCount: number;
+  findings: DrcFinding[];
+  generatedAt: string;
+}
+
+export type MibObjectKind = 'Node' | 'Scalar' | 'Table' | 'Row' | 'Column' | 'Notification';
+export type SnmpDataType = 'String' | 'Integer' | 'Double' | 'Boolean' | 'TimeTicks' | 'Enum';
+export type SnmpQueryMode = 'Get' | 'Walk';
+export type SnmpAlarmCondition =
+  | 'Equals'
+  | 'NotEquals'
+  | 'GreaterThan'
+  | 'LessThan'
+  | 'GreaterThanOrEqual'
+  | 'LessThanOrEqual';
+
+export interface MibParsedNode {
+  name: string;
+  oid: string;
+  moduleName: string;
+  kind: MibObjectKind;
+  suggestedDataType: SnmpDataType;
+  suggestedQueryMode: SnmpQueryMode;
+  syntax?: string | null;
+  unit?: string | null;
+  description?: string | null;
+  enumMap?: Record<string, string> | null;
+}
+
+export interface MibParseResult {
+  modules: string[];
+  nodes: MibParsedNode[];
+  warnings: string[];
+  missingModules?: string[];
+}
+
+export interface MibLibraryEntry {
+  fileName: string;
+  moduleName: string;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
+export interface SnmpAlarmRule {
+  condition: SnmpAlarmCondition;
+  threshold: string;
+  severity: AlarmSeverity;
+  message: string;
+  code?: string | null;
+}
+
+export interface SnmpMetricDefinition {
+  id: string;
+  name: string;
+  oid: string;
+  mode: SnmpQueryMode;
+  dataType: SnmpDataType;
+  scale?: number;
+  offset?: number;
+  unit?: string | null;
+  enumMap?: Record<string, string> | null;
+  alarmRule?: SnmpAlarmRule | null;
+  portIndex?: number | null;
+  portDirection?: RouterPortDirection | null;
+}
+
+export interface SnmpTrapDefinition {
+  trapOid: string;
+  name: string;
+  severity: AlarmSeverity;
+  message: string;
+  code?: string | null;
+}
+
+export interface SnmpProfile {
+  profileId: string;
+  name: string;
+  deviceType: string;
+  vendor?: string | null;
+  version: string;
+  defaultPort: number;
+  pollIntervalSeconds: number;
+  metrics: SnmpMetricDefinition[];
+  traps?: SnmpTrapDefinition[];
 }

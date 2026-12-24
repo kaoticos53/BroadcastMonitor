@@ -9,10 +9,12 @@ describe('topologyLayout utilities', () => {
     expect(inferSignalTypeFromPortMedia('OpticalSdi', 'Sdi12G')).toBe('Sdi');
     expect(inferSignalTypeFromPortMedia('Sdi12G', 'FiberSt2110')).toBe('St2110');
     expect(inferSignalTypeFromPortMedia('FiberSt2110', 'FiberSt2110')).toBe('St2110');
-    expect(inferSignalTypeFromPortMedia('AesAudio', 'Dante')).toBe('Audio');
+    expect(inferSignalTypeFromPortMedia('AesAudio', 'Dante')).toBe('AudioAes');
+    expect(inferSignalTypeFromPortMedia('Dante', 'Dante')).toBe('AudioDante');
+    expect(inferSignalTypeFromPortMedia('Madi', 'Madi')).toBe('Audio');
     expect(inferSignalTypeFromPortMedia('TslUmd', 'TslUmd')).toBe('Tally');
     expect(inferSignalTypeFromPortMedia('Rs422', 'Rs422')).toBe('Control');
-    expect(inferSignalTypeFromPortMedia('EthernetControl', 'EthernetControl')).toBe('Control');
+    expect(inferSignalTypeFromPortMedia('EthernetControl', 'EthernetControl')).toBe('Ethernet');
     expect(inferSignalTypeFromPortMedia('Genlock', 'Genlock')).toBe('Reference');
     expect(inferSignalTypeFromPortMedia('Ptp', 'Ptp')).toBe('Reference');
     expect(inferSignalTypeFromPortMedia('AcPower', 'AcPower')).toBe('Power');

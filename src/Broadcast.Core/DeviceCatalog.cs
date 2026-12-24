@@ -49,7 +49,9 @@ public sealed record PortBlueprint(
     RouterPortDirection Direction,
     PortMediaType MediaType,
     string? ProtocolName = null,
-    string? Description = null);
+    string? Description = null,
+    IReadOnlyList<PortMediaType>? AcceptedMediaTypes = null,
+    IReadOnlyList<string>? AllowedProtocols = null);
 
 public sealed record OperationDescriptor(
     string Name,
@@ -85,10 +87,85 @@ public sealed record PortCompatibilityResult(
 
 public static class PortCompatibilityValidator
 {
-    public static PortCompatibilityResult Validate(PortBlueprint? source, PortBlueprint? target) =>
-        ValidateMedia(
-            source?.MediaType ?? PortMediaType.Generic,
-            target?.MediaType ?? PortMediaType.Generic);
+    public static IReadOnlyList<PortMediaType> GetAcceptedMediaTypes(PortBlueprint? port)
+    {
+        if (port is null) return [PortMediaType.Generic];
+        if (port.AcceptedMediaTypes is { Count: > 0 }) return port.AcceptedMediaTypes;
+        return [port.MediaType];
+    }
+
+    public static IReadOnlyList<string> GetAllowedProtocols(PortBlueprint? port)
+    {
+        if (port is null) return [];
+        if (port.AllowedProtocols is { Count: > 0 }) return port.AllowedProtocols;
+        if (!string.IsNullOrWhiteSpace(port.ProtocolName)) return [port.ProtocolName.Trim()];
+        return [];
+    }
+
+    public static PortCompatibilityResult Validate(PortBlueprint? source, PortBlueprint? target)
+    {
+        var sourceMediaList = GetAcceptedMediaTypes(source);
+        var targetMediaList = GetAcceptedMediaTypes(target);
+
+        PortCompatibilityResult? bestResult = null;
+        foreach (var sMedia in sourceMediaList)
+        {
+            foreach (var tMedia in targetMediaList)
+            {
+                var candidate = ValidateMedia(sMedia, tMedia);
+                if (candidate.IsCompatible && candidate.Severity == "Ok")
+                {
+                    bestResult = candidate;
+                    break;
+                }
+                if (bestResult is null || ScoreSeverity(candidate) > ScoreSeverity(bestResult))
+                {
+                    bestResult = candidate;
+                }
+            }
+            if (bestResult is { IsCompatible: true, Severity: "Ok" }) break;
+        }
+
+        var mediaResult = bestResult ?? new PortCompatibilityResult(IsCompatible: true, Severity: "Ok");
+        if (!mediaResult.IsCompatible)
+        {
+            return mediaResult;
+        }
+
+        var sourceProtocols = GetAllowedProtocols(source);
+        var targetProtocols = GetAllowedProtocols(target);
+        if (sourceProtocols.Count > 0 && targetProtocols.Count > 0 &&
+            (IsControlPort(source) || IsControlPort(target)))
+        {
+            var overlap = sourceProtocols.Any(sp =>
+                targetProtocols.Any(tp => string.Equals(sp.Trim(), tp.Trim(), StringComparison.OrdinalIgnoreCase)));
+            if (!overlap)
+            {
+                return new PortCompatibilityResult(
+                    IsCompatible: false,
+                    Severity: "Error",
+                    WarningMessage: $"Control protocol mismatch ({string.Join("/", sourceProtocols)} → {string.Join("/", targetProtocols)}).",
+                    Suggestion: "Use a compatible control protocol supported by both device templates.");
+            }
+        }
+
+        return mediaResult;
+    }
+
+    private static int ScoreSeverity(PortCompatibilityResult r) => r.Severity switch
+    {
+        "Ok" => 4,
+        "Info" => 3,
+        "Warning" => 2,
+        _ => 1
+    };
+
+    private static bool IsControlPort(PortBlueprint? port)
+    {
+        if (port is null) return false;
+        return GetAcceptedMediaTypes(port).Any(m =>
+            m is PortMediaType.EthernetControl or PortMediaType.Rs232 or PortMediaType.Rs422 or PortMediaType.TslUmd or PortMediaType.Gpi or PortMediaType.Ptp);
+    }
 
     public static PortCompatibilityResult ValidateMedia(PortMediaType sourceMedia, PortMediaType targetMedia)
     {

@@ -14,63 +14,96 @@
       "label": "SDI IN",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 0,
       "label": "SDI OUT A",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "SDI OUT B",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "SDI MONITOR OUT",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI (SMPTE ST 424)"
+      "protocolName": "3G-SDI (SMPTE ST 424)",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "REF IN",
       "direction": "Input",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 3,
       "label": "REF OUT",
       "direction": "Output",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 2,
       "label": "RS-422 REMOTE",
       "direction": "Input",
       "mediaType": "Rs422",
-      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      "protocolName": "RS-422 / Sony 9-Pin (DB9 D-Sub)",
+      "acceptedMediaTypes": [
+        "Rs422"
+      ],
+      "allowedProtocols": [
+        "RS-422 / Sony 9-Pin (DB9 D-Sub)"
+      ]
     },
     {
       "index": 3,
       "label": "ETH CTRL",
       "direction": "Input",
       "mediaType": "EthernetControl",
-      "protocolName": "HyperDeck TCP 9993"
+      "protocolName": "HyperDeck TCP 9993",
+      "acceptedMediaTypes": [
+        "EthernetControl"
+      ],
+      "allowedProtocols": [
+        "HyperDeck TCP 9993"
+      ]
     },
     {
       "index": 4,
       "label": "AC PSU",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "IEC C14 AC Power"
+      "protocolName": "IEC C14 AC Power",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     }
   ],
   "operations": [

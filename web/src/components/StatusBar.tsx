@@ -10,6 +10,7 @@ interface StatusBarProps {
   authStatus?: AuthStatus | null;
   labAvailable?: boolean;
   onOpenLab?: () => void;
+  onOpenWorkspaces?: () => void;
   onOpenMcrWall?: () => void;
   onRefresh: () => void;
   onOpenLogin?: () => void;
@@ -39,6 +40,7 @@ export function StatusBar({
   authStatus,
   labAvailable,
   onOpenLab,
+  onOpenWorkspaces,
   onOpenMcrWall,
   onRefresh,
   onOpenLogin,
@@ -96,6 +98,12 @@ export function StatusBar({
               </button>
             )
           )
+        )}
+
+        {onOpenWorkspaces && (
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenWorkspaces}>
+            Proyectos / Configs
+          </button>
         )}
 
         {onOpenMcrWall && (

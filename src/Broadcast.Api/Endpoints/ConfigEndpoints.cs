@@ -7,6 +7,7 @@ using Broadcast.Contracts.Persistence;
 using Broadcast.Core;
 using Broadcast.Infrastructure.Profiles;
 using Broadcast.Infrastructure.Runtime;
+using Broadcast.Protocols.Snmp;
 
 namespace Broadcast.Api.Endpoints;
 
@@ -24,6 +25,12 @@ public static class ConfigEndpoints
         config.MapDelete("/devices/{id}", DeleteConfigurationAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
         config.MapGet("/profiles", GetProfiles).RequireAuthorization(BroadcastPolicies.Viewer);
+        config.MapPut("/profiles/{profileId}", SaveProfileAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapDelete("/profiles/{profileId}", DeleteProfileAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapPost("/mibs/parse", ParseMibsAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapGet("/mibs/library", ListMibLibraryAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        config.MapPost("/mibs/library", SaveMibLibraryAsync).RequireAuthorization(BroadcastPolicies.Admin);
+        config.MapDelete("/mibs/library/{fileName}", DeleteMibLibraryAsync).RequireAuthorization(BroadcastPolicies.Admin);
         config.MapGet("/drivers", (IDeviceManager deviceManager) =>
             Results.Ok(deviceManager.GetSupportedDriverTypes())).RequireAuthorization(BroadcastPolicies.Viewer);
         config.MapGet("/drivers/metadata", GetDriverMetadata).RequireAuthorization(BroadcastPolicies.Viewer);
@@ -492,5 +499,181 @@ public static class ConfigEndpoints
         }
 
         return Results.Ok(summaries);
+    }
+
+    private static async Task<IResult> ParseMibsAsync(
+        ParseMibsRequest request,
+        MibLibraryStore mibLibrary,
+        CancellationToken cancellationToken)
+    {
+        if (request.Files is null || request.Files.Count == 0)
+        {
+            return Results.BadRequest(new { error = "At least one MIB file is required." });
+        }
+
+        var uploadedContents = request.Files.Select(f => f.Content ?? string.Empty).ToArray();
+        var baseMibs = await mibLibrary.LoadRequiredContentsAsync(uploadedContents, cancellationToken)
+            .ConfigureAwait(false);
+        var uploadedNames = new HashSet<string>(
+            request.Files.Select(f => Path.GetFileName(f.FileName ?? string.Empty)),
+            StringComparer.OrdinalIgnoreCase);
+
+        var combined = new List<string>(baseMibs.Count + uploadedContents.Length);
+        foreach (var (name, content) in baseMibs)
+        {
+            if (!uploadedNames.Contains(name))
+            {
+                combined.Add(content);
+            }
+        }
+        combined.AddRange(uploadedContents);
+
+        var result = MibParser.ParseMany(combined);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> ListMibLibraryAsync(
+        MibLibraryStore mibLibrary,
+        CancellationToken cancellationToken)
+    {
+        var entries = await mibLibrary.ListAsync(cancellationToken).ConfigureAwait(false);
+        return Results.Ok(entries);
+    }
+
+    private static async Task<IResult> SaveMibLibraryAsync(
+        ParseMibsRequest request,
+        MibLibraryStore mibLibrary,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (request.Files is null || request.Files.Count == 0)
+        {
+            return Results.BadRequest(new { error = "At least one MIB file is required." });
+        }
+
+        var saved = new List<MibLibraryEntry>(request.Files.Count);
+        try
+        {
+            foreach (var f in request.Files)
+            {
+                saved.Add(await mibLibrary.SaveAsync(f.FileName, f.Content, cancellationToken).ConfigureAwait(false));
+            }
+        }
+        catch (InvalidDataException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository,
+                httpContext,
+                timeProvider,
+                "MIB_LIBRARY_SAVE",
+                string.Join(",", saved.Select(s => s.FileName)),
+                $"Saved {saved.Count} base MIB file(s) to library",
+                succeeded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.Ok(saved);
+    }
+
+    private static async Task<IResult> DeleteMibLibraryAsync(
+        string fileName,
+        MibLibraryStore mibLibrary,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var deleted = await mibLibrary.DeleteAsync(fileName, cancellationToken).ConfigureAwait(false);
+        if (!deleted)
+        {
+            return Results.NotFound(new { error = $"MIB '{fileName}' was not found." });
+        }
+
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository,
+                httpContext,
+                timeProvider,
+                "MIB_LIBRARY_DELETE",
+                fileName,
+                $"Deleted base MIB '{fileName}'",
+                succeeded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> SaveProfileAsync(
+        string profileId,
+        SnmpProfile profile,
+        DriverFactoryOptions options,
+        SnmpProfileLoader profileLoader,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var normalized = profile with { ProfileId = profileId };
+        try
+        {
+            var saved = await profileLoader.SaveProfileAsync(options.ProfilesDirectory, normalized, cancellationToken)
+                .ConfigureAwait(false);
+            await AuditLogHelper.RecordAsync(
+                    auditLogRepository,
+                    httpContext,
+                    timeProvider,
+                    "SNMP_PROFILE_SAVE",
+                    profileId,
+                    $"Saved SNMP profile '{saved.Name}' ({saved.Metrics?.Count ?? 0} metrics)",
+                    succeeded: true,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return Results.Ok(saved);
+        }
+        catch (InvalidDataException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private static async Task<IResult> DeleteProfileAsync(
+        string profileId,
+        DriverFactoryOptions options,
+        IAuditLogRepository auditLogRepository,
+        HttpContext httpContext,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(profileId) ||
+            !System.Text.RegularExpressions.Regex.IsMatch(profileId, "^[a-zA-Z0-9_-]{1,64}$"))
+        {
+            return Results.BadRequest(new { error = "Invalid profileId." });
+        }
+
+        var root = Path.GetFullPath(options.ProfilesDirectory);
+        if (!root.EndsWith(Path.DirectorySeparatorChar)) root += Path.DirectorySeparatorChar;
+        var path = Path.GetFullPath(Path.Combine(root, $"{profileId}.json"));
+        if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+        {
+            return Results.NotFound(new { error = $"SNMP profile '{profileId}' not found." });
+        }
+
+        File.Delete(path);
+        await AuditLogHelper.RecordAsync(
+                auditLogRepository,
+                httpContext,
+                timeProvider,
+                "SNMP_PROFILE_DELETE",
+                profileId,
+                $"Deleted SNMP profile '{profileId}'",
+                succeeded: true,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return Results.NoContent();
     }
 }

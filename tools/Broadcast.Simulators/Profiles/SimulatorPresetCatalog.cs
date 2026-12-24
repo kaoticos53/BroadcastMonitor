@@ -1,5 +1,6 @@
 using Broadcast.Core;
 using Broadcast.Protocols.HyperDeck;
+using Broadcast.Protocols.Prtp;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -254,6 +255,17 @@ public static class SimulatorPresetCatalog
                         [6] = 6,
                         [7] = 7
                     }
+                }),
+
+            ["kroma-tp5024"] = new SimulatorProfile(
+                Id: "kroma-tp5024",
+                Name: "Kroma/AEQ TP5024 PRTP Intercom",
+                Protocol: SimulatorProtocol.Prtp,
+                Port: PrtpCodec.DefaultPort,
+                Prtp: new PrtpProfileOptions
+                {
+                    ModelName = "Kroma/AEQ TP5024",
+                    KeyCount = 24
                 })
         };
 

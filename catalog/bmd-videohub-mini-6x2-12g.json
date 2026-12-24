@@ -14,91 +14,151 @@
       "label": "IN 1",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 1,
       "label": "IN 2",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 2,
       "label": "IN 3",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 3,
       "label": "IN 4",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 4,
       "label": "IN 5",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 5,
       "label": "IN 6",
       "direction": "Input",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 0,
       "label": "OUT 1",
       "direction": "Output",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 1,
       "label": "OUT 2",
       "direction": "Output",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI (SMPTE ST 2082)"
+      "protocolName": "12G-SDI (SMPTE ST 2082)",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 2,
       "label": "FRONT LOOP OUT",
       "direction": "Output",
       "mediaType": "Sdi12G",
-      "protocolName": "12G-SDI Loop Out"
+      "protocolName": "12G-SDI Loop Out",
+      "acceptedMediaTypes": [
+        "Sdi3G",
+        "Sdi6G",
+        "Sdi12G"
+      ]
     },
     {
       "index": 3,
       "label": "USB-C WEBCAM",
       "direction": "Output",
       "mediaType": "UsbVideo",
-      "protocolName": "UVC USB-C Video"
+      "protocolName": "UVC USB-C Video",
+      "acceptedMediaTypes": [
+        "UsbVideo"
+      ]
     },
     {
       "index": 6,
       "label": "REF IN 1",
       "direction": "Input",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level / Blackburst"
+      "protocolName": "Tri-Level / Blackburst",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 7,
       "label": "ETH CTRL",
       "direction": "Input",
       "mediaType": "EthernetControl",
-      "protocolName": "Videohub TCP 9990"
+      "protocolName": "Videohub TCP 9990",
+      "acceptedMediaTypes": [
+        "EthernetControl"
+      ],
+      "allowedProtocols": [
+        "Videohub TCP 9990"
+      ]
     },
     {
       "index": 8,
       "label": "AC PSU",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "IEC C14 AC Power"
+      "protocolName": "IEC C14 AC Power",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     }
   ],
   "operations": [

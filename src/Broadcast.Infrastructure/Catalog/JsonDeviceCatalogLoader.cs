@@ -13,6 +13,8 @@ public sealed class JsonDeviceCatalogLoader(DeviceCatalogOptions options) : IDev
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -77,6 +79,54 @@ public sealed class JsonDeviceCatalogLoader(DeviceCatalogOptions options) : IDev
 
         var all = await GetAllAsync(cancellationToken).ConfigureAwait(false);
         return all.FirstOrDefault(b => string.Equals(b.Id, blueprintId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public async Task<DeviceBlueprint> SaveAsync(DeviceBlueprint blueprint, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(blueprint);
+        ValidateBlueprint(blueprint, $"{blueprint.Id}.json");
+
+        Directory.CreateDirectory(options.CatalogDirectory);
+        var rootPath = GetNormalizedRootPath();
+        var targetPath = Path.GetFullPath(Path.Combine(rootPath, $"{blueprint.Id}.json"));
+        if (!IsInsideDirectory(targetPath, rootPath))
+        {
+            throw new InvalidDataException($"Invalid blueprint path for '{blueprint.Id}'.");
+        }
+
+        var tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
+        await using (var stream = File.Create(tempPath))
+        {
+            await JsonSerializer.SerializeAsync(stream, blueprint, SerializerOptions, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        File.Move(tempPath, targetPath, overwrite: true);
+        return blueprint;
+    }
+
+    public Task<bool> DeleteAsync(string blueprintId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(blueprintId) || !SlugRegex.IsMatch(blueprintId))
+        {
+            return Task.FromResult(false);
+        }
+
+        if (!Directory.Exists(options.CatalogDirectory))
+        {
+            return Task.FromResult(false);
+        }
+
+        var rootPath = GetNormalizedRootPath();
+        var targetPath = Path.GetFullPath(Path.Combine(rootPath, $"{blueprintId}.json"));
+        if (!IsInsideDirectory(targetPath, rootPath) || !File.Exists(targetPath))
+        {
+            return Task.FromResult(false);
+        }
+
+        File.Delete(targetPath);
+        return Task.FromResult(true);
     }
 
     private string GetNormalizedRootPath()

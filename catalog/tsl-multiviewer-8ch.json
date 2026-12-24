@@ -15,126 +15,204 @@
       "label": "SDI PIP 1",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "SDI PIP 2",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "SDI PIP 3",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 3,
       "label": "SDI PIP 4",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 4,
       "label": "SDI PIP 5",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 5,
       "label": "SDI PIP 6",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 6,
       "label": "SDI PIP 7",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 7,
       "label": "SDI PIP 8",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 8,
       "label": "UMD 0",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 9,
       "label": "UMD 1",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 10,
       "label": "UMD 2",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 11,
       "label": "UMD 3",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 12,
       "label": "UMD 4",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 13,
       "label": "UMD 5",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 14,
       "label": "UMD 6",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 15,
       "label": "UMD 7",
       "direction": "Input",
       "mediaType": "TslUmd",
-      "protocolName": "TSL UMD v5.0"
+      "protocolName": "TSL UMD v5.0",
+      "acceptedMediaTypes": [
+        "TslUmd"
+      ],
+      "allowedProtocols": [
+        "TSL UMD v5.0"
+      ]
     },
     {
       "index": 0,
       "label": "MV WALL OUT A",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "MV WALL OUT B",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     }
   ],
   "operations": [

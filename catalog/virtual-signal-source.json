@@ -15,7 +15,10 @@
       "label": "SDI OUT 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI 1080p50"
+      "protocolName": "3G-SDI 1080p50",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     }
   ],
   "operations": [

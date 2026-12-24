@@ -98,7 +98,9 @@ public sealed record SaveTopologyRequest(
     IReadOnlyList<TopologyNodePosition>? Nodes,
     IReadOnlyList<TopologyEdge>? Edges,
     string? Name = null,
-    string? Description = null);
+    string? Description = null,
+    string? ParentTopologyId = null,
+    TopologyViewLevel ViewLevel = TopologyViewLevel.Detail);
 
 public sealed record TopologyUpdatedNotification(
     string TopologyId,
@@ -239,3 +241,23 @@ public sealed record AuthStatusDto(
     bool Authenticated,
     string? Username,
     string? Role);
+
+public sealed record SaveWorkspacePresetRequest(
+    string? Id,
+    string Name,
+    string? Description = null);
+
+public sealed record ImportWorkspaceRequest(
+    PlantConfigurationBundle Bundle,
+    string? SaveAsName = null,
+    string? Description = null,
+    bool ApplyNow = true);
+
+public sealed record SetIntercomKeyRequest(bool Pressed);
+
+public sealed record MibFilePayload(
+    string FileName,
+    string Content);
+
+public sealed record ParseMibsRequest(
+    IReadOnlyList<MibFilePayload> Files);

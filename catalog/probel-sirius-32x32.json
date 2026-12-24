@@ -15,119 +15,170 @@
       "label": "TIE IN 1",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "TIE IN 2",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "TIE IN 3",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 3,
       "label": "TIE IN 4",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 4,
       "label": "STUDIO A",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 5,
       "label": "STUDIO B",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 6,
       "label": "PLAYOUT A",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 7,
       "label": "PLAYOUT B",
       "direction": "Input",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 8,
       "label": "REF IN",
       "direction": "Input",
       "mediaType": "Genlock",
-      "protocolName": "Tri-Level Sync"
+      "protocolName": "Tri-Level Sync",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
     },
     {
       "index": 0,
       "label": "GW IP IN 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 1,
       "label": "GW IP IN 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 2,
       "label": "TX ENCODER 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 3,
       "label": "TX ENCODER 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 4,
       "label": "MV MCR 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 5,
       "label": "MV MCR 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 6,
       "label": "REC 1",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     },
     {
       "index": 7,
       "label": "REC 2",
       "direction": "Output",
       "mediaType": "Sdi3G",
-      "protocolName": "3G-SDI"
+      "protocolName": "3G-SDI",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
     }
   ],
   "operations": [

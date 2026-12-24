@@ -125,6 +125,7 @@ public sealed class EventBusBridgeService(
             SignalEssenceChangedEvent => MonitoringHubEvents.SignalEssenceChanged,
             AutomationRuleTriggeredEvent => MonitoringHubEvents.AutomationRuleTriggered,
             PortLabelChangedEvent => MonitoringHubEvents.PortLabelChanged,
+            IntercomStateChangedEvent => MonitoringHubEvents.IntercomStateChanged,
             _ => null
         };
 

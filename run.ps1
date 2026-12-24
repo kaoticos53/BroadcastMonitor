@@ -100,6 +100,7 @@ if (Test-Path -LiteralPath $StateFile) {
             Write-Host "  SIM PID: $($existing.simPid) (activo: $simAlive) -> $SimHealthUrl"
         }
         Write-Host "  Web PID: $($existing.webPid) (activo: $webAlive) -> $WebUrl"
+        Write-Host "  Simulator UI: $WebUrl/?view=simulators"
         Write-Host 'Usa .\run.ps1 -Stop para detenerlo.' -ForegroundColor Yellow
         exit 0
     }
@@ -174,10 +175,11 @@ $webReady = Wait-HttpReady -Url $WebUrl -TimeoutSeconds 25
 
 Write-Host ''
 Write-Host 'BroadcastMonitor iniciado:' -ForegroundColor Green
-Write-Host "  Backend API : http://localhost:5000  (PID: $($apiProc.Id), listo: $apiReady)"
-Write-Host "  Simulators  : http://127.0.0.1:8099  (PID: $($simProc.Id), listo: $simReady)"
-Write-Host "  Frontend UI : $WebUrl  (PID: $($webProc.Id), listo: $webReady)"
-Write-Host "  Logs        : $LogsDir"
+Write-Host "  Backend API   : http://localhost:5000  (PID: $($apiProc.Id), listo: $apiReady)"
+Write-Host "  Simulators API: $SimHealthUrl  (PID: $($simProc.Id), listo: $simReady)"
+Write-Host "  Frontend UI   : $WebUrl  (PID: $($webProc.Id), listo: $webReady)"
+Write-Host "  Simulator UI  : $WebUrl/?view=simulators"
+Write-Host "  Logs          : $LogsDir"
 Write-Host ''
 Write-Host 'Para detener la aplicación ejecuta: .\run.ps1 -Stop' -ForegroundColor Yellow
 

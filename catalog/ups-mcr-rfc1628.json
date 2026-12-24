@@ -16,35 +16,50 @@
       "label": "MAINS AC IN",
       "direction": "Input",
       "mediaType": "AcPower",
-      "protocolName": "230V AC Utility"
+      "protocolName": "230V AC Utility",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     },
     {
       "index": 0,
       "label": "AC BANK A",
       "direction": "Output",
       "mediaType": "AcPower",
-      "protocolName": "230V AC Protected"
+      "protocolName": "230V AC Protected",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     },
     {
       "index": 1,
       "label": "AC BANK B",
       "direction": "Output",
       "mediaType": "AcPower",
-      "protocolName": "230V AC Protected"
+      "protocolName": "230V AC Protected",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     },
     {
       "index": 2,
       "label": "AC BANK C",
       "direction": "Output",
       "mediaType": "AcPower",
-      "protocolName": "230V AC Protected"
+      "protocolName": "230V AC Protected",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     },
     {
       "index": 3,
       "label": "AC BANK D",
       "direction": "Output",
       "mediaType": "AcPower",
-      "protocolName": "230V AC Protected"
+      "protocolName": "230V AC Protected",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
     }
   ],
   "operations": [

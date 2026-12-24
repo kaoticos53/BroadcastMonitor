@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -12,64 +20,91 @@ import {
   addEdge,
   useEdgesState,
   useNodesState,
+  useReactFlow,
   useUpdateNodeInternals,
   type Connection,
-  type Edge,
-  type Node,
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { apiClient } from '../services/apiClient';
-import {
-  usePortTelemetryHover,
-  type PortHoverAnchor,
-  type PortHoverTarget,
-} from '../hooks/usePortTelemetryHover';
+import { API_BASE, apiClient, getAuthToken } from '../services/apiClient';
+import { usePortTelemetryHover } from '../hooks/usePortTelemetryHover';
 import type {
   Alarm,
   AuthStatus,
-  ConnectionState,
+  BoundaryMismatch,
+  BoundaryPortRef,
   Crosspoint,
   DeviceBlueprint,
   DeviceConfiguration,
   DeviceSummary,
   Parameter,
   PortCompatibilityResult,
-  PortHardwareStatus,
   PortLabelMode,
   PortMediaType,
   ResolvedPortLabel,
   RouterConfigurationSnapshot,
   RouterLockOwnership,
   RouterPort,
-  SerialPortDirection,
   SetPortLabelRequest,
   SetSignalStateRequest,
   SetTakeModeRequest,
   SignalEssence,
-  SignalPresence,
   SignalProbeResult,
   SignalType,
+  TopologyBreadcrumbItem,
+  TopologyDrcReport,
   TopologyEdge,
   TopologyLayout,
   TopologyNodeKind,
   TopologyNodePosition,
   TopologySummary,
+  TopologyViewLevel,
   UmdUpdate,
 } from '../types/broadcast';
 import {
   SIGNAL_TYPES,
   computeHierarchicalLayout,
+  computeRoomContainerBounds,
   getSignalTypeStyle,
   inferSignalTypeFromPortMedia,
 } from '../utils/topologyLayout';
+import {
+  computeBusLayoutMeta,
+  resolveWireLabel,
+  type NodeRect,
+} from '../utils/busRouting';
+import {
+  computeMacroEdgeSummary,
+  deriveBrandAndModel,
+  generateUniqueSubdiagramSlug,
+  materializeMissingOffPageConnectors,
+  syncSubsystemBoundaries,
+} from '../utils/topologyHierarchy';
+import {
+  encapsulateSelectionIntoSubsystem,
+  findContainingRoom,
+  findDropSubsystem,
+  moveNodeIntoSubsystem,
+  type SpatialRect,
+} from '../utils/topologyEncapsulation';
 import {
   computeFaultImpact,
   resolveLivePortSignal,
   traceSignalPath,
   type TraceTarget,
 } from '../utils/signalPath';
-import { formatPortMediaLabel, validatePortMediaLocal } from '../utils/portMedia';
+import {
+  formatPortMediaLabel,
+  isSignalTypeCompatibleWithPort,
+  validatePortMediaLocal,
+} from '../utils/portMedia';
+import {
+  buildCableScheduleCsv,
+  buildTopologySvgString,
+  downloadTextFile,
+  printTopologySvg,
+  sanitizeExportFileName,
+} from '../utils/topologyExport';
 import {
   TopologyContextMenu,
   type ContextRole,
@@ -77,159 +112,46 @@ import {
 } from './TopologyContextMenu';
 import { TopologyInspector } from './TopologyInspector';
 import { PortSignalTooltip } from './PortSignalTooltip';
+import { BroadcastWireEdge } from './topology/BroadcastWireEdge';
+import { AutoBusPatchModal } from './topology/AutoBusPatchModal';
+import { CanvasQuickAddMenu, type QuickAddSelection } from './topology/CanvasQuickAddMenu';
+import { DrcReportDrawer } from './topology/DrcReportDrawer';
+import { EquipmentBlockNode } from './topology/EquipmentBlockNode';
+import { OffPageConnectorNode } from './topology/OffPageConnectorNode';
+import { RoomContainerNode } from './topology/RoomContainerNode';
+import { SubsystemBlockNode } from './topology/SubsystemBlockNode';
+import { TopologyBreadcrumbs } from './topology/TopologyBreadcrumbs';
+import {
+  BROADCAST_DRAG_MIME,
+  TopologyWorkbenchSidebar,
+  type CadDragPayload,
+} from './topology/TopologyWorkbenchSidebar';
+import {
+  BANK_SIZE,
+  DEV_IN_HANDLE,
+  DEV_OUT_HANDLE,
+  LARGE_NODE_PORT_THRESHOLD,
+  PORT_GROUP_META,
+  boundaryInHandleId,
+  boundaryOutHandleId,
+  formatPortConnectorPill,
+  groupFromLevel,
+  inputPortHandleId,
+  levelFromGroup,
+  outputPortHandleId,
+  parseBoundaryHandleId,
+  parsePortHandleId,
+  portGroupFromMedia,
+  type AnyFlowNode,
+  type BroadcastFlowEdge,
+  type FlowNodeData,
+  type InputPortDisplay,
+  type NodeHealth,
+  type OutputPortDisplay,
+  type PortGroup,
+} from './topology/types';
 
-type NodeHealth = 'connected' | 'warning' | 'critical';
-
-const DEV_IN_HANDLE = 'dev-in';
-const DEV_OUT_HANDLE = 'dev-out';
-
-type PortGroup = 'video' | 'monitoring' | 'serial' | 'aux';
-
-const BANK_SIZE = 20;
-const LARGE_NODE_PORT_THRESHOLD = 24;
-
-function inputPortHandleId(index: number, group: PortGroup = 'video'): string {
-  if (group === 'serial') return `in-ser-${index}`;
-  if (group === 'aux') return `in-aux-${index}`;
-  return `in-${index}`;
-}
-
-function outputPortHandleId(index: number, group: PortGroup = 'video'): string {
-  if (group === 'monitoring') return `out-mon-${index}`;
-  if (group === 'serial') return `out-ser-${index}`;
-  if (group === 'aux') return `out-aux-${index}`;
-  return `out-${index}`;
-}
-
-function groupFromLevel(level?: string | null): PortGroup {
-  const lower = (level ?? '').trim().toLowerCase();
-  if (lower === 'monitoring') return 'monitoring';
-  if (lower === 'serial') return 'serial';
-  if (lower === 'aux') return 'aux';
-  return 'video';
-}
-
-function levelFromGroup(group: PortGroup): string {
-  if (group === 'monitoring') return 'Monitoring';
-  if (group === 'serial') return 'Serial';
-  return 'Video';
-}
-
-function parsePortHandleId(
-  handleId?: string | null,
-): { direction: 'in' | 'out'; index: number; group: PortGroup; level: string } | null {
-  if (!handleId) return null;
-  if (handleId.startsWith('in-ser-')) {
-    const num = Number(handleId.slice(7));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'serial', level: 'Serial' } : null;
-  }
-  if (handleId.startsWith('in-aux-')) {
-    const num = Number(handleId.slice(7));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'aux', level: 'Video' } : null;
-  }
-  if (handleId.startsWith('out-aux-')) {
-    const num = Number(handleId.slice(8));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'aux', level: 'Video' } : null;
-  }
-  if (handleId.startsWith('out-mon-')) {
-    const num = Number(handleId.slice(8));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'monitoring', level: 'Monitoring' } : null;
-  }
-  if (handleId.startsWith('out-ser-')) {
-    const num = Number(handleId.slice(8));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'serial', level: 'Serial' } : null;
-  }
-  if (handleId.startsWith('in-')) {
-    const num = Number(handleId.slice(3));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'in', index: num, group: 'video', level: 'Video' } : null;
-  }
-  if (handleId.startsWith('out-')) {
-    const num = Number(handleId.slice(4));
-    return Number.isInteger(num) && num >= 0 ? { direction: 'out', index: num, group: 'video', level: 'Video' } : null;
-  }
-  return null;
-}
-
-interface InputPortDisplay {
-  index: number;
-  label: string;
-  group: PortGroup;
-  handleId: string;
-  tallyColor?: string;
-  mediaType?: PortMediaType;
-  mediaLabel?: string;
-  hardwareStatus?: PortHardwareStatus;
-  tracedSourceLabel?: string;
-  labelMode?: PortLabelMode;
-  isLostOrImpacted?: boolean;
-  liveSignalName?: string | null;
-}
-
-interface OutputPortDisplay {
-  index: number;
-  label: string;
-  group: PortGroup;
-  handleId: string;
-  isLocked: boolean;
-  lockOwnership?: RouterLockOwnership;
-  routedSourceLabel?: string;
-  mediaType?: PortMediaType;
-  mediaLabel?: string;
-  hardwareStatus?: PortHardwareStatus;
-  serialDirection?: SerialPortDirection;
-  tracedSourceLabel?: string;
-  labelMode?: PortLabelMode;
-  isLostOrImpacted?: boolean;
-  liveSignalName?: string | null;
-  isSignalOrigin?: boolean;
-}
-
-interface FlowNodeData extends Record<string, unknown> {
-  deviceId: string;
-  kind: TopologyNodeKind;
-  name: string;
-  subtitle?: string | null;
-  protocol?: string;
-  endpoint?: string;
-  connectionState?: ConnectionState;
-  health: NodeHealth;
-  activeAlarms: number;
-  criticalAlarms: number;
-  warningAlarms: number;
-  isRootCause: boolean;
-  isImpacted: boolean;
-  isTraced: boolean;
-  isDimmed: boolean;
-  activeRoutesCount: number;
-  lockedRoutesCount: number;
-  takeMode?: boolean;
-  tallyStates: string[];
-  kpis: { label: string; value: string }[];
-  totalPortCount: number;
-  videoBankCount: number;
-  activePortFilter: string;
-  inputPorts: InputPortDisplay[];
-  outputPorts: OutputPortDisplay[];
-  onPortClick?: (deviceId: string, portIndex: number, isOutputPort: boolean) => void;
-  onPortHoverStart?: (target: PortHoverTarget, anchor: PortHoverAnchor) => void;
-  onPortHoverEnd?: () => void;
-  onChangePortFilter?: (deviceId: string, filter: string) => void;
-  onPortContextMenu?: (
-    event: React.MouseEvent,
-    info: {
-      deviceId: string;
-      portIndex: number;
-      portLabel: string;
-      direction: 'Input' | 'Output';
-      group: PortGroup;
-      portLabelMode?: PortLabelMode;
-      isLocked: boolean;
-      lockOwnership?: RouterLockOwnership;
-    },
-  ) => void;
-}
-
-type AnyFlowNode = Node<FlowNodeData, 'device' | 'virtual' | 'group'>;
+export { formatPortConnectorPill };
 
 interface TopologyViewProps {
   devices: DeviceSummary[];
@@ -280,7 +202,72 @@ interface TopologyViewProps {
   onSetSignalState?: (deviceId: string, payload: SetSignalStateRequest) => Promise<void>;
 }
 
-const SLUG_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+// Tracks in-flight keepalive PUTs across unmount/remount so switching pages never reads stale coordinates.
+const pendingTopologySaves = new Map<string, Promise<void>>();
+
+function VirtualFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
+  const isSource = data.kind === 'VirtualSource';
+  const classes = [
+    'flow-node',
+    'flow-node-virtual',
+    isSource ? 'flow-node-virtual-src' : 'flow-node-virtual-dst',
+    data.isImpacted ? 'flow-node-impacted' : '',
+    data.isTraced ? 'flow-node-traced' : '',
+    data.isDimmed ? 'flow-node-dimmed' : '',
+    selected ? 'flow-node-selected' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div className={classes}>
+      {!isSource && (
+        <Handle
+          type="target"
+          position={Position.Left}
+          id={DEV_IN_HANDLE}
+          className="flow-handle"
+        />
+      )}
+      <div className="flow-node-header">
+        <span className="badge badge-info">{isSource ? 'SRC' : 'DST'}</span>
+        <span className="flow-node-title">{data.name}</span>
+      </div>
+      {data.subtitle && <div className="flow-node-endpoint muted">{data.subtitle}</div>}
+      <div className="flow-node-meta mono">{data.deviceId}</div>
+      {isSource && (
+        <Handle
+          type="source"
+          position={Position.Right}
+          id={DEV_OUT_HANDLE}
+          className="flow-handle"
+        />
+      )}
+    </div>
+  );
+}
+
+const NODE_TYPES = {
+  device: EquipmentBlockNode,
+  virtual: VirtualFlowNodeComponent,
+  group: RoomContainerNode,
+  subsystem: SubsystemBlockNode,
+  offpage: OffPageConnectorNode,
+};
+
+const EDGE_TYPES = {
+  broadcastWire: BroadcastWireEdge,
+};
+
+function resolveNodeType(
+  kind?: TopologyNodeKind,
+): 'device' | 'virtual' | 'group' | 'subsystem' | 'offpage' {
+  if (kind === 'VirtualSource' || kind === 'VirtualDestination') return 'virtual';
+  if (kind === 'Group') return 'group';
+  if (kind === 'Subsystem') return 'subsystem';
+  if (kind === 'OffPageConnector') return 'offpage';
+  return 'device';
+}
 
 function computeHealth(
   device: DeviceSummary,
@@ -299,17 +286,11 @@ function computeHealth(
   for (const alarm of deviceAlarms) {
     if (alarm.state === 'Active') {
       activeAlarms += 1;
-      if (alarm.severity === 'Critical') {
-        criticalAlarms += 1;
-      } else if (alarm.severity === 'Warning') {
-        warningAlarms += 1;
-      }
+      if (alarm.severity === 'Critical') criticalAlarms += 1;
+      else if (alarm.severity === 'Warning') warningAlarms += 1;
     } else if (alarm.state === 'Acked') {
-      if (alarm.severity === 'Critical') {
-        hasAckedCritical = true;
-      } else if (alarm.severity === 'Warning') {
-        warningAlarms += 1;
-      }
+      if (alarm.severity === 'Critical') hasAckedCritical = true;
+      else if (alarm.severity === 'Warning') warningAlarms += 1;
     }
   }
 
@@ -336,122 +317,39 @@ function defaultGridPosition(index: number): { x: number; y: number } {
   const columns = 3;
   const col = index % columns;
   const row = Math.floor(index / columns);
-  return { x: 80 + col * 360, y: 80 + row * 340 };
+  return { x: 80 + col * 460, y: 90 + row * 340 };
 }
 
-function formatEdgeDisplayLabel(edge: TopologyEdge): string | undefined {
-  const parts: string[] = [];
-  if (edge.label && edge.label.trim().length > 0) {
-    parts.push(edge.label.trim());
+function estimateNodeSize(
+  kind: TopologyNodeKind,
+  inputPorts: InputPortDisplay[],
+  outputPorts: OutputPortDisplay[],
+  totalPortCount: number,
+  boundaryCount: number,
+  roomWidth?: number,
+  roomHeight?: number,
+): { width: number; height: number } {
+  if (kind === 'Group') return { width: roomWidth ?? 460, height: roomHeight ?? 320 };
+  if (kind === 'OffPageConnector') return { width: 196, height: 48 };
+  if (kind === 'VirtualSource' || kind === 'VirtualDestination') return { width: 220, height: 92 };
+  if (kind === 'Subsystem') {
+    const rows = Math.max(1, Math.ceil(boundaryCount / 2));
+    return { width: 290, height: 124 + rows * 24 };
   }
-  const hasPorts =
-    (edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined) ||
-    (edge.targetPortIndex !== null && edge.targetPortIndex !== undefined);
-  if (hasPorts) {
-    const src =
-      edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined
-        ? `O${edge.sourcePortIndex}`
-        : 'O*';
-    const dst =
-      edge.targetPortIndex !== null && edge.targetPortIndex !== undefined
-        ? `I${edge.targetPortIndex}`
-        : 'I*';
-    parts.push(`${src}→${dst}`);
+  let visibleRows = 0;
+  let visibleGroups = 0;
+  for (const { key } of PORT_GROUP_META) {
+    const gi = inputPorts.filter((p) => p.group === key).length;
+    const go = outputPorts.filter((p) => p.group === key).length;
+    if (gi > 0 || go > 0) {
+      visibleGroups += 1;
+      visibleRows += Math.max(gi, go);
+    }
   }
-  if (edge.signalType && edge.signalType !== 'Generic') {
-    parts.push(getSignalTypeStyle(edge.signalType).label);
-  }
-  return parts.length > 0 ? parts.join(' · ') : undefined;
-}
-
-function formatPresenceTag(presence?: SignalPresence): string | null {
-  switch (presence) {
-    case 'Present':
-      return 'LIVE';
-    case 'Bars':
-      return 'BARS';
-    case 'Black':
-      return 'BLACK';
-    case 'LossOfSignal':
-      return 'LOS';
-    case 'Degraded':
-      return 'DEG';
-    default:
-      return null;
-  }
-}
-
-function buildFlowEdge(
-  meta: TopologyEdge,
-  availableHandlesByNode: Map<string, Set<string>>,
-  options: { isImpacted: boolean; isTraced: boolean; isDimmed: boolean; essence?: SignalEssence | null },
-): Edge {
-  const sigStyle = getSignalTypeStyle(meta.signalType);
-  const isLos = options.essence?.presence === 'LossOfSignal';
-  const stroke =
-    options.isImpacted || isLos ? '#f85149' : options.isTraced ? '#ffffff' : sigStyle.stroke;
-  const strokeWidth = options.isTraced ? 3.2 : options.isImpacted || isLos ? 2.6 : 2;
-  const opacity = options.isDimmed ? 0.2 : 1;
-
-  const srcHandles = availableHandlesByNode.get(meta.sourceDeviceId);
-  const dstHandles = availableHandlesByNode.get(meta.targetDeviceId);
-
-  const edgeGroup = groupFromLevel(meta.level);
-  const desiredSrc =
-    meta.sourcePortIndex !== null && meta.sourcePortIndex !== undefined
-      ? outputPortHandleId(meta.sourcePortIndex, edgeGroup)
-      : DEV_OUT_HANDLE;
-  const desiredDst =
-    meta.targetPortIndex !== null && meta.targetPortIndex !== undefined
-      ? inputPortHandleId(meta.targetPortIndex, edgeGroup === 'aux' ? 'aux' : 'video')
-      : DEV_IN_HANDLE;
-
-  const fallbackSrc =
-    meta.sourcePortIndex !== null && meta.sourcePortIndex !== undefined
-      ? outputPortHandleId(meta.sourcePortIndex, 'aux')
-      : DEV_OUT_HANDLE;
-  const fallbackDst =
-    meta.targetPortIndex !== null && meta.targetPortIndex !== undefined
-      ? inputPortHandleId(meta.targetPortIndex, 'aux')
-      : DEV_IN_HANDLE;
-
-  const sourceHandle = srcHandles?.has(desiredSrc)
-    ? desiredSrc
-    : srcHandles?.has(fallbackSrc)
-      ? fallbackSrc
-      : DEV_OUT_HANDLE;
-  const targetHandle = dstHandles?.has(desiredDst)
-    ? desiredDst
-    : dstHandles?.has(fallbackDst)
-      ? fallbackDst
-      : DEV_IN_HANDLE;
-  const baseLabel = formatEdgeDisplayLabel(meta);
-  const presenceTag = formatPresenceTag(options.essence?.presence);
-  const label = [baseLabel, presenceTag].filter(Boolean).join(' · ') || undefined;
-
+  const bankBarHeight = totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 34 : 0;
   return {
-    id: meta.id,
-    source: meta.sourceDeviceId,
-    target: meta.targetDeviceId,
-    sourceHandle,
-    targetHandle,
-    type: 'smoothstep',
-    animated: options.isTraced || options.isImpacted || isLos || meta.signalType !== 'Control',
-    label,
-    labelStyle: { fill: '#e6edf3', fontSize: 10, fontWeight: 600 },
-    labelBgStyle: { fill: '#161b22', fillOpacity: 0.9 },
-    labelBgPadding: [4, 2],
-    labelBgBorderRadius: 4,
-    style: {
-      stroke,
-      strokeWidth,
-      strokeDasharray: options.isTraced ? undefined : sigStyle.strokeDasharray,
-      opacity,
-    },
-    markerEnd: {
-      type: MarkerType.ArrowClosed,
-      color: stroke,
-    },
+    width: 340,
+    height: visibleRows > 0 ? 118 + bankBarHeight + visibleGroups * 21 + visibleRows * 24 : 112,
   };
 }
 
@@ -495,7 +393,10 @@ export function buildDevicePorts(
 
     const inputLabelByIndex = new Map(inputs.map((p) => [p.index, p.label]));
     const xpts = crosspointsByDevice[device.id] ?? [];
-    const routedByKey = new Map<string, { sourceIndex: number; isLocked: boolean; lockOwnership?: RouterLockOwnership }>();
+    const routedByKey = new Map<
+      string,
+      { sourceIndex: number; isLocked: boolean; lockOwnership?: RouterLockOwnership }
+    >();
     for (const cp of xpts) {
       routedByKey.set(`${cp.level.toLowerCase()}:${cp.destinationIndex}`, {
         sourceIndex: cp.sourceIndex,
@@ -584,7 +485,6 @@ export function buildDevicePorts(
       };
     });
 
-    // Append auxiliary physical blueprint ports (Genlock, AC PSU, USB-C, Ethernet, or RS-422 if none live).
     for (const bpPort of bpPorts) {
       const isAuxMedia =
         bpPort.mediaType === 'Genlock' ||
@@ -596,12 +496,13 @@ export function buildDevicePorts(
         (bpPort.mediaType === 'Rs422' && !hasLiveSerial);
       if (!isAuxMedia) continue;
 
+      const group = portGroupFromMedia(bpPort.mediaType);
       if (bpPort.direction === 'Input') {
         inputDisplays.push({
           index: bpPort.index,
           label: bpPort.label,
-          group: 'aux',
-          handleId: inputPortHandleId(bpPort.index, 'aux'),
+          group,
+          handleId: inputPortHandleId(bpPort.index, group),
           mediaType: bpPort.mediaType,
           mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
         });
@@ -609,8 +510,8 @@ export function buildDevicePorts(
         outputDisplays.push({
           index: bpPort.index,
           label: bpPort.label,
-          group: bpPort.mediaType === 'Rs422' ? 'serial' : 'aux',
-          handleId: outputPortHandleId(bpPort.index, bpPort.mediaType === 'Rs422' ? 'serial' : 'aux'),
+          group,
+          handleId: outputPortHandleId(bpPort.index, group),
           isLocked: false,
           mediaType: bpPort.mediaType,
           mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
@@ -654,13 +555,8 @@ export function buildDevicePorts(
         .filter((p) => p.direction === 'Input')
         .sort((a, b) => a.index - b.index)
         .map((p) => {
-          const isAux =
-            p.mediaType === 'Genlock' ||
-            p.mediaType === 'Ptp' ||
-            p.mediaType === 'AcPower' ||
-            p.mediaType === 'EthernetControl';
-          const group: PortGroup = isAux ? 'aux' : 'video';
-          const resolved = !isAux ? getResolved('Input', 'Video', p.index) : undefined;
+          const group = portGroupFromMedia(p.mediaType);
+          const resolved = group === 'video' ? getResolved('Input', 'Video', p.index) : undefined;
           return {
             index: p.index,
             label: resolved?.effectiveLabel ?? p.label,
@@ -677,16 +573,7 @@ export function buildDevicePorts(
         .filter((p) => p.direction === 'Output')
         .sort((a, b) => a.index - b.index)
         .map((p) => {
-          const group: PortGroup =
-            p.mediaType === 'Rs422' || p.mediaType === 'Rs232'
-              ? 'serial'
-              : p.mediaType === 'Genlock' ||
-                  p.mediaType === 'Ptp' ||
-                  p.mediaType === 'AcPower' ||
-                  p.mediaType === 'UsbVideo' ||
-                  p.mediaType === 'EthernetControl'
-                ? 'aux'
-                : 'video';
+          const group = portGroupFromMedia(p.mediaType);
           const resolved = group === 'video' ? getResolved('Output', 'Video', p.index) : undefined;
           return {
             index: p.index,
@@ -726,490 +613,6 @@ export function buildDevicePorts(
   }
 
   return { inputPorts: [], outputPorts: [] };
-}
-
-export function formatPortConnectorPill(
-  status?: PortHardwareStatus,
-  mediaType?: PortMediaType,
-): { text: string; cls: string; title: string } | null {
-  if (mediaType === 'Rs422' || mediaType === 'Rs232') {
-    return { text: 'DB9', cls: 'port-hw-db9', title: 'D-Sub 9-pin (DB9) Serial' };
-  }
-  if (status === 'Bnc') return { text: 'BNC', cls: 'port-hw-bnc', title: 'BNC Coaxial SDI' };
-  if (status === 'Optical') return { text: 'OPT', cls: 'port-hw-opt', title: 'Optical Fiber SFP' };
-  if (status === 'None') return { text: 'NONE', cls: 'port-hw-none', title: 'No Module Installed' };
-  return null;
-}
-
-function formatSerialDirPill(dir?: SerialPortDirection): { text: string; cls: string } | null {
-  if (dir === 'Control') return { text: 'CTRL', cls: 'port-dir-ctrl' };
-  if (dir === 'Slave') return { text: 'SLV', cls: 'port-dir-slv' };
-  if (dir === 'Auto') return { text: 'AUTO', cls: 'port-dir-auto' };
-  return null;
-}
-
-const PORT_GROUP_META: { key: PortGroup; title: string }[] = [
-  { key: 'video', title: 'Video SDI' },
-  { key: 'monitoring', title: 'Monitoring OUT' },
-  { key: 'serial', title: 'RS-422 Serial (DB9)' },
-  { key: 'aux', title: 'Sync / Aux / Power' },
-];
-
-function DeviceFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
-  const badgeClass =
-    data.health === 'connected'
-      ? 'badge-connected'
-      : data.health === 'warning'
-        ? 'badge-warning'
-        : 'badge-critical';
-
-  const classes = [
-    'flow-node',
-    'flow-node-device',
-    `flow-node-${data.health}`,
-    data.isRootCause ? 'flow-node-root-cause' : '',
-    data.isImpacted ? 'flow-node-impacted' : '',
-    data.isTraced ? 'flow-node-traced' : '',
-    data.isDimmed ? 'flow-node-dimmed' : '',
-    selected ? 'flow-node-selected' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  const hasAnyPorts = data.inputPorts.length > 0 || data.outputPorts.length > 0;
-  const showBankBar = data.totalPortCount >= LARGE_NODE_PORT_THRESHOLD;
-
-  return (
-    <div className={classes}>
-      <div className="flow-node-header-wrap">
-        <Handle
-          type="target"
-          position={Position.Left}
-          id={DEV_IN_HANDLE}
-          className="flow-handle flow-handle-device"
-          title="Device-level input (Power / Control / Generic)"
-        />
-        <div className="flow-node-header">
-          <span className={`flow-status-dot flow-status-${data.health}`} />
-          <span className="flow-node-title">{data.name}</span>
-        </div>
-        <div className="flow-node-meta mono">
-          <span>{data.deviceId}</span>
-          {data.protocol && (
-            <>
-              <span>·</span>
-              <span>{data.protocol}</span>
-            </>
-          )}
-        </div>
-        {data.endpoint && <div className="flow-node-endpoint mono muted">{data.endpoint}</div>}
-
-        {(data.activeRoutesCount > 0 ||
-          data.lockedRoutesCount > 0 ||
-          data.takeMode ||
-          data.tallyStates.length > 0 ||
-          data.kpis.length > 0) && (
-          <div className="flow-node-overlay">
-            {data.activeRoutesCount > 0 && (
-              <span className="overlay-chip">
-                {data.activeRoutesCount} xpt
-                {data.lockedRoutesCount > 0 ? ` · ${data.lockedRoutesCount}🔒` : ''}
-              </span>
-            )}
-            {data.takeMode && <span className="overlay-chip">Take Mode: ON</span>}
-            {data.tallyStates.length > 0 && (
-              <span className="overlay-chip tally-leds" title="Active tally states">
-                {data.tallyStates.slice(0, 8).map((state, idx) => (
-                  <span key={idx} className={`tally-led tally-led-${state.toLowerCase()}`} />
-                ))}
-              </span>
-            )}
-            {data.kpis.map((kpi) => (
-              <span key={kpi.label} className="overlay-chip mono">
-                {kpi.label}: {kpi.value}
-              </span>
-            ))}
-          </div>
-        )}
-
-        <div className="flow-node-footer">
-          {data.connectionState && (
-            <span className={`badge ${badgeClass}`}>{data.connectionState}</span>
-          )}
-          {data.activeAlarms > 0 && (
-            <span
-              className={`badge ${data.criticalAlarms > 0 ? 'badge-critical' : 'badge-warning'}`}
-            >
-              {data.activeAlarms} alarm{data.activeAlarms === 1 ? '' : 's'}
-            </span>
-          )}
-          {data.isRootCause && <span className="badge badge-critical">Root Cause</span>}
-          {!data.isRootCause && data.isImpacted && (
-            <span className="badge badge-warning">Upstream Fault</span>
-          )}
-        </div>
-        <Handle
-          type="source"
-          position={Position.Right}
-          id={DEV_OUT_HANDLE}
-          className="flow-handle flow-handle-device"
-          title="Device-level output (Power / Control / Generic)"
-        />
-      </div>
-
-      {showBankBar && data.onChangePortFilter && (
-        <div className="flow-bank-bar">
-          <button
-            type="button"
-            className={`flow-bank-btn nodrag nopan ${data.activePortFilter === 'all' ? 'flow-bank-btn-active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onChangePortFilter?.(data.deviceId, 'all');
-            }}
-          >
-            All ({data.totalPortCount})
-          </button>
-          <button
-            type="button"
-            className={`flow-bank-btn nodrag nopan ${data.activePortFilter === 'connected' ? 'flow-bank-btn-active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onChangePortFilter?.(data.deviceId, 'connected');
-            }}
-          >
-            Connected
-          </button>
-          {Array.from({ length: data.videoBankCount }, (_, bankIdx) => {
-            const key = `bank-${bankIdx}`;
-            const start = bankIdx * BANK_SIZE + 1;
-            const end = (bankIdx + 1) * BANK_SIZE;
-            return (
-              <button
-                key={key}
-                type="button"
-                className={`flow-bank-btn nodrag nopan ${data.activePortFilter === key ? 'flow-bank-btn-active' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  data.onChangePortFilter?.(data.deviceId, key);
-                }}
-              >
-                {start}–{end}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {hasAnyPorts && (
-        <div className="flow-ports-section">
-          <div className="flow-ports-heading">
-            <span>IN ({data.inputPorts.length})</span>
-            <span>OUT ({data.outputPorts.length})</span>
-          </div>
-          {PORT_GROUP_META.map(({ key: groupKey, title }) => {
-            const groupInputs = data.inputPorts.filter((p) => p.group === groupKey);
-            const groupOutputs = data.outputPorts.filter((p) => p.group === groupKey);
-            const groupRowCount = Math.max(groupInputs.length, groupOutputs.length);
-            if (groupRowCount === 0) return null;
-
-            return (
-              <div key={groupKey} className="flow-port-group">
-                <div className="flow-port-group-title">{title}</div>
-                {Array.from({ length: groupRowCount }, (_, idx) => {
-                  const inPort = groupInputs[idx];
-                  const outPort = groupOutputs[idx];
-                  const inHw = formatPortConnectorPill(inPort?.hardwareStatus, inPort?.mediaType);
-                  const outHw = formatPortConnectorPill(outPort?.hardwareStatus, outPort?.mediaType);
-                  const outDir = formatSerialDirPill(outPort?.serialDirection);
-                  const isOwnedLock = outPort?.lockOwnership === 'Owned';
-                  const isOtherLock = outPort?.lockOwnership === 'LockedByOther' || (outPort?.isLocked && !isOwnedLock);
-
-                  return (
-                    <div key={`${groupKey}-${idx}`} className="flow-port-row">
-                      <div
-                        className={`flow-port-cell flow-port-cell-in ${inPort ? '' : 'flow-port-empty'}`}
-                        title={
-                          inPort
-                            ? `Input ${inPort.index}: ${inPort.label}${inPort.hardwareStatus ? ` [${inPort.hardwareStatus}]` : ''}`
-                            : undefined
-                        }
-                        onClick={
-                          inPort && data.onPortClick && inPort.group === 'video'
-                            ? (e) => {
-                                e.stopPropagation();
-                                data.onPortClick?.(data.deviceId, inPort.index, false);
-                              }
-                            : undefined
-                        }
-                        onMouseEnter={
-                          inPort && data.onPortHoverStart
-                            ? (e) =>
-                                data.onPortHoverStart?.(
-                                  {
-                                    nodeId: data.deviceId,
-                                    portIndex: inPort.index,
-                                    direction: 'in',
-                                    level: levelFromGroup(inPort.group),
-                                  },
-                                  { x: e.clientX, y: e.clientY },
-                                )
-                            : undefined
-                        }
-                        onMouseLeave={
-                          inPort && data.onPortHoverEnd ? () => data.onPortHoverEnd?.() : undefined
-                        }
-                        onContextMenu={
-                          inPort && data.onPortContextMenu
-                            ? (e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                data.onPortContextMenu?.(e, {
-                                  deviceId: data.deviceId,
-                                  portIndex: inPort.index,
-                                  portLabel: inPort.label,
-                                  direction: 'Input',
-                                  group: inPort.group,
-                                  portLabelMode: inPort.labelMode,
-                                  isLocked: false,
-                                });
-                              }
-                            : undefined
-                        }
-                      >
-                        {inPort && (
-                          <>
-                            <Handle
-                              type="target"
-                              position={Position.Left}
-                              id={inPort.handleId}
-                              className="flow-handle flow-handle-port flow-handle-in"
-                            />
-                            <span className="flow-port-index mono">{inPort.index}</span>
-                            {inPort.tallyColor && (
-                              <span
-                                className={`tally-led tally-led-${inPort.tallyColor.toLowerCase()}`}
-                              />
-                            )}
-                            <span className="flow-port-label">{inPort.label}</span>
-                            {(inPort.group === 'video' || inPort.group === 'monitoring') &&
-                              (inPort.isLostOrImpacted ? (
-                                <span className="flow-port-los-tag" title="Sin señal o impacto aguas arriba">
-                                  Sin señal
-                                </span>
-                              ) : inPort.liveSignalName ? (
-                                <span
-                                  className="flow-port-traced-tag"
-                                  title={`Señal entrante: ${inPort.liveSignalName}`}
-                                >
-                                  ← {inPort.liveSignalName}
-                                </span>
-                              ) : (
-                                <span className="flow-port-nosig-tag" title="Nada conectado">
-                                  Sin señal
-                                </span>
-                              ))}
-                            {inHw && (
-                              <span className={`port-hw-pill ${inHw.cls}`} title={inHw.title}>
-                                {inHw.text}
-                              </span>
-                            )}
-                            {inPort.mediaLabel && (
-                              <span className="port-media-tag">{inPort.mediaLabel}</span>
-                            )}
-                          </>
-                        )}
-                      </div>
-
-                      <div
-                        className={`flow-port-cell flow-port-cell-out ${outPort ? '' : 'flow-port-empty'}`}
-                        title={
-                          outPort
-                            ? `Output ${outPort.index}: ${outPort.label}${
-                                outPort.routedSourceLabel ? ` ← ${outPort.routedSourceLabel}` : ''
-                              }${outPort.hardwareStatus ? ` [${outPort.hardwareStatus}]` : ''}${
-                                outPort.isLocked ? ` (${isOwnedLock ? 'Owned Lock O' : 'Locked L'})` : ''
-                              }`
-                            : undefined
-                        }
-                        onClick={
-                          outPort && data.onPortClick && outPort.group === 'video'
-                            ? (e) => {
-                                e.stopPropagation();
-                                data.onPortClick?.(data.deviceId, outPort.index, true);
-                              }
-                            : undefined
-                        }
-                        onMouseEnter={
-                          outPort && data.onPortHoverStart
-                            ? (e) =>
-                                data.onPortHoverStart?.(
-                                  {
-                                    nodeId: data.deviceId,
-                                    portIndex: outPort.index,
-                                    direction: 'out',
-                                    level: levelFromGroup(outPort.group),
-                                  },
-                                  { x: e.clientX, y: e.clientY },
-                                )
-                            : undefined
-                        }
-                        onMouseLeave={
-                          outPort && data.onPortHoverEnd ? () => data.onPortHoverEnd?.() : undefined
-                        }
-                        onContextMenu={
-                          outPort && data.onPortContextMenu
-                            ? (e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                data.onPortContextMenu?.(e, {
-                                  deviceId: data.deviceId,
-                                  portIndex: outPort.index,
-                                  portLabel: outPort.label,
-                                  direction: 'Output',
-                                  group: outPort.group,
-                                  portLabelMode: outPort.labelMode,
-                                  isLocked: Boolean(outPort.isLocked),
-                                  lockOwnership: outPort.lockOwnership,
-                                });
-                              }
-                            : undefined
-                        }
-                      >
-                        {outPort && (
-                          <>
-                            {isOwnedLock && (
-                              <span className="flow-port-lock-owned" title="Owned by this client (O)">
-                                O
-                              </span>
-                            )}
-                            {isOtherLock && (
-                              <span className="flow-port-lock-other" title="Locked by another client (L)">
-                                L
-                              </span>
-                            )}
-                            {outDir && (
-                              <span className={`port-dir-pill ${outDir.cls}`}>{outDir.text}</span>
-                            )}
-                            {outHw && (
-                              <span className={`port-hw-pill ${outHw.cls}`} title={outHw.title}>
-                                {outHw.text}
-                              </span>
-                            )}
-                            {outPort.mediaLabel && (
-                              <span className="port-media-tag">{outPort.mediaLabel}</span>
-                            )}
-                            {(outPort.group === 'video' || outPort.group === 'monitoring') &&
-                              (outPort.isLostOrImpacted ? (
-                                <span className="flow-port-los-tag" title="Sin señal o impacto aguas arriba">
-                                  Sin señal
-                                </span>
-                              ) : outPort.liveSignalName ? (
-                                <span
-                                  className="flow-port-traced-tag"
-                                  title={
-                                    outPort.isSignalOrigin
-                                      ? `Fuente de señal: ${outPort.liveSignalName}`
-                                      : `Señal saliente: ${outPort.liveSignalName}`
-                                  }
-                                >
-                                  {outPort.isSignalOrigin ? '●' : '→'} {outPort.liveSignalName}
-                                </span>
-                              ) : (
-                                <span className="flow-port-nosig-tag" title="Sin señal conectada">
-                                  Sin señal
-                                </span>
-                              ))}
-                            <span className="flow-port-label">{outPort.label}</span>
-                            <span className="flow-port-index mono">{outPort.index}</span>
-                            <Handle
-                              type="source"
-                              position={Position.Right}
-                              id={outPort.handleId}
-                              className="flow-handle flow-handle-port flow-handle-out"
-                            />
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function VirtualFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
-  const isSource = data.kind === 'VirtualSource';
-  const classes = [
-    'flow-node',
-    'flow-node-virtual',
-    isSource ? 'flow-node-virtual-src' : 'flow-node-virtual-dst',
-    data.isImpacted ? 'flow-node-impacted' : '',
-    data.isTraced ? 'flow-node-traced' : '',
-    data.isDimmed ? 'flow-node-dimmed' : '',
-    selected ? 'flow-node-selected' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  return (
-    <div className={classes}>
-      {!isSource && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          id={DEV_IN_HANDLE}
-          className="flow-handle"
-        />
-      )}
-      <div className="flow-node-header">
-        <span className="badge badge-info">{isSource ? 'SRC' : 'DST'}</span>
-        <span className="flow-node-title">{data.name}</span>
-      </div>
-      {data.subtitle && <div className="flow-node-endpoint muted">{data.subtitle}</div>}
-      <div className="flow-node-meta mono">{data.deviceId}</div>
-      {isSource && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id={DEV_OUT_HANDLE}
-          className="flow-handle"
-        />
-      )}
-    </div>
-  );
-}
-
-function GroupFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
-  return (
-    <div
-      className={['flow-node-group', selected ? 'flow-node-selected' : '']
-        .filter(Boolean)
-        .join(' ')}
-    >
-      <div className="flow-group-header">
-        <span>{data.name}</span>
-        {data.subtitle && <span className="muted"> · {data.subtitle}</span>}
-      </div>
-    </div>
-  );
-}
-
-// Keep nodeTypes at module scope to prevent React Flow from remounting nodes on live updates.
-const NODE_TYPES = {
-  device: DeviceFlowNodeComponent,
-  virtual: VirtualFlowNodeComponent,
-  group: GroupFlowNodeComponent,
-};
-
-function resolveNodeType(kind?: TopologyNodeKind): 'device' | 'virtual' | 'group' {
-  if (kind === 'VirtualSource' || kind === 'VirtualDestination') return 'virtual';
-  if (kind === 'Group') return 'group';
-  return 'device';
 }
 
 function extractTopKpis(params: Parameter[]): { label: string; value: string }[] {
@@ -1257,29 +660,39 @@ function TopologyViewInner({
   onQuickSetTakeMode,
   onSetSignalState,
 }: TopologyViewProps) {
+  const { screenToFlowPosition, fitView } = useReactFlow();
   const updateNodeInternals = useUpdateNodeInternals();
   const [nodes, setNodes, onNodesChange] = useNodesState<AnyFlowNode>([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<BroadcastFlowEdge>([]);
 
   const [topologies, setTopologies] = useState<TopologySummary[]>([]);
   const [activeTopologyId, setActiveTopologyId] = useState('default');
   const [activeTopologyName, setActiveTopologyName] = useState('Default');
   const [activeTopologyDescription, setActiveTopologyDescription] = useState<string | null>(null);
+  const [parentTopologyId, setParentTopologyId] = useState<string | null>(null);
+  const [activeViewLevel, setActiveViewLevel] = useState<TopologyViewLevel>('Detail');
+  const [breadcrumbs, setBreadcrumbs] = useState<TopologyBreadcrumbItem[]>([]);
+  const [hierarchyMismatches, setHierarchyMismatches] = useState<BoundaryMismatch[]>([]);
 
   const [virtualNodes, setVirtualNodes] = useState<TopologyNodePosition[]>([]);
+  const [deviceNodeMetas, setDeviceNodeMetas] = useState<Map<string, TopologyNodePosition>>(new Map());
   const [edgeMetas, setEdgeMetas] = useState<TopologyEdge[]>([]);
 
   const [loaded, setLoaded] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [autoSaveStatus, setAutoSaveStatus] = useState<'saved' | 'pending' | 'saving' | 'error'>('saved');
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; openChildId?: string } | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [externalUpdatePending, setExternalUpdatePending] = useState(false);
 
+  const [workbenchOpen, setWorkbenchOpen] = useState(!kioskMode);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [showImpact, setShowImpact] = useState(true);
+  const [busMode, setBusMode] = useState(true);
   const [traceMode, setTraceMode] = useState(false);
   const [traceTarget, setTraceTarget] = useState<TraceTarget | null>(null);
   const [catalog, setCatalog] = useState<DeviceBlueprint[]>([]);
@@ -1289,6 +702,25 @@ function TopologyViewInner({
   const [probeResult, setProbeResult] = useState<SignalProbeResult | null>(null);
   const [portFilterByDevice, setPortFilterByDevice] = useState<Record<string, string>>({});
   const [isDraggingNode, setIsDraggingNode] = useState(false);
+  const [dragSaveSeq, setDragSaveSeq] = useState(0);
+  const [isUninitializedDefault, setIsUninitializedDefault] = useState(false);
+  const [renamingActiveSheet, setRenamingActiveSheet] = useState(false);
+  const [activeSheetNameDraft, setActiveSheetNameDraft] = useState('');
+  const [drcOpen, setDrcOpen] = useState(false);
+  const [drcLoading, setDrcLoading] = useState(false);
+  const [drcReport, setDrcReport] = useState<TopologyDrcReport | null>(null);
+  const [drcError, setDrcError] = useState<string | null>(null);
+  const [autoBusOpen, setAutoBusOpen] = useState(false);
+  const [dropTargetSubsystemId, setDropTargetSubsystemId] = useState<string | null>(null);
+  const [dropTargetRoomId, setDropTargetRoomId] = useState<string | null>(null);
+  const [encapsulateDraftName, setEncapsulateDraftName] = useState('');
+  const [encapsulateModalOpen, setEncapsulateModalOpen] = useState(false);
+  const [quickAddMenu, setQuickAddMenu] = useState<{
+    screenX: number;
+    screenY: number;
+    flowX: number;
+    flowY: number;
+  } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -1304,7 +736,9 @@ function TopologyViewInner({
         : 'Viewer';
 
   const savedPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const forceApplySavedPositionsRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(topologyUpdateSeq);
   const traceModeRef = useRef(traceMode);
   traceModeRef.current = traceMode;
@@ -1314,9 +748,19 @@ function TopologyViewInner({
     !kioskMode &&
     (!authStatus?.authEnabled || authStatus.role === 'Operator' || authStatus.role === 'Admin');
 
+  const showToast = useCallback((message: string, openChildId?: string) => {
+    setToast({ message, openChildId });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
   const portHover = usePortTelemetryHover({
     topologyId: activeTopologyId,
-    disabled: kioskMode || isDraggingNode || Boolean(contextMenu),
+    disabled: kioskMode || isDraggingNode || Boolean(contextMenu) || Boolean(quickAddMenu),
     cacheVersion: telemetryCacheVersion,
   });
 
@@ -1336,7 +780,28 @@ function TopologyViewInner({
     [],
   );
 
+  const isScopedView = activeViewLevel === 'Macro' || Boolean(parentTopologyId);
+  const visibleDevices = useMemo(() => {
+    if (isUninitializedDefault && !isScopedView) return devices;
+    return devices.filter((d) => deviceNodeMetas.has(d.id));
+  }, [isUninitializedDefault, isScopedView, devices, deviceNodeMetas]);
+
+  const placedDeviceIds = useMemo(() => new Set(visibleDevices.map((d) => d.id)), [visibleDevices]);
+
+  const unplacedDevices = useMemo(
+    () => devices.filter((d) => !placedDeviceIds.has(d.id)),
+    [devices, placedDeviceIds],
+  );
+
   const devicesById = useMemo(() => new Map(devices.map((d) => [d.id, d])), [devices]);
+
+  const selectedEncapsulatableIds = useMemo(
+    () =>
+      nodes
+        .filter((n) => n.selected && n.data.kind !== 'Group')
+        .map((n) => n.id),
+    [nodes],
+  );
 
   const blueprintsByDeviceId = useMemo(() => {
     const bpById = new Map(catalog.map((bp) => [bp.id, bp]));
@@ -1377,9 +842,7 @@ function TopologyViewInner({
   const handleChangePortFilter = useCallback(
     (deviceId: string, filter: string) => {
       setPortFilterByDevice((prev) => ({ ...prev, [deviceId]: filter }));
-      window.requestAnimationFrame(() => {
-        updateNodeInternals([deviceId]);
-      });
+      window.requestAnimationFrame(() => updateNodeInternals([deviceId]));
     },
     [updateNodeInternals],
   );
@@ -1397,12 +860,16 @@ function TopologyViewInner({
 
     for (const edge of edgeMetas) {
       const grp = groupFromLevel(edge.level);
-      if (edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined) {
+      if (edge.sourceBoundaryPortId) {
+        add(edge.sourceDeviceId, boundaryOutHandleId(edge.sourceBoundaryPortId));
+      } else if (edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined) {
         add(edge.sourceDeviceId, outputPortHandleId(edge.sourcePortIndex, grp));
         add(edge.sourceDeviceId, outputPortHandleId(edge.sourcePortIndex, 'aux'));
       }
-      if (edge.targetPortIndex !== null && edge.targetPortIndex !== undefined) {
-        add(edge.targetDeviceId, inputPortHandleId(edge.targetPortIndex, grp === 'aux' ? 'aux' : 'video'));
+      if (edge.targetBoundaryPortId) {
+        add(edge.targetDeviceId, boundaryInHandleId(edge.targetBoundaryPortId));
+      } else if (edge.targetPortIndex !== null && edge.targetPortIndex !== undefined) {
+        add(edge.targetDeviceId, inputPortHandleId(edge.targetPortIndex, grp));
         add(edge.targetDeviceId, inputPortHandleId(edge.targetPortIndex, 'aux'));
       }
     }
@@ -1410,22 +877,29 @@ function TopologyViewInner({
   }, [edgeMetas]);
 
   const allNodePositions: TopologyNodePosition[] = useMemo(() => {
-    const devPositions: TopologyNodePosition[] = devices.map((d, index) => {
+    const devPositions: TopologyNodePosition[] = visibleDevices.map((d, index) => {
+      const meta = deviceNodeMetas.get(d.id);
       const pos = savedPositionsRef.current.get(d.id) ?? defaultGridPosition(index);
       return {
+        ...meta,
         deviceId: d.id,
         x: pos.x,
         y: pos.y,
         kind: 'Device',
-        label: d.name,
+        label: meta?.label || d.name,
       };
     });
     return [...devPositions, ...virtualNodes];
-  }, [devices, virtualNodes]);
+  }, [visibleDevices, deviceNodeMetas, virtualNodes]);
+
+  const allNodePositionsById = useMemo(
+    () => new Map(allNodePositions.map((n) => [n.deviceId, n])),
+    [allNodePositions],
+  );
 
   const liveImpact = useMemo(
-    () => computeFaultImpact(allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice),
-    [allNodePositions, edgeMetas, devices, alarms, crosspointsByDevice],
+    () => computeFaultImpact(allNodePositions, edgeMetas, visibleDevices, alarms, crosspointsByDevice),
+    [allNodePositions, edgeMetas, visibleDevices, alarms, crosspointsByDevice],
   );
 
   const portsDisplayByDevice = useMemo(() => {
@@ -1444,16 +918,17 @@ function TopologyViewInner({
     const liveSignalCtx = {
       edges: edgeMetas,
       crosspointsByDevice,
-      devicesById: new Map(devices.map((d) => [d.id, d])),
+      devicesById,
       virtualNodesById: new Map(virtualNodes.map((v) => [v.deviceId, v])),
       signalEssencesByDevice,
       resolvedPortLabelsByDevice,
+      edgeSignals,
       rootCauseNodeIds: liveImpact.rootCauseNodeIds,
       impactedNodeIds: liveImpact.impactedNodeIds,
       impactedEdgeIds: liveImpact.impactedEdgeIds,
     };
 
-    for (const device of devices) {
+    for (const device of visibleDevices) {
       const raw = buildDevicePorts(
         device,
         portsByDevice,
@@ -1463,8 +938,12 @@ function TopologyViewInner({
         routerConfigsByDevice[device.id] ?? null,
         resolvedPortLabelsByDevice?.[device.id],
       );
+      const connected = connectedHandlesByNode.get(device.id) ?? new Set<string>();
       const enrichedInputs: InputPortDisplay[] = raw.inputPorts.map((p) => {
-        if (p.group !== 'video' && p.group !== 'monitoring') return p;
+        const isConnected = connected.has(p.handleId);
+        if (p.group !== 'video' && p.group !== 'monitoring') {
+          return { ...p, isConnected };
+        }
         const sig = resolveLivePortSignal(
           liveSignalCtx,
           device.id,
@@ -1472,14 +951,13 @@ function TopologyViewInner({
           levelFromGroup(p.group),
           p.index,
         );
-        return {
-          ...p,
-          liveSignalName: sig.signalName,
-          isLostOrImpacted: sig.isLos,
-        };
+        return { ...p, isConnected, liveSignalName: sig.signalName, isLostOrImpacted: sig.isLos };
       });
       const enrichedOutputs: OutputPortDisplay[] = raw.outputPorts.map((p) => {
-        if (p.group !== 'video' && p.group !== 'monitoring') return p;
+        const isConnected = connected.has(p.handleId);
+        if (p.group !== 'video' && p.group !== 'monitoring') {
+          return { ...p, isConnected };
+        }
         const sig = resolveLivePortSignal(
           liveSignalCtx,
           device.id,
@@ -1489,6 +967,7 @@ function TopologyViewInner({
         );
         return {
           ...p,
+          isConnected,
           liveSignalName: sig.signalName,
           isSignalOrigin: sig.isOrigin,
           isLostOrImpacted: sig.isLos,
@@ -1505,7 +984,6 @@ function TopologyViewInner({
         portFilterByDevice[device.id] ??
         (totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 'bank-0' : 'all');
 
-      const connected = connectedHandlesByNode.get(device.id) ?? new Set<string>();
       const matchesFilter = (port: { index: number; group: PortGroup; handleId: string }) => {
         if (connected.has(port.handleId)) return true;
         if (totalPortCount < LARGE_NODE_PORT_THRESHOLD || activePortFilter === 'all') return true;
@@ -1513,9 +991,7 @@ function TopologyViewInner({
         if (activePortFilter.startsWith('bank-')) {
           if (port.group !== 'video') return true;
           const bankIdx = Number(activePortFilter.slice(5));
-          const start = bankIdx * BANK_SIZE;
-          const end = start + BANK_SIZE;
-          return port.index >= start && port.index < end;
+          return port.index >= bankIdx * BANK_SIZE && port.index < (bankIdx + 1) * BANK_SIZE;
         }
         return true;
       };
@@ -1532,7 +1008,8 @@ function TopologyViewInner({
     }
     return map;
   }, [
-    devices,
+    visibleDevices,
+    devicesById,
     virtualNodes,
     edgeMetas,
     portsByDevice,
@@ -1542,6 +1019,7 @@ function TopologyViewInner({
     routerConfigsByDevice,
     resolvedPortLabelsByDevice,
     signalEssencesByDevice,
+    edgeSignals,
     liveImpact,
     portFilterByDevice,
     connectedHandlesByNode,
@@ -1549,7 +1027,7 @@ function TopologyViewInner({
 
   const availableHandlesByNode = useMemo(() => {
     const map = new Map<string, Set<string>>();
-    for (const device of devices) {
+    for (const device of visibleDevices) {
       const set = new Set<string>([DEV_IN_HANDLE, DEV_OUT_HANDLE]);
       const p = portsDisplayByDevice.get(device.id);
       if (p) {
@@ -1560,61 +1038,83 @@ function TopologyViewInner({
     }
     for (const v of virtualNodes) {
       const set = new Set<string>();
-      if (v.kind === 'VirtualSource') set.add(DEV_OUT_HANDLE);
-      else if (v.kind === 'VirtualDestination') set.add(DEV_IN_HANDLE);
+      if (v.kind === 'VirtualSource') {
+        set.add(DEV_OUT_HANDLE);
+      } else if (v.kind === 'VirtualDestination') {
+        set.add(DEV_IN_HANDLE);
+      } else if (v.kind === 'OffPageConnector') {
+        set.add((v.offPageDirection ?? 'Input') === 'Input' ? DEV_OUT_HANDLE : DEV_IN_HANDLE);
+      } else if (v.kind === 'Subsystem') {
+        set.add(DEV_IN_HANDLE);
+        set.add(DEV_OUT_HANDLE);
+        for (const bp of v.boundaryPorts ?? []) {
+          set.add(bp.direction === 'Input' ? boundaryInHandleId(bp.id) : boundaryOutHandleId(bp.id));
+        }
+      }
       map.set(v.deviceId, set);
     }
     return map;
-  }, [devices, portsDisplayByDevice, virtualNodes]);
+  }, [visibleDevices, portsDisplayByDevice, virtualNodes]);
 
   const handleSignature = useMemo(
     () =>
-      devices
-        .map((d) => {
+      [
+        ...visibleDevices.map((d) => {
           const p = portsDisplayByDevice.get(d.id);
           return `${d.id}[${p?.activePortFilter ?? 'all'}]:${
             p?.inputPorts.map((x) => x.handleId).join(',') ?? ''
           }|${p?.outputPorts.map((x) => x.handleId).join(',') ?? ''}`;
-        })
-        .join(';'),
-    [devices, portsDisplayByDevice],
+        }),
+        ...virtualNodes
+          .filter((v) => v.kind === 'Subsystem')
+          .map((v) => `${v.deviceId}:bp:${(v.boundaryPorts ?? []).map((p) => p.id).join(',')}`),
+      ].join(';'),
+    [visibleDevices, virtualNodes, portsDisplayByDevice],
   );
 
-  // Notify React Flow whenever per-port handles are added/removed so wires snap accurately.
   useEffect(() => {
-    if (!loaded || devices.length === 0) return;
-    const raf = window.requestAnimationFrame(() => {
-      updateNodeInternals(devices.map((d) => d.id));
-    });
+    if (!loaded) return;
+    const ids = [
+      ...visibleDevices.map((d) => d.id),
+      ...virtualNodes.filter((v) => v.kind === 'Subsystem').map((v) => v.deviceId),
+    ];
+    if (ids.length === 0) return;
+    const raf = window.requestAnimationFrame(() => updateNodeInternals(ids));
     return () => window.cancelAnimationFrame(raf);
-  }, [handleSignature, loaded, devices, updateNodeInternals]);
+  }, [handleSignature, loaded, visibleDevices, virtualNodes, updateNodeInternals]);
 
   const applyLayoutData = useCallback((layout: TopologyLayout) => {
     const posMap = new Map<string, { x: number; y: number }>();
+    const devMetas = new Map<string, TopologyNodePosition>();
     const nonDevice: TopologyNodePosition[] = [];
 
     for (const n of layout.nodes) {
       posMap.set(n.deviceId, { x: n.x, y: n.y });
-      if ((n.kind ?? 'Device') !== 'Device') {
-        nonDevice.push({
-          ...n,
-          kind: n.kind ?? 'VirtualSource',
-        });
+      if ((n.kind ?? 'Device') === 'Device') {
+        devMetas.set(n.deviceId, n);
+      } else {
+        nonDevice.push({ ...n, kind: n.kind ?? 'VirtualSource' });
       }
     }
 
     savedPositionsRef.current = posMap;
+    forceApplySavedPositionsRef.current = true;
+    setDeviceNodeMetas(devMetas);
     setVirtualNodes(nonDevice);
-    setEdgeMetas(
-      layout.edges.map((e) => ({
-        ...e,
-        signalType: e.signalType ?? 'Generic',
-      })),
-    );
+    setEdgeMetas(layout.edges.map((e) => ({ ...e, signalType: e.signalType ?? 'Generic' })));
     setActiveTopologyName(layout.name ?? layout.id ?? 'Default');
     setActiveTopologyDescription(layout.description ?? null);
-    if (layout.updatedAt && new Date(layout.updatedAt).getFullYear() > 1970) {
-      setLastSavedAt(layout.updatedAt);
+    setParentTopologyId(layout.parentTopologyId ?? null);
+    setActiveViewLevel(layout.viewLevel ?? 'Detail');
+    const isSavedTimestamp = Boolean(layout.updatedAt && new Date(layout.updatedAt).getFullYear() > 1970);
+    setIsUninitializedDefault(
+      (layout.id ?? 'default') === 'default' &&
+        layout.nodes.length === 0 &&
+        layout.edges.length === 0 &&
+        !isSavedTimestamp,
+    );
+    if (isSavedTimestamp) {
+      setLastSavedAt(layout.updatedAt!);
     } else {
       setLastSavedAt(null);
     }
@@ -1631,41 +1131,729 @@ function TopologyViewInner({
     }
   }, []);
 
+  const loadHierarchyReport = useCallback(async (topologyId: string) => {
+    try {
+      const report = await apiClient.getTopologyHierarchy(topologyId);
+      setBreadcrumbs(report.breadcrumbs);
+      setHierarchyMismatches(report.boundaryMismatches);
+    } catch {
+      setBreadcrumbs([]);
+      setHierarchyMismatches([]);
+    }
+  }, []);
+
   const loadTopology = useCallback(
-    async (topologyId: string) => {
+    async (topologyId: string, parentSubsystemForMaterialize?: TopologyNodePosition | null) => {
       setError(null);
       try {
+        const inflight = pendingTopologySaves.get(topologyId);
+        if (inflight) {
+          await inflight;
+        }
         const layout = await apiClient.getTopologyById(topologyId);
-        applyLayoutData(layout);
+        if (parentSubsystemForMaterialize) {
+          const mat = materializeMissingOffPageConnectors(parentSubsystemForMaterialize, layout);
+          applyLayoutData({ ...layout, nodes: mat.nodes });
+          if (mat.addedCount > 0) setDirty(true);
+        } else {
+          applyLayoutData(layout);
+        }
         setActiveTopologyId(topologyId);
+        try {
+          window.localStorage.setItem('bm_last_topology_id', topologyId);
+        } catch {
+          // Ignore storage errors.
+        }
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
         setTraceTarget(null);
         setLoaded(true);
+        void loadHierarchyReport(topologyId);
         void onHydrateLiveState(topologyId);
       } catch (err) {
+        if (topologyId !== 'default') {
+          try {
+            window.localStorage.removeItem('bm_last_topology_id');
+          } catch {
+            // Ignore storage errors.
+          }
+          const fallback = await apiClient.getTopologyById('default');
+          applyLayoutData(fallback);
+          setActiveTopologyId('default');
+          setLoaded(true);
+          void loadHierarchyReport('default');
+          void onHydrateLiveState('default');
+          return;
+        }
         setError(err instanceof Error ? err.message : String(err));
         setLoaded(true);
       }
     },
-    [applyLayoutData],
+    [applyLayoutData, loadHierarchyReport, onHydrateLiveState],
   );
 
-  // Initial load of topology list, active layout, catalog metadata, and live signal state.
+  const buildPersistPayload = useCallback(() => {
+    const virtualById = new Map(virtualNodes.map((v) => [v.deviceId, v]));
+    const payloadNodes: TopologyNodePosition[] = nodes.map((node) => {
+      const virtual = virtualById.get(node.id);
+      if (virtual) {
+        return {
+          ...virtual,
+          x: Math.round(node.position.x * 100) / 100,
+          y: Math.round(node.position.y * 100) / 100,
+        };
+      }
+      const meta = deviceNodeMetas.get(node.id);
+      return {
+        ...meta,
+        deviceId: node.id,
+        x: Math.round(node.position.x * 100) / 100,
+        y: Math.round(node.position.y * 100) / 100,
+        kind: 'Device',
+        label: meta?.label ?? null,
+      };
+    });
+
+    return {
+      name: activeTopologyName,
+      description: activeTopologyDescription,
+      parentTopologyId,
+      viewLevel: activeViewLevel,
+      nodes: payloadNodes,
+      edges: edgeMetas,
+    };
+  }, [
+    nodes,
+    virtualNodes,
+    deviceNodeMetas,
+    edgeMetas,
+    activeTopologyName,
+    activeTopologyDescription,
+    parentTopologyId,
+    activeViewLevel,
+  ]);
+  const buildPersistPayloadRef = useRef(buildPersistPayload);
+  buildPersistPayloadRef.current = buildPersistPayload;
+
+  const persistCurrentSheet = useCallback(async () => {
+    const payload = buildPersistPayloadRef.current();
+    const saved = await apiClient.saveTopologyById(activeTopologyId, payload, {
+      syncParent: Boolean(payload.parentTopologyId),
+    });
+    applyLayoutData(saved);
+    await loadTopologyList();
+    await loadHierarchyReport(activeTopologyId);
+    return saved;
+  }, [activeTopologyId, applyLayoutData, loadTopologyList, loadHierarchyReport]);
+
+  const handleNavigateWithAutoSave = useCallback(
+    async (targetTopologyId: string, parentSubsystemForMaterialize?: TopologyNodePosition | null) => {
+      if (targetTopologyId === activeTopologyId) return;
+      if (dirty && canEdit) {
+        try {
+          await apiClient.saveTopologyById(activeTopologyId, buildPersistPayloadRef.current(), {
+            syncParent: Boolean(parentTopologyId),
+          });
+          await loadTopologyList();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      } else if (dirty && !window.confirm('Discard unsaved layout changes?')) {
+        return;
+      }
+      await loadTopology(targetTopologyId, parentSubsystemForMaterialize);
+    },
+    [activeTopologyId, dirty, canEdit, parentTopologyId, loadTopologyList, loadTopology],
+  );
+
+  const handleNavigateWithAutoSaveRef = useRef(handleNavigateWithAutoSave);
+  handleNavigateWithAutoSaveRef.current = handleNavigateWithAutoSave;
+
+  const handleDrillDown = useCallback(
+    async (childTopologyId: string, subsystemNodeId?: string) => {
+      const subNode = subsystemNodeId
+        ? virtualNodes.find((v) => v.deviceId === subsystemNodeId) ??
+          deviceNodeMetas.get(subsystemNodeId) ??
+          null
+        : null;
+      await handleNavigateWithAutoSave(childTopologyId, subNode);
+    },
+    [virtualNodes, deviceNodeMetas, handleNavigateWithAutoSave],
+  );
+  const handleDrillDownRef = useRef(handleDrillDown);
+  handleDrillDownRef.current = handleDrillDown;
+
+  const handleCreateSubdiagramForNode = useCallback(
+    async (
+      nodeId: string,
+      suggestedTitle: string,
+      options?: { openAfter?: boolean; skipPrompt?: boolean },
+    ) => {
+      if (!canEdit) return;
+      const childId = generateUniqueSubdiagramSlug(
+        suggestedTitle,
+        topologies.map((t) => t.id),
+      );
+      setError(null);
+      try {
+        await apiClient.saveTopologyById(childId, {
+          name: suggestedTitle,
+          parentTopologyId: activeTopologyId,
+          viewLevel: 'Detail',
+          nodes: [],
+          edges: [],
+        });
+
+        const existingVirtual = virtualNodes.find((v) => v.deviceId === nodeId);
+        const existingDeviceMeta = deviceNodeMetas.get(nodeId);
+        const updatedSubNode: TopologyNodePosition | null = existingVirtual
+          ? { ...existingVirtual, childTopologyId: childId }
+          : existingDeviceMeta
+            ? { ...existingDeviceMeta, childTopologyId: childId }
+            : null;
+
+        setVirtualNodes((prev) =>
+          prev.map((v) => (v.deviceId === nodeId ? { ...v, childTopologyId: childId } : v)),
+        );
+        setDeviceNodeMetas((prev) => {
+          if (!prev.has(nodeId)) return prev;
+          const next = new Map(prev);
+          next.set(nodeId, { ...next.get(nodeId)!, childTopologyId: childId });
+          return next;
+        });
+
+        if (options?.openAfter) {
+          const payload = buildPersistPayloadRef.current();
+          const patchedNodes = payload.nodes.map((n) =>
+            n.deviceId === nodeId ? { ...n, childTopologyId: childId } : n,
+          );
+          await apiClient.saveTopologyById(activeTopologyId, { ...payload, nodes: patchedNodes });
+          await loadTopologyList();
+          await loadTopology(childId, updatedSubNode);
+          return;
+        }
+
+        await loadTopologyList();
+        setDirty(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [canEdit, topologies, activeTopologyId, virtualNodes, deviceNodeMetas, loadTopologyList, loadTopology],
+  );
+  const handleCreateSubdiagramRef = useRef(handleCreateSubdiagramForNode);
+  handleCreateSubdiagramRef.current = handleCreateSubdiagramForNode;
+
+  const handleRenameNodeInline = useCallback((nodeId: string, nextLabel: string) => {
+    setVirtualNodes((prev) =>
+      prev.map((v) =>
+        v.deviceId === nodeId
+          ? {
+              ...v,
+              label: nextLabel,
+              ...(v.kind === 'OffPageConnector' ? { offPageTargetLabel: nextLabel } : {}),
+            }
+          : v,
+      ),
+    );
+    setDeviceNodeMetas((prev) => {
+      if (!prev.has(nodeId)) return prev;
+      const next = new Map(prev);
+      next.set(nodeId, { ...next.get(nodeId)!, label: nextLabel });
+      return next;
+    });
+    setDirty(true);
+  }, []);
+
+  const getRoomSpatialRects = useCallback((): SpatialRect[] => {
+    const rooms: SpatialRect[] = [];
+    for (const n of nodes) {
+      if (n.data.kind !== 'Group') continue;
+      rooms.push({
+        id: n.id,
+        x: n.position.x,
+        y: n.position.y,
+        width: n.data.roomWidth ?? 460,
+        height: n.data.roomHeight ?? 320,
+      });
+    }
+    return rooms;
+  }, [nodes]);
+
+  const getSubsystemSpatialRects = useCallback((): SpatialRect[] => {
+    const subs: SpatialRect[] = [];
+    for (const n of nodes) {
+      if (n.data.kind !== 'Subsystem') continue;
+      const size = estimateNodeSize(
+        'Subsystem',
+        [],
+        [],
+        0,
+        n.data.boundaryPorts?.length ?? 0,
+      );
+      subs.push({
+        id: n.id,
+        x: n.position.x,
+        y: n.position.y,
+        width: n.measured?.width ?? size.width,
+        height: n.measured?.height ?? size.height,
+      });
+    }
+    return subs;
+  }, [nodes]);
+
+  const handleFitRoom = useCallback(
+    (roomId: string) => {
+      const nodeSizes = new Map<string, { width: number; height: number }>();
+      const positions = new Map<string, { x: number; y: number }>();
+      for (const n of nodes) {
+        positions.set(n.id, n.position);
+        const size = estimateNodeSize(
+          n.data.kind,
+          n.data.inputPorts,
+          n.data.outputPorts,
+          n.data.totalPortCount,
+          n.data.boundaryPorts?.length ?? 0,
+          n.data.roomWidth,
+          n.data.roomHeight,
+        );
+        nodeSizes.set(n.id, {
+          width: n.measured?.width ?? size.width,
+          height: n.measured?.height ?? size.height,
+        });
+      }
+      const layoutInputs = nodes.map((n) => {
+        const meta = deviceNodeMetas.get(n.id) ?? virtualNodes.find((v) => v.deviceId === n.id);
+        return {
+          ...meta,
+          deviceId: n.id,
+          x: n.position.x,
+          y: n.position.y,
+          kind: n.data.kind,
+          label: n.data.name,
+        };
+      });
+      const bounds = computeRoomContainerBounds(layoutInputs, positions, nodeSizes);
+      const rb = bounds.get(roomId);
+      if (!rb) return;
+      setVirtualNodes((prev) =>
+        prev.map((v) => (v.deviceId === roomId ? { ...v, x: rb.x, y: rb.y, width: rb.width, height: rb.height } : v)),
+      );
+      setNodes((curr) =>
+        curr.map((n) =>
+          n.id === roomId
+            ? { ...n, position: { x: rb.x, y: rb.y }, data: { ...n.data, roomWidth: rb.width, roomHeight: rb.height } }
+            : n,
+        ),
+      );
+      setDirty(true);
+    },
+    [nodes, deviceNodeMetas, virtualNodes, setNodes],
+  );
+  const handleFitRoomRef = useRef(handleFitRoom);
+  handleFitRoomRef.current = handleFitRoom;
+
+  // Add a dynamic boundary pin directly onto a Subsystem AND materialize its OffPageConnector in the child sheet.
+  const handleAddBoundaryPin = useCallback(
+    async (
+      subsystemNodeId: string,
+      direction: 'Input' | 'Output',
+      preferredSignalType: SignalType = 'Sdi',
+      preferredLabel?: string,
+    ): Promise<BoundaryPortRef | null> => {
+      if (!canEdit) return null;
+      const subNode = virtualNodes.find((v) => v.deviceId === subsystemNodeId);
+      if (!subNode || subNode.kind !== 'Subsystem') return null;
+
+      let childId = subNode.childTopologyId ?? null;
+      if (!childId) {
+        childId = generateUniqueSubdiagramSlug(subNode.label || subsystemNodeId, topologies.map((t) => t.id));
+        await apiClient.saveTopologyById(childId, {
+          name: subNode.label || subsystemNodeId,
+          parentTopologyId: activeTopologyId,
+          viewLevel: 'Detail',
+          nodes: [],
+          edges: [],
+        });
+      }
+
+      const existingPins = subNode.boundaryPorts ?? [];
+      const countDir = existingPins.filter((p) => p.direction === direction).length + 1;
+      const bpId = `bp-${direction === 'Input' ? 'in' : 'out'}-${Date.now().toString(36)}`;
+      const opId = `op-${bpId}`;
+      const label = preferredLabel || `${direction === 'Input' ? 'IN' : 'OUT'} ${countDir}`;
+      const newPin: BoundaryPortRef = {
+        id: bpId,
+        label,
+        direction,
+        signalType: preferredSignalType,
+        offPageNodeId: opId,
+        targetLabel: direction === 'Input' ? `DE ${activeTopologyName}` : `A ${activeTopologyName}`,
+      };
+
+      try {
+        const child = await apiClient.getTopologyById(childId);
+        const existingOps = child.nodes.filter(
+          (n) => n.kind === 'OffPageConnector' && (n.offPageDirection ?? 'Input') === direction,
+        );
+        const nextY = existingOps.reduce((max, n) => Math.max(max, n.y + 84), 90);
+        const maxX = child.nodes
+          .filter((n) => n.kind !== 'OffPageConnector' && n.kind !== 'Group')
+          .reduce((max, n) => Math.max(max, n.x + 360), 620);
+
+        const nextChildNodes: TopologyNodePosition[] = [
+          ...child.nodes,
+          {
+            deviceId: opId,
+            x: direction === 'Input' ? 40 : Math.round(maxX + 120),
+            y: nextY,
+            kind: 'OffPageConnector',
+            label,
+            offPageDirection: direction,
+            offPageTargetLabel: newPin.targetLabel,
+            linkedBoundaryPortId: bpId,
+            linkedTopologyId: activeTopologyId,
+            signalType: preferredSignalType,
+          },
+        ];
+
+        await apiClient.saveTopologyById(childId, {
+          name: child.name,
+          description: child.description,
+          parentTopologyId: child.parentTopologyId ?? activeTopologyId,
+          viewLevel: child.viewLevel ?? 'Detail',
+          nodes: nextChildNodes,
+          edges: child.edges,
+        });
+
+        setVirtualNodes((prev) =>
+          prev.map((v) =>
+            v.deviceId === subsystemNodeId
+              ? { ...v, childTopologyId: childId, boundaryPorts: [...(v.boundaryPorts ?? []), newPin] }
+              : v,
+          ),
+        );
+        await loadTopologyList();
+        setDirty(true);
+        showToast(`Puerto ${direction === 'Input' ? 'IN' : 'OUT'} "${label}" añadido al bloque.`, childId);
+        return newPin;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }
+    },
+    [canEdit, virtualNodes, topologies, activeTopologyId, activeTopologyName, loadTopologyList, showToast],
+  );
+  const handleAddBoundaryPinRef = useRef(handleAddBoundaryPin);
+  handleAddBoundaryPinRef.current = handleAddBoundaryPin;
+
+  const placePrimitiveAt = useCallback(
+    async (
+      payload: Extract<CadDragPayload, { source: 'primitive' }>,
+      flowX: number,
+      flowY: number,
+    ) => {
+      if (!canEdit) return;
+      const prefix =
+        payload.kind === 'VirtualSource'
+          ? 'src'
+          : payload.kind === 'VirtualDestination'
+            ? 'dst'
+            : payload.kind === 'Subsystem'
+              ? 'sub'
+              : payload.kind === 'OffPageConnector'
+                ? 'op'
+                : 'room';
+      const id = `${prefix}-${Date.now().toString(36)}`;
+      const roomId = payload.kind === 'Group' ? null : findContainingRoom({ x: flowX, y: flowY }, getRoomSpatialRects());
+
+      let autoChildId: string | undefined;
+      if (payload.kind === 'Subsystem') {
+        autoChildId = generateUniqueSubdiagramSlug(
+          payload.label,
+          topologies.map((t) => t.id),
+        );
+        try {
+          await apiClient.saveTopologyById(autoChildId, {
+            name: payload.label,
+            parentTopologyId: activeTopologyId,
+            viewLevel: 'Detail',
+            nodes: [],
+            edges: [],
+          });
+          await loadTopologyList();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : String(err));
+          return;
+        }
+      }
+
+      const x = Math.round(flowX);
+      const y = Math.round(flowY);
+      savedPositionsRef.current.set(id, { x, y });
+      setVirtualNodes((prev) => [
+        ...prev,
+        {
+          deviceId: id,
+          x,
+          y,
+          kind: payload.kind,
+          label: payload.label,
+          groupId: roomId,
+          ...(payload.kind === 'Group' ? { width: 520, height: 340 } : {}),
+          ...(payload.kind === 'OffPageConnector'
+            ? {
+                offPageDirection: payload.direction ?? 'Input',
+                offPageTargetLabel: payload.label,
+                linkedBoundaryPortId: `bp-${id}`,
+                linkedTopologyId: parentTopologyId ?? undefined,
+                signalType: 'Sdi',
+              }
+            : {}),
+          ...(payload.kind === 'Subsystem' ? { childTopologyId: autoChildId, boundaryPorts: [] } : {}),
+        },
+      ]);
+      setSelectedNodeId(id);
+      setSelectedEdgeId(null);
+      setDirty(true);
+      if (payload.kind === 'Subsystem' && autoChildId) {
+        showToast(`Bloque "${payload.label}" creado.`, autoChildId);
+      }
+    },
+    [canEdit, topologies, activeTopologyId, parentTopologyId, getRoomSpatialRects, loadTopologyList, showToast],
+  );
+
+  const placeDeviceAt = useCallback(
+    (deviceId: string, flowX: number, flowY: number) => {
+      if (!canEdit || !deviceId) return;
+      const dev = devicesById.get(deviceId);
+      if (!dev) return;
+      const x = Math.round(flowX);
+      const y = Math.round(flowY);
+      const roomId = findContainingRoom({ x: x + 150, y: y + 60 }, getRoomSpatialRects());
+      savedPositionsRef.current.set(deviceId, { x, y });
+      setDeviceNodeMetas((prev) => {
+        const next = new Map(prev);
+        next.set(deviceId, { deviceId, x, y, kind: 'Device', label: dev.name, groupId: roomId });
+        return next;
+      });
+      setSelectedNodeId(deviceId);
+      setSelectedEdgeId(null);
+      setDirty(true);
+    },
+    [canEdit, devicesById, getRoomSpatialRects],
+  );
+
+  const getCanvasCenterFlowCoords = useCallback(() => {
+    const rect = canvasWrapRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 180, y: 120 };
+    return screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  }, [screenToFlowPosition]);
+
+  const handleCreateSheetFromSidebar = useCallback(
+    async (name: string, viewLevel: TopologyViewLevel, parentId: string | null) => {
+      if (!canEdit) return;
+      const id = generateUniqueSubdiagramSlug(name, topologies.map((t) => t.id));
+      setError(null);
+      try {
+        await apiClient.saveTopologyById(id, {
+          name,
+          viewLevel,
+          parentTopologyId: parentId,
+          nodes: [],
+          edges: [],
+        });
+        await loadTopologyList();
+        await handleNavigateWithAutoSave(id);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [canEdit, topologies, loadTopologyList, handleNavigateWithAutoSave],
+  );
+
+  const handleEncapsulateSelection = useCallback(
+    async (blockLabel: string) => {
+      if (!canEdit || selectedEncapsulatableIds.length < 2) return;
+      const trimmed = blockLabel.trim() || 'NUEVO BLOQUE';
+      const childId = generateUniqueSubdiagramSlug(trimmed, topologies.map((t) => t.id));
+      const parentLayout: TopologyLayout = {
+        id: activeTopologyId,
+        name: activeTopologyName,
+        description: activeTopologyDescription,
+        parentTopologyId,
+        viewLevel: activeViewLevel,
+        nodes: buildPersistPayloadRef.current().nodes,
+        edges: edgeMetas,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const res = encapsulateSelectionIntoSubsystem(parentLayout, selectedEncapsulatableIds, {
+        label: trimmed,
+        childTopologyId: childId,
+      });
+
+      try {
+        await apiClient.saveTopologyById(childId, {
+          name: res.childLayout.name,
+          parentTopologyId: activeTopologyId,
+          viewLevel: 'Detail',
+          nodes: res.childLayout.nodes,
+          edges: res.childLayout.edges,
+        });
+        const savedParent = await apiClient.saveTopologyById(activeTopologyId, {
+          name: res.parentLayout.name,
+          description: res.parentLayout.description,
+          parentTopologyId: res.parentLayout.parentTopologyId,
+          viewLevel: res.parentLayout.viewLevel,
+          nodes: res.parentLayout.nodes,
+          edges: res.parentLayout.edges,
+        });
+        applyLayoutData(savedParent);
+        await loadTopologyList();
+        await loadHierarchyReport(activeTopologyId);
+        setEncapsulateModalOpen(false);
+        setEncapsulateDraftName('');
+        showToast(
+          `Encapsulados ${selectedEncapsulatableIds.length} nodos en "${trimmed}" (${res.createdPins} puertos).`,
+          childId,
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [
+      canEdit,
+      selectedEncapsulatableIds,
+      topologies,
+      activeTopologyId,
+      activeTopologyName,
+      activeTopologyDescription,
+      parentTopologyId,
+      activeViewLevel,
+      edgeMetas,
+      applyLayoutData,
+      loadTopologyList,
+      loadHierarchyReport,
+      showToast,
+    ],
+  );
+
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  const savingRef = useRef(saving);
+  savingRef.current = saving;
+  const activeTopologyIdRef = useRef(activeTopologyId);
+  activeTopologyIdRef.current = activeTopologyId;
+  const parentTopologyIdRef = useRef(parentTopologyId);
+  parentTopologyIdRef.current = parentTopologyId;
+
+  // Flush unsaved edits immediately on tab switch (unmount) or browser pagehide.
+  const flushDirtyKeepalive = useCallback(() => {
+    if (!loadedRef.current || !canEditRef.current || !dirtyRef.current || savingRef.current) {
+      return;
+    }
+    const id = activeTopologyIdRef.current;
+    const payload = buildPersistPayloadRef.current();
+    const query = parentTopologyIdRef.current ? '?syncParent=true' : '';
+    const token = getAuthToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    dirtyRef.current = false;
+    try {
+      const savePromise = fetch(`${API_BASE}/api/topologies/${encodeURIComponent(id)}${query}`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+        keepalive: true,
+      })
+        .then(() => undefined)
+        .catch(() => undefined)
+        .finally(() => {
+          if (pendingTopologySaves.get(id) === savePromise) {
+            pendingTopologySaves.delete(id);
+          }
+        });
+      pendingTopologySaves.set(id, savePromise);
+    } catch {
+      // Best-effort flush on teardown.
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('pagehide', flushDirtyKeepalive);
+    return () => {
+      window.removeEventListener('pagehide', flushDirtyKeepalive);
+      flushDirtyKeepalive();
+    };
+  }, [flushDirtyKeepalive]);
+
+  // Continuous debounced auto-save (700ms) while editing Signal Flow.
+  useEffect(() => {
+    if (!loaded || !canEdit) return;
+    if (!dirty) {
+      setAutoSaveStatus((prev) => (prev === 'saving' ? prev : 'saved'));
+      return;
+    }
+    if (isDraggingNode || saving) {
+      setAutoSaveStatus('pending');
+      return;
+    }
+
+    setAutoSaveStatus('pending');
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        setAutoSaveStatus('saving');
+        const targetId = activeTopologyIdRef.current;
+        const payload = buildPersistPayloadRef.current();
+        try {
+          const saved = await apiClient.saveTopologyById(targetId, payload, {
+            syncParent: Boolean(payload.parentTopologyId),
+          });
+          if (activeTopologyIdRef.current === targetId) {
+            if (saved.updatedAt && new Date(saved.updatedAt).getFullYear() > 1970) {
+              setLastSavedAt(saved.updatedAt);
+            }
+            setDirty(false);
+            setAutoSaveStatus('saved');
+            void loadTopologyList();
+            void loadHierarchyReport(targetId);
+          }
+        } catch {
+          if (activeTopologyIdRef.current === targetId) {
+            setAutoSaveStatus('error');
+          }
+        }
+      })();
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+  }, [loaded, canEdit, dirty, isDraggingNode, saving, dragSaveSeq, edgeMetas, virtualNodes, deviceNodeMetas, activeViewLevel, activeTopologyName, activeTopologyDescription, parentTopologyId, loadTopologyList, loadHierarchyReport]);
+
   useEffect(() => {
     void loadTopologyList();
-    void loadTopology('default');
+    let initialId = 'default';
+    try {
+      const remembered = window.localStorage.getItem('bm_last_topology_id');
+      if (remembered && remembered.trim()) initialId = remembered.trim();
+    } catch {
+      // Ignore storage errors.
+    }
+    void loadTopology(initialId);
     void onHydrateLiveState();
     void apiClient.getCatalog().then(setCatalog).catch(() => {});
     void apiClient.getDeviceConfigs().then(setDeviceConfigs).catch(() => {});
   }, [loadTopologyList, loadTopology, onHydrateLiveState]);
 
-  // Refresh device configs when Manage Devices adds/edits/deletes devices.
   useEffect(() => {
     void apiClient.getDeviceConfigs().then(setDeviceConfigs).catch(() => {});
   }, [devices.length, signalEssenceSeq]);
 
-  // Real-time SignalR sync when another client saves/deletes a topology.
   useEffect(() => {
     if (topologyUpdateSeq === lastSeqRef.current) return;
     lastSeqRef.current = topologyUpdateSeq;
@@ -1677,16 +1865,74 @@ function TopologyViewInner({
     }
   }, [topologyUpdateSeq, dirty, activeTopologyId, loadTopology, loadTopologyList]);
 
+  // CAD Keyboard Shortcuts
+  useEffect(() => {
+    if (kioskMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (inInput) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+        if (canEdit && selectedEncapsulatableIds.length >= 2) {
+          e.preventDefault();
+          setEncapsulateDraftName('');
+          setEncapsulateModalOpen(true);
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'a' && canEdit) {
+        e.preventDefault();
+        const rect = canvasWrapRef.current?.getBoundingClientRect();
+        const sx = rect ? rect.left + rect.width / 2 : 400;
+        const sy = rect ? rect.top + rect.height / 2 : 300;
+        const flow = screenToFlowPosition({ x: sx, y: sy });
+        setQuickAddMenu({ screenX: sx, screenY: sy, flowX: flow.x, flowY: flow.y });
+      } else if (k === 'f') {
+        e.preventDefault();
+        void fitView({ duration: 250 });
+      } else if (k === 'b') {
+        e.preventDefault();
+        setBusMode((prev) => !prev);
+      } else if (k === 'escape') {
+        setQuickAddMenu(null);
+        setContextMenu(null);
+        setEncapsulateModalOpen(false);
+        setTraceTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [kioskMode, canEdit, selectedEncapsulatableIds.length, screenToFlowPosition, fitView]);
+
   const nodeLabelsById = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of devices) {
-      map.set(d.id, d.name);
+      const meta = deviceNodeMetas.get(d.id);
+      map.set(d.id, meta?.label || d.name);
     }
     for (const v of virtualNodes) {
       map.set(v.deviceId, v.label || v.deviceId);
     }
     return map;
-  }, [devices, virtualNodes]);
+  }, [devices, deviceNodeMetas, virtualNodes]);
+
+  const roomOptions = useMemo(
+    () =>
+      virtualNodes
+        .filter((n) => n.kind === 'Group')
+        .map((n) => ({ id: n.deviceId, label: n.label || n.deviceId })),
+    [virtualNodes],
+  );
 
   const faultImpact = useMemo(() => {
     if (!showImpact) {
@@ -1704,17 +1950,24 @@ function TopologyViewInner({
     return traceSignalPath(edgeMetas, crosspointsByDevice, portsByDevice, traceTarget);
   }, [traceTarget, edgeMetas, crosspointsByDevice, portsByDevice]);
 
-  // Sync live devices, virtual nodes, per-port handles, alarms, overlays, fault impact, and trace into React Flow nodes.
+  // Sync React Flow nodes
   useEffect(() => {
     if (!loaded) return;
 
     setNodes((currentNodes) => {
+      const useSaved = forceApplySavedPositionsRef.current;
+      forceApplySavedPositionsRef.current = false;
       const currentPosMap = new Map<string, { x: number; y: number }>();
+      const currentSelectedMap = new Map<string, boolean>();
       for (const node of currentNodes) {
-        currentPosMap.set(node.id, node.position);
+        if (!useSaved) {
+          currentPosMap.set(node.id, node.position);
+        }
+        currentSelectedMap.set(node.id, Boolean(node.selected));
       }
 
-      const deviceNodes: AnyFlowNode[] = devices.map((device, index) => {
+      const deviceNodes: AnyFlowNode[] = visibleDevices.map((device, index) => {
+        const meta = deviceNodeMetas.get(device.id);
         const position =
           currentPosMap.get(device.id) ??
           savedPositionsRef.current.get(device.id) ??
@@ -1738,6 +1991,14 @@ function TopologyViewInner({
           activePortFilter: 'all',
         };
         const vhConfig = routerConfigsByDevice[device.id];
+        const bp = blueprintsByDeviceId.get(device.id);
+        const { brand, model } = deriveBrandAndModel(
+          device.name,
+          bp?.name,
+          vhConfig?.modelName,
+          meta?.brand,
+          meta?.model,
+        );
 
         const isTraced = activeTrace ? activeTrace.nodeIds.has(device.id) : false;
         const isDimmed = activeTrace ? !isTraced : false;
@@ -1746,10 +2007,11 @@ function TopologyViewInner({
           id: device.id,
           type: 'device',
           position,
+          selected: currentSelectedMap.get(device.id) ?? false,
           data: {
             deviceId: device.id,
             kind: 'Device',
-            name: device.name,
+            name: meta?.label || device.name,
             protocol: device.protocol,
             endpoint: device.endpoint,
             connectionState: device.connectionState,
@@ -1768,6 +2030,12 @@ function TopologyViewInner({
             activePortFilter: ports.activePortFilter,
             inputPorts: ports.inputPorts,
             outputPorts: ports.outputPorts,
+            rackLocation: meta?.rackLocation ?? null,
+            patchPanelRef: meta?.patchPanelRef ?? null,
+            brand,
+            model,
+            childTopologyId: meta?.childTopologyId ?? null,
+            onDrillDown: (childId, nodeId) => void handleDrillDownRef.current(childId, nodeId),
             onPortClick: handlePortClick,
             onPortHoverStart: kioskMode ? undefined : portHover.onPortHoverStart,
             onPortHoverEnd: kioskMode ? undefined : portHover.onPortHoverEnd,
@@ -1775,12 +2043,7 @@ function TopologyViewInner({
             onPortContextMenu: kioskMode
               ? undefined
               : (e, info) => {
-                  const level =
-                    info.group === 'monitoring'
-                      ? 'Monitoring'
-                      : info.group === 'serial'
-                        ? 'Serial'
-                        : 'Video';
+                  const level = levelFromGroup(info.group);
                   setContextMenu({
                     x: e.clientX,
                     y: e.clientY,
@@ -1813,16 +2076,26 @@ function TopologyViewInner({
         const position =
           currentPosMap.get(v.deviceId) ??
           savedPositionsRef.current.get(v.deviceId) ??
-          defaultGridPosition(devices.length + idx);
+          defaultGridPosition(visibleDevices.length + idx);
 
         const kind = v.kind ?? 'VirtualSource';
         const isTraced = activeTrace ? activeTrace.nodeIds.has(v.deviceId) : false;
         const isDimmed = activeTrace ? kind !== 'Group' && !isTraced : false;
+        let offPageSignalName: string | null = null;
+        if (kind === 'OffPageConnector') {
+          const matchingEdge = edgeMetas.find(
+            (e) => e.sourceDeviceId === v.deviceId || e.targetDeviceId === v.deviceId,
+          );
+          offPageSignalName = matchingEdge
+            ? (edgeSignals[matchingEdge.id]?.signalName ?? null)
+            : null;
+        }
 
         return {
           id: v.deviceId,
           type: resolveNodeType(kind),
           position,
+          selected: currentSelectedMap.get(v.deviceId) ?? false,
           zIndex: kind === 'Group' ? -1 : undefined,
           data: {
             deviceId: v.deviceId,
@@ -1846,6 +2119,40 @@ function TopologyViewInner({
             activePortFilter: 'all',
             inputPorts: [],
             outputPorts: [],
+            childTopologyId: v.childTopologyId ?? null,
+            boundaryPorts: v.boundaryPorts ?? [],
+            offPageDirection: v.offPageDirection ?? null,
+            offPageTargetLabel: v.offPageTargetLabel ?? null,
+            offPageSignalName,
+            linkedTopologyId: v.linkedTopologyId ?? parentTopologyId ?? null,
+            signalType: v.signalType ?? null,
+            roomWidth: v.width ?? 460,
+            roomHeight: v.height ?? 320,
+            isDropTarget:
+              (kind === 'Subsystem' && dropTargetSubsystemId === v.deviceId) ||
+              (kind === 'Group' && dropTargetRoomId === v.deviceId),
+            onDrillDown: (childId, nodeId) => void handleDrillDownRef.current(childId, nodeId),
+            onCreateAndOpenSubdiagram:
+              canEdit && kind === 'Subsystem'
+                ? (nodeId, label) => {
+                    void handleCreateSubdiagramRef.current(nodeId, label, {
+                      openAfter: true,
+                      skipPrompt: true,
+                    });
+                  }
+                : undefined,
+            onJumpToTopology: (topoId) => void handleNavigateWithAutoSaveRef.current(topoId),
+            onRenameNode: canEdit ? handleRenameNodeInline : undefined,
+            onAddBoundaryPin:
+              canEdit && kind === 'Subsystem'
+                ? (subId, dir) => {
+                    void handleAddBoundaryPinRef.current(subId, dir);
+                  }
+                : undefined,
+            onFitRoom:
+              canEdit && kind === 'Group'
+                ? (roomId) => handleFitRoomRef.current(roomId)
+                : undefined,
           },
         };
       });
@@ -1858,22 +2165,30 @@ function TopologyViewInner({
     });
   }, [
     loaded,
-    devices,
+    visibleDevices,
+    deviceNodeMetas,
     virtualNodes,
     alarmsByDevice,
     crosspointsByDevice,
     talliesByDevice,
     parametersByDevice,
     routerConfigsByDevice,
+    blueprintsByDeviceId,
     portsDisplayByDevice,
     faultImpact,
     activeTrace,
+    parentTopologyId,
+    dropTargetSubsystemId,
+    dropTargetRoomId,
+    edgeMetas,
+    edgeSignals,
+    canEdit,
+    handleRenameNodeInline,
     handlePortClick,
     handleChangePortFilter,
     setNodes,
   ]);
 
-  // Refresh live signal essence map for all signal edges.
   useEffect(() => {
     if (!loaded) return;
     let cancelled = false;
@@ -1882,63 +2197,120 @@ function TopologyViewInner({
       .then((map) => {
         if (!cancelled) setEdgeSignals(map);
       })
-      .catch(() => {
-        // Keep previous map on transient errors.
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [loaded, activeTopologyId, signalEssenceSeq, crosspointsByDevice, alarms]);
 
-  // Sync typed edges snapped to exact per-port handles with impact, essence & trace styling.
+  const busLayoutMetaMap = useMemo(() => {
+    const nodeRects = new Map<string, NodeRect>();
+    for (const n of nodes) {
+      const size = estimateNodeSize(
+        n.data.kind,
+        n.data.inputPorts,
+        n.data.outputPorts,
+        n.data.totalPortCount,
+        n.data.boundaryPorts?.length ?? 0,
+        n.data.roomWidth,
+        n.data.roomHeight,
+      );
+      const meta = deviceNodeMetas.get(n.id) ?? virtualNodes.find((v) => v.deviceId === n.id);
+      nodeRects.set(n.id, {
+        id: n.id,
+        x: n.position.x,
+        y: n.position.y,
+        width: n.measured?.width ?? size.width,
+        height: n.measured?.height ?? size.height,
+        groupId: meta?.groupId ?? null,
+      });
+    }
+
+    return computeBusLayoutMeta(edgeMetas, nodeRects, {
+      busEnabled: busMode && activeViewLevel !== 'Macro',
+      laneSpacing: 16,
+    });
+  }, [nodes, edgeMetas, deviceNodeMetas, virtualNodes, busMode, activeViewLevel]);
+
   useEffect(() => {
     setEdges(
-      edgeMetas.map((meta) => {
+      edgeMetas.map((meta, idx) => {
         const isTraced = activeTrace ? activeTrace.edgeIds.has(meta.id) : false;
         const isDimmed = activeTrace ? !isTraced : false;
-        return buildFlowEdge(meta, availableHandlesByNode, {
-          isImpacted: faultImpact.impactedEdgeIds.has(meta.id),
-          isTraced,
-          isDimmed,
-          essence: edgeSignals[meta.id] ?? null,
-        });
+        const isImpacted = faultImpact.impactedEdgeIds.has(meta.id);
+        const essence = edgeSignals[meta.id] ?? null;
+        const isLos = essence?.presence === 'LossOfSignal';
+        const sigStyle = getSignalTypeStyle(meta.signalType);
+        const stroke = isImpacted || isLos ? '#ff5f56' : isTraced ? '#ffffff' : sigStyle.stroke;
+
+        const srcHandles = availableHandlesByNode.get(meta.sourceDeviceId);
+        const dstHandles = availableHandlesByNode.get(meta.targetDeviceId);
+        const edgeGroup = groupFromLevel(meta.level);
+        const desiredSrc = meta.sourceBoundaryPortId
+          ? boundaryOutHandleId(meta.sourceBoundaryPortId)
+          : meta.sourcePortIndex !== null && meta.sourcePortIndex !== undefined
+            ? outputPortHandleId(meta.sourcePortIndex, edgeGroup)
+            : DEV_OUT_HANDLE;
+        const desiredDst = meta.targetBoundaryPortId
+          ? boundaryInHandleId(meta.targetBoundaryPortId)
+          : meta.targetPortIndex !== null && meta.targetPortIndex !== undefined
+            ? inputPortHandleId(meta.targetPortIndex, edgeGroup)
+            : DEV_IN_HANDLE;
+
+        const sourceHandle = srcHandles?.has(desiredSrc) ? desiredSrc : DEV_OUT_HANDLE;
+        const targetHandle = dstHandles?.has(desiredDst) ? desiredDst : DEV_IN_HANDLE;
+        const macroSummary =
+          activeViewLevel === 'Macro'
+            ? computeMacroEdgeSummary(meta, allNodePositionsById, edgeMetas)
+            : meta.aggregatedSummary ?? null;
+
+        return {
+          id: meta.id,
+          source: meta.sourceDeviceId,
+          target: meta.targetDeviceId,
+          sourceHandle,
+          targetHandle,
+          type: 'broadcastWire',
+          markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 14, height: 14 },
+          data: {
+            signalType: meta.signalType ?? 'Generic',
+            wireLabel: resolveWireLabel(meta, idx),
+            label: meta.label ?? null,
+            aggregatedSummary: macroSummary,
+            isMacroEdge: activeViewLevel === 'Macro',
+            isImpacted,
+            isTraced,
+            isDimmed,
+            presence: essence?.presence ?? null,
+            busMeta: busLayoutMetaMap.get(meta.id) ?? null,
+            stroke,
+            strokeWidth: isTraced ? 3.2 : isImpacted || isLos ? 2.6 : sigStyle.strokeWidth,
+            busStrokeWidth: sigStyle.busStrokeWidth,
+            strokeDasharray: isTraced ? undefined : sigStyle.strokeDasharray,
+          },
+        };
       }),
     );
-  }, [edgeMetas, availableHandlesByNode, faultImpact, activeTrace, edgeSignals, setEdges]);
-
-  const buildPersistPayload = useCallback(() => {
-    const virtualById = new Map(virtualNodes.map((v) => [v.deviceId, v]));
-    const payloadNodes: TopologyNodePosition[] = nodes.map((node) => {
-      const virtual = virtualById.get(node.id);
-      return {
-        deviceId: node.id,
-        x: Math.round(node.position.x * 100) / 100,
-        y: Math.round(node.position.y * 100) / 100,
-        kind: virtual?.kind ?? 'Device',
-        label: virtual ? virtual.label ?? node.data.name : null,
-        subtitle: virtual?.subtitle ?? null,
-        groupId: virtual?.groupId ?? null,
-      };
-    });
-
-    return {
-      name: activeTopologyName,
-      description: activeTopologyDescription,
-      nodes: payloadNodes,
-      edges: edgeMetas,
-    };
-  }, [nodes, virtualNodes, edgeMetas, activeTopologyName, activeTopologyDescription]);
+  }, [
+    edgeMetas,
+    availableHandlesByNode,
+    faultImpact,
+    activeTrace,
+    edgeSignals,
+    busLayoutMetaMap,
+    activeViewLevel,
+    allNodePositionsById,
+    setEdges,
+  ]);
 
   const handleSave = async () => {
     if (!canEdit) return;
     setSaving(true);
     setError(null);
     try {
-      const payload = buildPersistPayload();
-      const saved = await apiClient.saveTopologyById(activeTopologyId, payload);
-      applyLayoutData(saved);
-      await loadTopologyList();
+      await persistCurrentSheet();
       void onHydrateLiveState(activeTopologyId);
+      showToast(parentTopologyId ? 'Hoja guardada y pines sincronizados con el padre.' : 'Plano guardado.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1946,107 +2318,197 @@ function TopologyViewInner({
     }
   };
 
-  const handleCreateView = async () => {
+  const handleSyncBoundaries = async () => {
     if (!canEdit) return;
-    const rawId = window.prompt('New topology view ID (letters, numbers, - or _):', 'studio-b');
-    if (!rawId) return;
-    const id = rawId.trim();
-    if (!SLUG_REGEX.test(id)) {
-      setError('View ID must contain only letters, numbers, hyphens, or underscores (1-64 chars).');
-      return;
-    }
-    const name = window.prompt('Display name for this view:', id)?.trim() || id;
     setError(null);
     try {
-      const saved = await apiClient.saveTopologyById(id, {
-        name,
-        nodes: [],
-        edges: [],
-      });
-      await loadTopologyList();
-      setActiveTopologyId(saved.id ?? id);
-      applyLayoutData(saved);
+      let currentLayout: TopologyLayout = {
+        id: activeTopologyId,
+        name: activeTopologyName,
+        description: activeTopologyDescription,
+        parentTopologyId,
+        viewLevel: activeViewLevel,
+        nodes: buildPersistPayloadRef.current().nodes,
+        edges: edgeMetas,
+        updatedAt: new Date().toISOString(),
+      };
+      let changed = false;
+      for (const node of currentLayout.nodes) {
+        if (node.kind !== 'Subsystem' || !node.childTopologyId) continue;
+        try {
+          const child = await apiClient.getTopologyById(node.childTopologyId);
+          currentLayout = syncSubsystemBoundaries(currentLayout, node.deviceId, child);
+          changed = true;
+        } catch {
+          // Skip missing child
+        }
+      }
+      if (changed) {
+        const saved = await apiClient.saveTopologyById(activeTopologyId, {
+          name: currentLayout.name,
+          description: currentLayout.description,
+          parentTopologyId: currentLayout.parentTopologyId,
+          viewLevel: currentLayout.viewLevel,
+          nodes: currentLayout.nodes,
+          edges: currentLayout.edges,
+        });
+        applyLayoutData(saved);
+        await loadHierarchyReport(activeTopologyId);
+        showToast('Fronteras sincronizadas.');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleDeleteView = async () => {
-    if (!canEdit || activeTopologyId === 'default') return;
-    if (!window.confirm(`Delete topology view '${activeTopologyName}'?`)) return;
+  const handleRenameSheet = async (targetId: string, newName: string) => {
+    const trimmed = newName.trim();
+    if (!canEdit || !trimmed) return;
     setError(null);
     try {
-      await apiClient.deleteTopology(activeTopologyId);
-      await loadTopologyList();
-      await loadTopology('default');
+      if (targetId === activeTopologyId) {
+        const payload = buildPersistPayloadRef.current();
+        const saved = await apiClient.saveTopologyById(
+          activeTopologyId,
+          { ...payload, name: trimmed },
+          { syncParent: Boolean(payload.parentTopologyId) },
+        );
+        applyLayoutData(saved);
+        await loadTopologyList();
+        await loadHierarchyReport(activeTopologyId);
+      } else {
+        const targetLayout = await apiClient.getTopologyById(targetId);
+        await apiClient.saveTopologyById(
+          targetId,
+          {
+            name: trimmed,
+            description: targetLayout.description,
+            parentTopologyId: targetLayout.parentTopologyId,
+            viewLevel: targetLayout.viewLevel,
+            nodes: targetLayout.nodes,
+            edges: targetLayout.edges,
+          },
+          { syncParent: Boolean(targetLayout.parentTopologyId) },
+        );
+        await loadTopologyList();
+        await loadHierarchyReport(activeTopologyId);
+      }
+      showToast(`Hoja renombrada a "${trimmed}".`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleAddVirtualNode = (kind: TopologyNodeKind) => {
-    if (!canEdit) return;
-    const prefix =
-      kind === 'VirtualSource' ? 'src' : kind === 'VirtualDestination' ? 'dst' : 'grp';
-    const labelDefault =
-      kind === 'VirtualSource'
-        ? `CAM ${virtualNodes.length + 1}`
-        : kind === 'VirtualDestination'
-          ? `TX ${virtualNodes.length + 1}`
-          : `Zone ${virtualNodes.length + 1}`;
-    const label = window.prompt(`Label for new ${kind}:`, labelDefault)?.trim();
-    if (!label) return;
-    const id = `${prefix}-${Date.now().toString(36)}`;
-    const pos = {
-      x: 80 + (virtualNodes.length % 4) * 260,
-      y: 40 + Math.floor(virtualNodes.length / 4) * 140,
-    };
-    savedPositionsRef.current.set(id, pos);
-    setVirtualNodes((prev) => [...prev, { deviceId: id, x: pos.x, y: pos.y, kind, label }]);
-    setSelectedNodeId(id);
-    setSelectedEdgeId(null);
-    setDirty(true);
+  const handleDeleteView = async (targetId?: string, targetName?: string) => {
+    const idToDelete = targetId ?? activeTopologyId;
+    const nameToDelete = targetName ?? activeTopologyName;
+    if (!canEdit || idToDelete === 'default') return;
+    if (!window.confirm(`¿Eliminar la hoja '${nameToDelete}'?`)) return;
+    setError(null);
+    try {
+      await apiClient.deleteTopology(idToDelete);
+      await loadTopologyList();
+      if (idToDelete === activeTopologyId) {
+        await loadTopology(parentTopologyId ?? 'default');
+      } else {
+        await loadHierarchyReport(activeTopologyId);
+      }
+      showToast(`Hoja "${nameToDelete}" eliminada.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
+
+  const handleRunDrc = useCallback(async () => {
+    setDrcOpen(true);
+    setDrcLoading(true);
+    setDrcError(null);
+    try {
+      if (dirty && canEdit) {
+        await apiClient.saveTopologyById(activeTopologyId, buildPersistPayloadRef.current(), {
+          syncParent: Boolean(parentTopologyId),
+        });
+        setDirty(false);
+      }
+      const report = await apiClient.getTopologyDrc();
+      setDrcReport(report);
+    } catch (err) {
+      setDrcError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDrcLoading(false);
+    }
+  }, [activeTopologyId, canEdit, dirty, parentTopologyId]);
+
+  const handleNavigateDrcFinding = useCallback(
+    async (finding: NonNullable<TopologyDrcReport['findings']>[number]) => {
+      if (finding.topologyId && finding.topologyId !== activeTopologyId) {
+        await handleNavigateWithAutoSaveRef.current(finding.topologyId);
+      }
+      if (finding.edgeId) {
+        setSelectedEdgeId(finding.edgeId);
+        setSelectedNodeId(null);
+        setInspectorOpen(true);
+      } else if (finding.nodeId) {
+        setSelectedNodeId(finding.nodeId);
+        setSelectedEdgeId(null);
+        setInspectorOpen(true);
+      }
+    },
+    [activeTopologyId],
+  );
 
   const handleAutoLayout = () => {
     if (!canEdit) return;
     const nodeHeights = new Map<string, number>();
+    const nodeSizes = new Map<string, { width: number; height: number }>();
+
     for (const node of nodes) {
-      if (node.data.kind === 'Device') {
-        let visibleRows = 0;
-        let visibleGroups = 0;
-        for (const { key } of PORT_GROUP_META) {
-          const gi = node.data.inputPorts.filter((p) => p.group === key).length;
-          const go = node.data.outputPorts.filter((p) => p.group === key).length;
-          if (gi > 0 || go > 0) {
-            visibleGroups += 1;
-            visibleRows += Math.max(gi, go);
-          }
-        }
-        const bankBarHeight = node.data.totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 34 : 0;
-        nodeHeights.set(
-          node.id,
-          visibleRows > 0 ? 140 + bankBarHeight + visibleGroups * 22 + visibleRows * 24 : 135,
-        );
-      } else if (node.data.kind === 'VirtualSource' || node.data.kind === 'VirtualDestination') {
-        nodeHeights.set(node.id, 95);
-      }
+      const size = estimateNodeSize(
+        node.data.kind,
+        node.data.inputPorts,
+        node.data.outputPorts,
+        node.data.totalPortCount,
+        node.data.boundaryPorts?.length ?? 0,
+        node.data.roomWidth,
+        node.data.roomHeight,
+      );
+      nodeHeights.set(node.id, size.height);
+      nodeSizes.set(node.id, size);
     }
 
-    const positions = computeHierarchicalLayout(
-      nodes.map((n) => ({
+    const layoutInputs = nodes.map((n) => {
+      const meta = deviceNodeMetas.get(n.id) ?? virtualNodes.find((v) => v.deviceId === n.id);
+      return {
+        ...meta,
         deviceId: n.id,
         x: n.position.x,
         y: n.position.y,
         kind: n.data.kind,
         label: n.data.name,
-      })),
-      edgeMetas,
-      nodeHeights,
+      };
+    });
+
+    const positions = computeHierarchicalLayout(layoutInputs, edgeMetas, nodeHeights);
+    const roomBounds = computeRoomContainerBounds(layoutInputs, positions, nodeSizes);
+
+    setVirtualNodes((prev) =>
+      prev.map((v) => {
+        const rb = roomBounds.get(v.deviceId);
+        return rb ? { ...v, x: rb.x, y: rb.y, width: rb.width, height: rb.height } : v;
+      }),
     );
 
     setNodes((current) =>
       current.map((node) => {
+        const rb = roomBounds.get(node.id);
+        if (rb) {
+          savedPositionsRef.current.set(node.id, { x: rb.x, y: rb.y });
+          return {
+            ...node,
+            position: { x: rb.x, y: rb.y },
+            data: { ...node.data, roomWidth: rb.width, roomHeight: rb.height },
+          };
+        }
         const nextPos = positions.get(node.id);
         if (!nextPos) return node;
         savedPositionsRef.current.set(node.id, nextPos);
@@ -2066,9 +2528,24 @@ function TopologyViewInner({
     if (!canEdit) return;
     setEdgeMetas((prev) => prev.filter((e) => e.id !== edgeId));
     setSelectedEdgeId(null);
-    if (traceTarget?.kind === 'edge' && traceTarget.edgeId === edgeId) {
-      setTraceTarget(null);
-    }
+    if (traceTarget?.kind === 'edge' && traceTarget.edgeId === edgeId) setTraceTarget(null);
+    setDirty(true);
+  };
+
+  const handleUpdateDeviceNodeMeta = (deviceId: string, patch: Partial<TopologyNodePosition>) => {
+    if (!canEdit) return;
+    const flowNode = nodes.find((n) => n.id === deviceId);
+    setDeviceNodeMetas((prev) => {
+      const next = new Map(prev);
+      const existing = next.get(deviceId) ?? {
+        deviceId,
+        x: flowNode?.position.x ?? 0,
+        y: flowNode?.position.y ?? 0,
+        kind: 'Device' as const,
+      };
+      next.set(deviceId, { ...existing, ...patch });
+      return next;
+    });
     setDirty(true);
   };
 
@@ -2090,10 +2567,7 @@ function TopologyViewInner({
   };
 
   const handleExportJson = () => {
-    const payload = {
-      id: activeTopologyId,
-      ...buildPersistPayload(),
-    };
+    const payload = { id: activeTopologyId, ...buildPersistPayload() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2120,10 +2594,50 @@ function TopologyViewInner({
         id: activeTopologyId,
         name: parsed.name ?? activeTopologyName,
         description: parsed.description ?? activeTopologyDescription,
+        parentTopologyId: parsed.parentTopologyId ?? parentTopologyId,
+        viewLevel: parsed.viewLevel ?? activeViewLevel,
       });
       setDirty(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleCanvasDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!canEdit) return;
+    if (e.dataTransfer.types.includes(BROADCAST_DRAG_MIME)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  const handleCanvasDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!canEdit) return;
+    const raw = e.dataTransfer.getData(BROADCAST_DRAG_MIME);
+    if (!raw) return;
+    e.preventDefault();
+    try {
+      const payload = JSON.parse(raw) as CadDragPayload;
+      const flowPos = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      if (payload.source === 'device') {
+        placeDeviceAt(payload.deviceId, flowPos.x, flowPos.y);
+      } else {
+        void placePrimitiveAt(payload, flowPos.x, flowPos.y);
+      }
+    } catch {
+      // Ignore invalid drag data.
+    }
+  };
+
+  const handleQuickAddSelect = (sel: QuickAddSelection, flowX: number, flowY: number) => {
+    if (sel.source === 'device' && sel.deviceId) {
+      placeDeviceAt(sel.deviceId, flowX, flowY);
+    } else if (sel.source === 'primitive' && sel.kind) {
+      void placePrimitiveAt(
+        { source: 'primitive', kind: sel.kind, direction: sel.direction, label: sel.label || sel.kind },
+        flowX,
+        flowY,
+      );
     }
   };
 
@@ -2133,15 +2647,17 @@ function TopologyViewInner({
     if (virtual) return virtual;
     const dev = devicesById.get(selectedNodeId);
     if (!dev) return null;
+    const meta = deviceNodeMetas.get(selectedNodeId);
     const flowNode = nodes.find((n) => n.id === selectedNodeId);
     return {
+      ...meta,
       deviceId: dev.id,
       x: flowNode?.position.x ?? 0,
       y: flowNode?.position.y ?? 0,
       kind: 'Device',
-      label: dev.name,
+      label: meta?.label || dev.name,
     };
-  }, [selectedNodeId, virtualNodes, devicesById, nodes]);
+  }, [selectedNodeId, virtualNodes, devicesById, deviceNodeMetas, nodes]);
 
   const selectedEdgeMeta = useMemo(
     () => (selectedEdgeId ? edgeMetas.find((e) => e.id === selectedEdgeId) ?? null : null),
@@ -2153,28 +2669,19 @@ function TopologyViewInner({
       setLinkValidation(null);
       return;
     }
-
     const srcBp = blueprintsByDeviceId.get(selectedEdgeMeta.sourceDeviceId);
     const dstBp = blueprintsByDeviceId.get(selectedEdgeMeta.targetDeviceId);
     const srcPort =
       selectedEdgeMeta.sourcePortIndex !== null && selectedEdgeMeta.sourcePortIndex !== undefined
-        ? srcBp?.ports?.find(
-            (p) => p.direction === 'Output' && p.index === selectedEdgeMeta.sourcePortIndex,
-          )
+        ? srcBp?.ports?.find((p) => p.direction === 'Output' && p.index === selectedEdgeMeta.sourcePortIndex)
         : undefined;
     const dstPort =
       selectedEdgeMeta.targetPortIndex !== null && selectedEdgeMeta.targetPortIndex !== undefined
-        ? dstBp?.ports?.find(
-            (p) => p.direction === 'Input' && p.index === selectedEdgeMeta.targetPortIndex,
-          )
+        ? dstBp?.ports?.find((p) => p.direction === 'Input' && p.index === selectedEdgeMeta.targetPortIndex)
         : undefined;
 
-    const localResult = validatePortMediaLocal(srcPort, dstPort);
-    setLinkValidation(localResult);
-
-    if (!srcBp?.id && !dstBp?.id) {
-      return;
-    }
+    setLinkValidation(validatePortMediaLocal(srcPort, dstPort));
+    if (!srcBp?.id && !dstBp?.id) return;
 
     let cancelled = false;
     void apiClient
@@ -2187,14 +2694,9 @@ function TopologyViewInner({
         targetMediaType: dstPort?.mediaType ?? null,
       })
       .then((res) => {
-        if (!cancelled) {
-          setLinkValidation(res);
-        }
+        if (!cancelled) setLinkValidation(res);
       })
-      .catch(() => {
-        // Keep immediate local validation result.
-      });
-
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -2216,7 +2718,6 @@ function TopologyViewInner({
       nodeId = selectedNodeId;
       direction = 'out';
     }
-
     if (!nodeId) {
       setProbeResult(null);
       return;
@@ -2231,7 +2732,6 @@ function TopologyViewInner({
       .catch(() => {
         if (!cancelled) setProbeResult(null);
       });
-
     return () => {
       cancelled = true;
     };
@@ -2243,81 +2743,105 @@ function TopologyViewInner({
         <div>
           <div className="topology-title-row">
             <h2>Signal Flow Topology</h2>
+            {canEdit && !kioskMode && (
+              renamingActiveSheet ? (
+                <form
+                  className="bc-inline-rename-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = activeSheetNameDraft.trim();
+                    setRenamingActiveSheet(false);
+                    if (trimmed && trimmed !== activeTopologyName) {
+                      void handleRenameSheet(activeTopologyId, trimmed);
+                    }
+                  }}
+                >
+                  <input
+                    type="text"
+                    value={activeSheetNameDraft}
+                    autoFocus
+                    aria-label="Renombrar hoja actual"
+                    onChange={(e) => setActiveSheetNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setRenamingActiveSheet(false);
+                      }
+                    }}
+                  />
+                  <button type="submit" className="btn btn-primary btn-xs">
+                    ✓
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-xs"
+                    onClick={() => setRenamingActiveSheet(false)}
+                  >
+                    ✕
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  title={`Renombrar hoja actual (${activeTopologyName})`}
+                  onClick={() => {
+                    setActiveSheetNameDraft(activeTopologyName);
+                    setRenamingActiveSheet(true);
+                  }}
+                >
+                  ✎ {activeTopologyName}
+                </button>
+              )
+            )}
             {!canEdit && <span className="badge badge-info">{kioskMode ? 'Kiosk' : 'Read-Only'}</span>}
           </div>
           {!kioskMode && (
-          <p className="panel-subtitle">
-            Wire individual input/output ports, trace multi-hop paths, inspect fault impact, and
-            persist multi-view layouts.
-            {lastSavedAt ? ` Saved ${new Date(lastSavedAt).toLocaleTimeString()}.` : ''}
-          </p>
+            <p className="panel-subtitle">
+              CAD Broadcast: arrastra equipos/puertos desde la librería · clic derecho o <kbd>A</kbd> para insertar · <kbd>Ctrl+G</kbd> encapsula.
+              {lastSavedAt ? ` Guardado ${new Date(lastSavedAt).toLocaleTimeString()}.` : ''}
+            </p>
           )}
         </div>
 
         <div className="topology-toolbar">
-          <select
-            aria-label="Active topology view"
-            value={activeTopologyId}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              if (dirty && !window.confirm('Discard unsaved layout changes?')) {
-                return;
-              }
-              void loadTopology(nextId);
-            }}
-          >
-            {topologies.length === 0 ? (
-              <option value="default">Default</option>
-            ) : (
-              topologies.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.nodeCount}n / {t.edgeCount}e)
-                </option>
-              ))
-            )}
-          </select>
+          {!kioskMode && (
+            <button
+              type="button"
+              className={`btn btn-sm ${workbenchOpen ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => setWorkbenchOpen((prev) => !prev)}
+            >
+              {workbenchOpen ? 'Hide Workbench' : 'Workbench'}
+            </button>
+          )}
 
           {canEdit && (
             <>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => void handleCreateView()}
+                title="Cambiar nivel de vista entre Macro y Detail"
+                onClick={() => {
+                  setActiveViewLevel((prev) => (prev === 'Macro' ? 'Detail' : 'Macro'));
+                  setDirty(true);
+                }}
               >
-                + View
+                {activeViewLevel === 'Macro' ? 'Level: Macro' : 'Level: Detail'}
               </button>
               {activeTopologyId !== 'default' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => void handleDeleteView()}
-                >
-                  Delete View
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteView()}>
+                  Delete Sheet
                 </button>
               )}
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => handleAddVirtualNode('VirtualSource')}
-              >
-                + Src
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => handleAddVirtualNode('VirtualDestination')}
-              >
-                + Dst
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => handleAddVirtualNode('Group')}
-              >
-                + Group
-              </button>
             </>
           )}
+
+          <button
+            type="button"
+            className={`btn btn-sm ${busMode ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setBusMode((prev) => !prev)}
+          >
+            {busMode ? 'Bus: On' : 'Bus: Off'}
+          </button>
 
           <button
             type="button"
@@ -2336,37 +2860,119 @@ function TopologyViewInner({
           </button>
 
           {activeTrace && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setTraceTarget(null)}
-            >
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTraceTarget(null)}>
               Clear Trace
             </button>
           )}
-
-          {canEdit && (
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={handleAutoLayout}
-              disabled={nodes.length === 0}
-            >
-              Auto Layout (L→R)
-            </button>
-          )}
-
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportJson}>
-            Export
-          </button>
 
           {canEdit && (
             <>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={handleAutoLayout}
+                disabled={nodes.length === 0}
               >
+                Auto Layout
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                title="Cableado multi-puerto rápido en bus compartido"
+                disabled={nodes.length < 2}
+                onClick={() => setAutoBusOpen(true)}
+              >
+                Auto-Bus
+              </button>
+            </>
+          )}
+
+          {!kioskMode && (
+            <button
+              type="button"
+              className={`btn btn-sm ${drcOpen ? 'btn-primary' : 'btn-secondary'}`}
+              title="Design Rule Check (DRC) global de planta"
+              onClick={() => void handleRunDrc()}
+            >
+              DRC
+              {drcReport && (drcReport.errorCount > 0 || drcReport.warningCount > 0)
+                ? ` (${drcReport.errorCount}E/${drcReport.warningCount}W)`
+                : ''}
+            </button>
+          )}
+
+          <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportJson}>
+            JSON
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title="Exportar esquema vectorial SVG con cajetín broadcast"
+            onClick={() => {
+              const svg = buildTopologySvgString({
+                sheetName: activeTopologyName,
+                sheetId: activeTopologyId,
+                viewLevel: activeViewLevel,
+                nodes,
+                edges: edgeMetas,
+                nodePositionsById: allNodePositionsById,
+                busEnabled: busMode,
+              });
+              downloadTextFile(
+                `${sanitizeExportFileName(activeTopologyName)}.svg`,
+                svg,
+                'image/svg+xml;charset=utf-8',
+              );
+            }}
+          >
+            SVG
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title="Imprimir o guardar como PDF apaisado"
+            onClick={() => {
+              const svg = buildTopologySvgString({
+                sheetName: activeTopologyName,
+                sheetId: activeTopologyId,
+                viewLevel: activeViewLevel,
+                nodes,
+                edges: edgeMetas,
+                nodePositionsById: allNodePositionsById,
+                busEnabled: busMode,
+              });
+              printTopologySvg(svg, `${activeTopologyName} — Signal Flow`);
+            }}
+          >
+            PDF
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title="Exportar listado de cables (Cable Schedule CSV)"
+            onClick={() => {
+              const csv = buildCableScheduleCsv({
+                sheetName: activeTopologyName,
+                edges: edgeMetas,
+                nodesById: allNodePositionsById,
+                edgeSignals,
+              });
+              downloadTextFile(
+                `${sanitizeExportFileName(activeTopologyName)}-cable-schedule.csv`,
+                csv,
+                'text/csv;charset=utf-8',
+              );
+            }}
+          >
+            CSV Cables
+          </button>
+
+          {canEdit && (
+            <>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileInputRef.current?.click()}>
                 Import
               </button>
               <input
@@ -2388,17 +2994,45 @@ function TopologyViewInner({
           </button>
 
           {canEdit && (
+            <span
+              className={`bc-autosave-pill mono bc-autosave-${autoSaveStatus}`}
+              title="Los cambios de Signal Flow se guardan automáticamente"
+            >
+              {autoSaveStatus === 'saving'
+                ? 'Guardando…'
+                : autoSaveStatus === 'pending'
+                  ? 'Pendiente…'
+                  : autoSaveStatus === 'error'
+                    ? 'Error al guardar'
+                    : lastSavedAt
+                      ? `✓ ${new Date(lastSavedAt).toLocaleTimeString()}`
+                      : '✓ Guardado'}
+            </span>
+          )}
+
+          {canEdit && (
             <button
               type="button"
               className={`btn btn-sm ${dirty ? 'btn-primary' : 'btn-secondary'}`}
               onClick={() => void handleSave()}
               disabled={saving || !loaded}
             >
-              {saving ? 'Saving…' : dirty ? 'Save Layout *' : 'Save Layout'}
+              {saving ? 'Saving…' : dirty ? 'Save *' : 'Save'}
             </button>
           )}
         </div>
       </div>
+
+      <TopologyBreadcrumbs
+        breadcrumbs={breadcrumbs}
+        activeTopologyId={activeTopologyId}
+        activeTopologyName={activeTopologyName}
+        activeViewLevel={activeViewLevel}
+        mismatches={hierarchyMismatches}
+        canEdit={canEdit}
+        onNavigate={(id) => void handleNavigateWithAutoSave(id)}
+        onSyncBoundaries={() => void handleSyncBoundaries()}
+      />
 
       <div className="topology-signal-legend">
         {SIGNAL_TYPES.map((sig) => {
@@ -2416,6 +3050,9 @@ function TopologyViewInner({
             </span>
           );
         })}
+        <span className="legend-item bc-nc-legend">
+          <span className="bc-nc-pill mono">NC</span> No conectado
+        </span>
       </div>
 
       {externalUpdatePending && (
@@ -2433,12 +3070,47 @@ function TopologyViewInner({
 
       {error && <p className="inline-error">{error}</p>}
 
-      <div className="topology-workspace">
-        <div className="topology-canvas">
+      <div
+        className={[
+          'topology-workspace',
+          workbenchOpen && !kioskMode ? 'topology-workspace-3col' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        {workbenchOpen && !kioskMode && (
+          <TopologyWorkbenchSidebar
+            topologies={topologies}
+            activeTopologyId={activeTopologyId}
+            devices={devices}
+            placedDeviceIds={placedDeviceIds}
+            canEdit={canEdit}
+            onNavigateSheet={(id) => void handleNavigateWithAutoSave(id)}
+            onCreateSheet={handleCreateSheetFromSidebar}
+            onRenameSheet={handleRenameSheet}
+            onDeleteSheet={(id, name) => handleDeleteView(id, name)}
+            onQuickAddPrimitive={(payload) => {
+              const center = getCanvasCenterFlowCoords();
+              void placePrimitiveAt(payload, center.x - 120, center.y - 40);
+            }}
+            onQuickPlaceDevice={(deviceId) => {
+              const center = getCanvasCenterFlowCoords();
+              placeDeviceAt(deviceId, center.x - 160, center.y - 80);
+            }}
+          />
+        )}
+
+        <div
+          ref={canvasWrapRef}
+          className="topology-canvas"
+          onDragOver={handleCanvasDragOver}
+          onDrop={handleCanvasDrop}
+        >
           <ReactFlow
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
             nodesDraggable={canEdit}
             nodesConnectable={canEdit}
             elementsSelectable
@@ -2448,9 +3120,170 @@ function TopologyViewInner({
               setIsDraggingNode(true);
               portHover.dismiss();
             }}
-            onNodeDragStop={() => {
+            onNodeDrag={(_, draggedNode) => {
+              if (!canEdit || draggedNode.data.kind === 'Group') {
+                setDropTargetSubsystemId(null);
+                setDropTargetRoomId(null);
+                return;
+              }
+              const size = estimateNodeSize(
+                draggedNode.data.kind,
+                draggedNode.data.inputPorts,
+                draggedNode.data.outputPorts,
+                draggedNode.data.totalPortCount,
+                draggedNode.data.boundaryPorts?.length ?? 0,
+              );
+              const center = {
+                x: draggedNode.position.x + (draggedNode.measured?.width ?? size.width) / 2,
+                y: draggedNode.position.y + (draggedNode.measured?.height ?? size.height) / 2,
+              };
+              const subHit =
+                draggedNode.data.kind === 'Device' || draggedNode.data.kind === 'VirtualSource' || draggedNode.data.kind === 'VirtualDestination'
+                  ? findDropSubsystem(center, getSubsystemSpatialRects(), draggedNode.id)
+                  : null;
+              setDropTargetSubsystemId(subHit);
+              setDropTargetRoomId(subHit ? null : findContainingRoom(center, getRoomSpatialRects()));
+            }}
+            onNodeDragStop={(_, draggedNode) => {
               setIsDraggingNode(false);
-              if (canEdit) setDirty(true);
+              const hitSubId = dropTargetSubsystemId;
+              const hitRoomId = dropTargetRoomId;
+              setDropTargetSubsystemId(null);
+              setDropTargetRoomId(null);
+              if (!canEdit) return;
+
+              const finalX = Math.round(draggedNode.position.x * 100) / 100;
+              const finalY = Math.round(draggedNode.position.y * 100) / 100;
+              savedPositionsRef.current.set(draggedNode.id, { x: finalX, y: finalY });
+
+              // Always persist Group (Room) position drags as well.
+              if (draggedNode.data.kind === 'Group') {
+                setVirtualNodes((prev) =>
+                  prev.map((v) =>
+                    v.deviceId === draggedNode.id ? { ...v, x: finalX, y: finalY } : v,
+                  ),
+                );
+                setDragSaveSeq((s) => s + 1);
+                setDirty(true);
+                return;
+              }
+
+              // Phase 2B: Drag-into-Block
+              if (hitSubId && draggedNode.id !== hitSubId && (draggedNode.data.kind === 'Device' || draggedNode.data.kind === 'VirtualSource' || draggedNode.data.kind === 'VirtualDestination')) {
+                const subNode = virtualNodes.find((v) => v.deviceId === hitSubId);
+                if (subNode?.childTopologyId) {
+                  void (async () => {
+                    try {
+                      const child = await apiClient.getTopologyById(subNode.childTopologyId!);
+                      const parentLayout: TopologyLayout = {
+                        id: activeTopologyId,
+                        name: activeTopologyName,
+                        description: activeTopologyDescription,
+                        parentTopologyId,
+                        viewLevel: activeViewLevel,
+                        nodes: buildPersistPayloadRef.current().nodes,
+                        edges: edgeMetas,
+                        updatedAt: new Date().toISOString(),
+                      };
+                      const moved = moveNodeIntoSubsystem(parentLayout, child, draggedNode.id, hitSubId);
+                      await apiClient.saveTopologyById(child.id!, {
+                        name: moved.childLayout.name,
+                        description: moved.childLayout.description,
+                        parentTopologyId: activeTopologyId,
+                        viewLevel: moved.childLayout.viewLevel ?? 'Detail',
+                        nodes: moved.childLayout.nodes,
+                        edges: moved.childLayout.edges,
+                      });
+                      const savedParent = await apiClient.saveTopologyById(activeTopologyId, {
+                        name: moved.parentLayout.name,
+                        description: moved.parentLayout.description,
+                        parentTopologyId: moved.parentLayout.parentTopologyId,
+                        viewLevel: moved.parentLayout.viewLevel,
+                        nodes: moved.parentLayout.nodes,
+                        edges: moved.parentLayout.edges,
+                      });
+                      applyLayoutData(savedParent);
+                      await loadTopologyList();
+                      await loadHierarchyReport(activeTopologyId);
+                      showToast(
+                        `"${draggedNode.data.name}" movido dentro de "${subNode.label || subNode.deviceId}" (${moved.createdPins} puertos creados).`,
+                        child.id!,
+                      );
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : String(err));
+                    }
+                  })();
+                  return;
+                }
+              }
+
+              // Phase 1C: Drag-into-Room auto-assignment + exact position sync
+              if (draggedNode.data.kind === 'Device') {
+                setDeviceNodeMetas((prev) => {
+                  const curr = prev.get(draggedNode.id);
+                  const next = new Map(prev);
+                  next.set(draggedNode.id, {
+                    ...(curr ?? { deviceId: draggedNode.id, x: finalX, y: finalY, kind: 'Device' }),
+                    x: finalX,
+                    y: finalY,
+                    groupId: hitRoomId,
+                  });
+                  return next;
+                });
+              } else {
+                setVirtualNodes((prev) =>
+                  prev.map((v) =>
+                    v.deviceId === draggedNode.id ? { ...v, x: finalX, y: finalY, groupId: hitRoomId } : v,
+                  ),
+                );
+              }
+
+              setDragSaveSeq((s) => s + 1);
+              setDirty(true);
+            }}
+            onNodesDelete={(deletedNodes) => {
+              if (!canEdit || deletedNodes.length === 0) return;
+              const deletedIds = new Set(deletedNodes.map((n) => n.id));
+
+              for (const id of deletedIds) {
+                savedPositionsRef.current.delete(id);
+              }
+
+              setVirtualNodes((prev) => prev.filter((v) => !deletedIds.has(v.deviceId)));
+              setDeviceNodeMetas((prev) => {
+                const next = new Map(prev);
+                if (isUninitializedDefault) {
+                  visibleDevices.forEach((dev, idx) => {
+                    if (!deletedIds.has(dev.id) && !next.has(dev.id)) {
+                      const pos = savedPositionsRef.current.get(dev.id) ?? defaultGridPosition(idx);
+                      next.set(dev.id, {
+                        deviceId: dev.id,
+                        x: pos.x,
+                        y: pos.y,
+                        kind: 'Device',
+                        label: dev.name,
+                      });
+                    }
+                  });
+                }
+                for (const id of deletedIds) {
+                  next.delete(id);
+                }
+                return next;
+              });
+              if (isUninitializedDefault) {
+                setIsUninitializedDefault(false);
+              }
+
+              setEdgeMetas((prev) =>
+                prev.filter(
+                  (e) =>
+                    !deletedIds.has(e.sourceDeviceId) && !deletedIds.has(e.targetDeviceId),
+                ),
+              );
+              setSelectedNodeId((prev) => (prev && deletedIds.has(prev) ? null : prev));
+              setDragSaveSeq((s) => s + 1);
+              setDirty(true);
             }}
             onEdgesDelete={(deletedEdges) => {
               if (!canEdit) return;
@@ -2468,10 +3301,13 @@ function TopologyViewInner({
               ) {
                 return;
               }
-              const parsedSrc = parsePortHandleId(connection.sourceHandle);
-              const parsedDst = parsePortHandleId(connection.targetHandle);
+              const parsedSrcBp = parseBoundaryHandleId(connection.sourceHandle);
+              const parsedDstBp = parseBoundaryHandleId(connection.targetHandle);
+              const parsedSrc = parsedSrcBp ? null : parsePortHandleId(connection.sourceHandle);
+              const parsedDst = parsedDstBp ? null : parsePortHandleId(connection.targetHandle);
               const srcPortIndex = parsedSrc?.direction === 'out' ? parsedSrc.index : null;
               const dstPortIndex = parsedDst?.direction === 'in' ? parsedDst.index : null;
+
               const srcPorts = portsDisplayByDevice.get(connection.source)?.allOutputs ?? [];
               const dstPorts = portsDisplayByDevice.get(connection.target)?.allInputs ?? [];
               const srcPortMeta = srcPorts.find((p) => p.handleId === connection.sourceHandle);
@@ -2490,38 +3326,148 @@ function TopologyViewInner({
                 defaultSignalType = targetDevice?.capabilities.includes('TallyDisplay') ? 'Tally' : 'Sdi';
               }
 
-              const edgeLevel = parsedSrc
-                ? levelFromGroup(parsedSrc.group)
-                : parsedDst
-                  ? levelFromGroup(parsedDst.group)
-                  : 'Video';
+              const srcNodeMeta = virtualNodes.find((v) => v.deviceId === connection.source);
+              const dstNodeMeta = virtualNodes.find((v) => v.deviceId === connection.target);
 
-              const newMeta: TopologyEdge = {
-                id: `edge-${connection.source}-${srcPortIndex ?? 'd'}-${connection.target}-${
-                  dstPortIndex ?? 'd'
-                }-${Date.now()}`,
-                sourceDeviceId: connection.source,
-                targetDeviceId: connection.target,
-                signalType: defaultSignalType,
-                sourcePortIndex: srcPortIndex,
-                targetPortIndex: dstPortIndex,
-                level: edgeLevel,
+              const srcBpPort =
+                srcPortIndex !== null
+                  ? blueprintsByDeviceId
+                      .get(connection.source)
+                      ?.ports?.find((p) => p.direction === 'Output' && p.index === srcPortIndex) ?? null
+                  : null;
+              const dstBpPort =
+                dstPortIndex !== null
+                  ? blueprintsByDeviceId
+                      .get(connection.target)
+                      ?.ports?.find((p) => p.direction === 'Input' && p.index === dstPortIndex) ?? null
+                  : null;
+
+              const srcBoundarySig = parsedSrcBp
+                ? srcNodeMeta?.boundaryPorts?.find((b) => b.id === parsedSrcBp.boundaryPortId)?.signalType
+                : srcNodeMeta?.kind === 'OffPageConnector'
+                  ? srcNodeMeta.signalType
+                  : undefined;
+              const dstBoundarySig = parsedDstBp
+                ? dstNodeMeta?.boundaryPorts?.find((b) => b.id === parsedDstBp.boundaryPortId)?.signalType
+                : dstNodeMeta?.kind === 'OffPageConnector'
+                  ? dstNodeMeta.signalType
+                  : undefined;
+
+              if (srcBpPort && dstBpPort) {
+                const compat = validatePortMediaLocal(srcBpPort, dstBpPort);
+                if (!compat.isCompatible) {
+                  setError(
+                    compat.warningMessage ??
+                      'Conexión bloqueada: tipos de señal o protocolo incompatibles entre puertos.',
+                  );
+                  return;
+                }
+              } else if (srcBpPort && dstBoundarySig && !isSignalTypeCompatibleWithPort(dstBoundarySig, srcBpPort)) {
+                setError(
+                  `Conexión bloqueada: la salida ${srcBpPort.label} (${srcBpPort.mediaType}) no admite señal ${dstBoundarySig}.`,
+                );
+                return;
+              } else if (dstBpPort && srcBoundarySig && !isSignalTypeCompatibleWithPort(srcBoundarySig, dstBpPort)) {
+                setError(
+                  `Conexión bloqueada: la entrada ${dstBpPort.label} (${dstBpPort.mediaType}) no admite señal ${srcBoundarySig}.`,
+                );
+                return;
+              }
+
+              const finalizeEdge = (
+                srcBpId: string | null,
+                dstBpId: string | null,
+              ) => {
+                const edgeLevel = parsedSrc
+                  ? levelFromGroup(parsedSrc.group)
+                  : parsedDst
+                    ? levelFromGroup(parsedDst.group)
+                    : 'Video';
+                const wireLabel = resolveWireLabel(
+                  {
+                    id: 'tmp',
+                    sourceDeviceId: connection.source!,
+                    targetDeviceId: connection.target!,
+                    signalType: defaultSignalType,
+                  },
+                  edgeMetas.length,
+                );
+                const newMeta: TopologyEdge = {
+                  id: `edge-${connection.source}-${srcBpId ?? srcPortIndex ?? 'd'}-${connection.target}-${
+                    dstBpId ?? dstPortIndex ?? 'd'
+                  }-${Date.now()}`,
+                  sourceDeviceId: connection.source!,
+                  targetDeviceId: connection.target!,
+                  signalType: defaultSignalType,
+                  sourcePortIndex: srcBpId ? null : srcPortIndex,
+                  targetPortIndex: dstBpId ? null : dstPortIndex,
+                  sourceBoundaryPortId: srcBpId,
+                  targetBoundaryPortId: dstBpId,
+                  level: edgeLevel,
+                  wireLabel,
+                };
+                setEdgeMetas((prev) => [...prev, newMeta]);
+                const sigStyle = getSignalTypeStyle(defaultSignalType);
+                setEdges((eds) =>
+                  addEdge(
+                    {
+                      id: newMeta.id,
+                      source: newMeta.sourceDeviceId,
+                      target: newMeta.targetDeviceId,
+                      sourceHandle: srcBpId ? boundaryOutHandleId(srcBpId) : connection.sourceHandle ?? DEV_OUT_HANDLE,
+                      targetHandle: dstBpId ? boundaryInHandleId(dstBpId) : connection.targetHandle ?? DEV_IN_HANDLE,
+                      type: 'broadcastWire',
+                      markerEnd: { type: MarkerType.ArrowClosed, color: sigStyle.stroke, width: 14, height: 14 },
+                      data: {
+                        signalType: defaultSignalType,
+                        wireLabel,
+                        isImpacted: false,
+                        isTraced: false,
+                        isDimmed: false,
+                        stroke: sigStyle.stroke,
+                        strokeWidth: sigStyle.strokeWidth,
+                        busStrokeWidth: sigStyle.busStrokeWidth,
+                        strokeDasharray: sigStyle.strokeDasharray,
+                      },
+                    } satisfies BroadcastFlowEdge,
+                    eds,
+                  ),
+                );
+                setSelectedEdgeId(newMeta.id);
+                setSelectedNodeId(null);
+                setInspectorOpen(true);
+                setDirty(true);
               };
-              setEdgeMetas((prev) => [...prev, newMeta]);
-              setEdges((eds) =>
-                addEdge(
-                  buildFlowEdge(newMeta, availableHandlesByNode, {
-                    isImpacted: false,
-                    isTraced: false,
-                    isDimmed: false,
-                  }),
-                  eds,
-                ),
-              );
-              setSelectedEdgeId(newMeta.id);
-              setSelectedNodeId(null);
-              setInspectorOpen(true);
-              setDirty(true);
+
+              // Drop-to-Pin on Subsystem generic handles: create dynamic boundary pin automatically.
+              const needSrcPin = srcNodeMeta?.kind === 'Subsystem' && !parsedSrcBp;
+              const needDstPin = dstNodeMeta?.kind === 'Subsystem' && !parsedDstBp;
+              if (needSrcPin || needDstPin) {
+                void (async () => {
+                  let sPin = parsedSrcBp?.boundaryPortId ?? null;
+                  let dPin = parsedDstBp?.boundaryPortId ?? null;
+                  if (needSrcPin) {
+                    const created = await handleAddBoundaryPinRef.current(
+                      connection.source!,
+                      'Output',
+                      defaultSignalType,
+                    );
+                    sPin = created?.id ?? null;
+                  }
+                  if (needDstPin) {
+                    const created = await handleAddBoundaryPinRef.current(
+                      connection.target!,
+                      'Input',
+                      defaultSignalType,
+                    );
+                    dPin = created?.id ?? null;
+                  }
+                  finalizeEdge(sPin, dPin);
+                })();
+                return;
+              }
+
+              finalizeEdge(parsedSrcBp?.boundaryPortId ?? null, parsedDstBp?.boundaryPortId ?? null);
             }}
             onNodeClick={(_, node) => {
               setSelectedNodeId(node.id);
@@ -2536,7 +3482,14 @@ function TopologyViewInner({
               }
             }}
             onNodeDoubleClick={(_, node) => {
-              if (node.data.kind === 'Device') {
+              if (node.data.childTopologyId) {
+                void handleDrillDown(node.data.childTopologyId, node.id);
+              } else if (node.data.kind === 'Subsystem' && canEdit) {
+                void handleCreateSubdiagramForNode(node.id, node.data.name, {
+                  openAfter: true,
+                  skipPrompt: true,
+                });
+              } else if (node.data.kind === 'Device') {
                 onInspectDevice(node.id);
               }
             }}
@@ -2558,24 +3511,38 @@ function TopologyViewInner({
                 },
               });
             }}
-            onMoveStart={() => setContextMenu(null)}
+            onPaneContextMenu={(e) => {
+              if (!canEdit) return;
+              e.preventDefault();
+              const flow = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+              setContextMenu(null);
+              setQuickAddMenu({
+                screenX: e.clientX,
+                screenY: e.clientY,
+                flowX: flow.x,
+                flowY: flow.y,
+              });
+            }}
+            onMoveStart={() => {
+              setContextMenu(null);
+              setQuickAddMenu(null);
+            }}
             onEdgeClick={(_, edge) => {
               setSelectedEdgeId(edge.id);
               setSelectedNodeId(null);
-              if (traceMode) {
-                setTraceTarget({ kind: 'edge', edgeId: edge.id });
-              }
+              if (traceMode) setTraceTarget({ kind: 'edge', edgeId: edge.id });
             }}
             onPaneClick={() => {
               setSelectedNodeId(null);
               setSelectedEdgeId(null);
               setContextMenu(null);
+              setQuickAddMenu(null);
             }}
             fitView
             forceColorMode="dark"
             deleteKeyCode={canEdit ? ['Backspace', 'Delete'] : []}
           >
-            <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#2a3545" />
+            <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="#243041" />
             <Controls />
             <MiniMap
               pannable
@@ -2583,15 +3550,86 @@ function TopologyViewInner({
               nodeColor={(node) => {
                 const d = node.data as FlowNodeData | undefined;
                 if (d?.kind === 'Group') return '#30363d';
-                if (d?.kind === 'VirtualSource' || d?.kind === 'VirtualDestination') {
-                  return '#58a6ff';
-                }
+                if (d?.kind === 'Subsystem') return '#38bdf8';
+                if (d?.kind === 'OffPageConnector') return getSignalTypeStyle(d.signalType).stroke;
+                if (d?.kind === 'VirtualSource' || d?.kind === 'VirtualDestination') return '#60a5fa';
                 if (d?.health === 'connected') return '#2ea043';
                 if (d?.health === 'warning') return '#d29922';
                 return '#f85149';
               }}
             />
           </ReactFlow>
+
+          {/* Phase 2A: Floating Encapsulate Selection Bar */}
+          {canEdit && selectedEncapsulatableIds.length >= 2 && (
+            <div className="bc-encapsulate-bar">
+              {encapsulateModalOpen ? (
+                <form
+                  className="bc-encapsulate-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleEncapsulateSelection(encapsulateDraftName);
+                  }}
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Nombre del bloque (ej. COFRE DIST-1)"
+                    value={encapsulateDraftName}
+                    onChange={(e) => setEncapsulateDraftName(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm">
+                    Crear Bloque
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setEncapsulateModalOpen(false)}
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setEncapsulateDraftName('');
+                    setEncapsulateModalOpen(true);
+                  }}
+                >
+                  ⊞ Encapsular {selectedEncapsulatableIds.length} en Bloque (Ctrl+G)
+                </button>
+              )}
+            </div>
+          )}
+
+          {toast && (
+            <div className="bc-toast-banner" role="status">
+              <span>{toast.message}</span>
+              {toast.openChildId && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    const id = toast.openChildId!;
+                    setToast(null);
+                    void handleDrillDown(id);
+                  }}
+                >
+                  Abrir bloque
+                </button>
+              )}
+              <button
+                type="button"
+                className="bc-toast-close"
+                aria-label="Cerrar notificación"
+                onClick={() => setToast(null)}
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
 
         {inspectorOpen && (
@@ -2608,13 +3646,21 @@ function TopologyViewInner({
             talliesByDevice={talliesByDevice}
             routerConfigsByDevice={routerConfigsByDevice}
             nodeLabelsById={nodeLabelsById}
+            roomOptions={roomOptions}
+            topologies={topologies}
             activeTrace={activeTrace}
             canEdit={canEdit}
             canOperate={canOperate}
             onUpdateEdge={handleUpdateEdge}
             onRemoveEdge={handleRemoveEdge}
+            onUpdateDeviceNodeMeta={handleUpdateDeviceNodeMeta}
             onUpdateVirtualNode={handleUpdateVirtualNode}
             onRemoveVirtualNode={handleRemoveVirtualNode}
+            onDrillDown={(childId, nodeId) => void handleDrillDown(childId, nodeId)}
+            onCreateSubdiagram={(nodeId, title) =>
+              void handleCreateSubdiagramForNode(nodeId, title, { openAfter: true, skipPrompt: true })
+            }
+            onSyncBoundaries={() => void handleSyncBoundaries()}
             onTraceNode={(nodeId, portIndex, isOutputPort, level) =>
               setTraceTarget({ kind: 'node', nodeId, portIndex, isOutputPort, level })
             }
@@ -2626,9 +3672,7 @@ function TopologyViewInner({
                 ? async (deviceId) => {
                     await onDeleteDevice(deviceId);
                     setEdgeMetas((prev) =>
-                      prev.filter(
-                        (e) => e.sourceDeviceId !== deviceId && e.targetDeviceId !== deviceId,
-                      ),
+                      prev.filter((e) => e.sourceDeviceId !== deviceId && e.targetDeviceId !== deviceId),
                     );
                     setSelectedNodeId((curr) => (curr === deviceId ? null : curr));
                     setDirty(true);
@@ -2644,6 +3688,18 @@ function TopologyViewInner({
           />
         )}
       </div>
+
+      {!kioskMode && quickAddMenu && canEdit && (
+        <CanvasQuickAddMenu
+          screenX={quickAddMenu.screenX}
+          screenY={quickAddMenu.screenY}
+          flowX={quickAddMenu.flowX}
+          flowY={quickAddMenu.flowY}
+          unplacedDevices={unplacedDevices}
+          onClose={() => setQuickAddMenu(null)}
+          onSelect={handleQuickAddSelect}
+        />
+      )}
 
       {!kioskMode && contextMenu && (
         <TopologyContextMenu
@@ -2716,11 +3772,35 @@ function TopologyViewInner({
             if (!onQuickSetTakeMode) return;
             await onQuickSetTakeMode(target.deviceId, { enabled: !target.takeMode });
           }}
-          onOpenInternalSetup={(deviceId) => {
-            onOpenVideohubSetup?.(deviceId);
-          }}
-          onOpenOperations={(deviceId) => {
-            onInspectDevice(deviceId);
+          onOpenInternalSetup={(deviceId) => onOpenVideohubSetup?.(deviceId)}
+          onOpenOperations={(deviceId) => onInspectDevice(deviceId)}
+        />
+      )}
+
+      {!kioskMode && (
+        <DrcReportDrawer
+          open={drcOpen}
+          loading={drcLoading}
+          report={drcReport}
+          error={drcError}
+          onRefresh={() => void handleRunDrc()}
+          onClose={() => setDrcOpen(false)}
+          onNavigateFinding={(f) => void handleNavigateDrcFinding(f)}
+        />
+      )}
+
+      {!kioskMode && canEdit && (
+        <AutoBusPatchModal
+          open={autoBusOpen}
+          nodes={allNodePositions}
+          portsDisplayByDevice={portsDisplayByDevice}
+          blueprintsByDeviceId={blueprintsByDeviceId}
+          onClose={() => setAutoBusOpen(false)}
+          onApplyEdges={(newEdges) => {
+            setEdgeMetas((prev) => [...prev, ...newEdges]);
+            setDragSaveSeq((s) => s + 1);
+            setDirty(true);
+            showToast(`${newEdges.length} conexiones creadas en bus compartido.`);
           }}
         />
       )}

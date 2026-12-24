@@ -56,12 +56,14 @@ public static class MonitoringEndpoints
         api.MapGet("/topology", GetTopologyAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPut("/topology", SaveTopologyAsync).RequireAuthorization(BroadcastPolicies.Admin);
         api.MapGet("/topology/live-state", GetTopologyLiveStateAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topology/drc", GetTopologyDrcAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topology/{topologyId}/signals", GetTopologySignalsAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topology/{topologyId}/probe", ProbeTopologyPointAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topology/{topologyId}/port-telemetry", GetPortTelemetryAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPost("/devices/{deviceId}/signal-state", SetDeviceSignalStateAsync).RequireAuthorization(BroadcastPolicies.Operator);
         api.MapGet("/topologies", ListTopologiesAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapGet("/topologies/{topologyId}", GetTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Viewer);
+        api.MapGet("/topologies/{topologyId}/hierarchy", GetTopologyHierarchyAsync).RequireAuthorization(BroadcastPolicies.Viewer);
         api.MapPut("/topologies/{topologyId}", SaveTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Admin);
         api.MapDelete("/topologies/{topologyId}", DeleteTopologyByIdAsync).RequireAuthorization(BroadcastPolicies.Admin);
 
@@ -1269,6 +1271,52 @@ public static class MonitoringEndpoints
             : Results.Ok(layout);
     }
 
+    private static async Task<IResult> GetTopologyHierarchyAsync(
+        string topologyId,
+        ITopologyRepository topologyRepository,
+        CancellationToken cancellationToken)
+    {
+        if (!TopologySlugRegex.IsMatch(topologyId))
+        {
+            return Results.BadRequest(new { error = "Topology id must match ^[a-zA-Z0-9_-]{1,64}$." });
+        }
+
+        var layout = string.Equals(topologyId, "default", StringComparison.Ordinal)
+            ? await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false)
+            : await topologyRepository.GetByIdAsync(topologyId, cancellationToken).ConfigureAwait(false);
+
+        if (layout is null)
+        {
+            return Results.NotFound(new { error = $"Topology '{topologyId}' was not found." });
+        }
+
+        var summaries = await topologyRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var breadcrumbs = TopologyHierarchy.BuildBreadcrumbs(layout.Id, summaries);
+        var children = summaries
+            .Where(s => string.Equals(s.ParentTopologyId, layout.Id, StringComparison.Ordinal))
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var childLayoutsById = new Dictionary<string, TopologyLayout>(StringComparer.Ordinal);
+        foreach (var node in layout.Nodes)
+        {
+            if (node.Kind == TopologyNodeKind.Subsystem &&
+                !string.IsNullOrWhiteSpace(node.ChildTopologyId) &&
+                !childLayoutsById.ContainsKey(node.ChildTopologyId))
+            {
+                var child = await topologyRepository.GetByIdAsync(node.ChildTopologyId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (child is not null)
+                {
+                    childLayoutsById[node.ChildTopologyId] = child;
+                }
+            }
+        }
+
+        var mismatches = TopologyHierarchy.ValidateBoundaries(layout, childLayoutsById);
+        return Results.Ok(new TopologyHierarchyReport(layout.Id, breadcrumbs, children, mismatches));
+    }
+
     private static Task<IResult> SaveTopologyByIdAsync(
         string topologyId,
         SaveTopologyRequest request,
@@ -1277,7 +1325,8 @@ public static class MonitoringEndpoints
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
-        CancellationToken cancellationToken) =>
+        bool syncParent = false,
+        CancellationToken cancellationToken = default) =>
         SaveTopologyCoreAsync(
             topologyId,
             request,
@@ -1286,7 +1335,8 @@ public static class MonitoringEndpoints
             auditLogRepository,
             httpContext,
             timeProvider,
-            cancellationToken);
+            cancellationToken,
+            syncParent);
 
     private static async Task<IResult> SaveTopologyCoreAsync(
         string topologyId,
@@ -1296,7 +1346,8 @@ public static class MonitoringEndpoints
         IAuditLogRepository auditLogRepository,
         HttpContext httpContext,
         TimeProvider timeProvider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool syncParent = false)
     {
         if (!TopologySlugRegex.IsMatch(topologyId))
         {
@@ -1323,6 +1374,27 @@ public static class MonitoringEndpoints
             {
                 return Results.BadRequest(new { error = $"Topology node '{node.DeviceId}' has non-finite coordinates." });
             }
+
+            if (!string.IsNullOrWhiteSpace(node.ChildTopologyId) && !TopologySlugRegex.IsMatch(node.ChildTopologyId.Trim()))
+            {
+                return Results.BadRequest(new { error = $"Topology node '{node.DeviceId}' has invalid ChildTopologyId '{node.ChildTopologyId}'." });
+            }
+        }
+
+        string? normalizedParentId = null;
+        if (!string.IsNullOrWhiteSpace(request.ParentTopologyId))
+        {
+            normalizedParentId = request.ParentTopologyId.Trim();
+            if (!TopologySlugRegex.IsMatch(normalizedParentId))
+            {
+                return Results.BadRequest(new { error = "ParentTopologyId must match ^[a-zA-Z0-9_-]{1,64}$." });
+            }
+
+            var existingSummaries = await topologyRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+            if (TopologyHierarchy.WouldCreateCycle(topologyId, normalizedParentId, existingSummaries))
+            {
+                return Results.BadRequest(new { error = $"Setting ParentTopologyId to '{normalizedParentId}' would create a hierarchy cycle." });
+            }
         }
 
         foreach (var edge in edges)
@@ -1346,7 +1418,7 @@ public static class MonitoringEndpoints
 
         var saved = await topologyRepository.SaveAsync(
                 topologyId,
-                new TopologyLayout(nodes, edges, timeProvider.GetUtcNow(), topologyId, resolvedName, request.Description),
+                new TopologyLayout(nodes, edges, timeProvider.GetUtcNow(), topologyId, resolvedName, request.Description, normalizedParentId, request.ViewLevel),
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -1362,6 +1434,31 @@ public static class MonitoringEndpoints
                 new TopologyUpdatedNotification(saved.Id, saved.Name, Deleted: false, saved.UpdatedAt),
                 cancellationToken)
             .ConfigureAwait(false);
+
+        if (syncParent && !string.IsNullOrWhiteSpace(saved.ParentTopologyId))
+        {
+            var parentLayout = string.Equals(saved.ParentTopologyId, "default", StringComparison.Ordinal)
+                ? await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false)
+                : await topologyRepository.GetByIdAsync(saved.ParentTopologyId, cancellationToken).ConfigureAwait(false);
+
+            if (parentLayout is not null)
+            {
+                var syncedParent = TopologyHierarchy.SyncParentForChild(parentLayout, saved) with
+                {
+                    UpdatedAt = timeProvider.GetUtcNow()
+                };
+                var savedParent = await topologyRepository
+                    .SaveAsync(parentLayout.Id, syncedParent, cancellationToken)
+                    .ConfigureAwait(false);
+
+                await hubContext.Clients.All
+                    .SendAsync(
+                        MonitoringHubEvents.TopologyUpdated,
+                        new TopologyUpdatedNotification(savedParent.Id, savedParent.Name, Deleted: false, savedParent.UpdatedAt),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
 
         return Results.Ok(saved);
     }
@@ -1429,6 +1526,48 @@ public static class MonitoringEndpoints
 
         var edgeSignals = SignalEssenceResolver.ResolveEdgeSignals(layout, deviceStates, sourceEssences);
         return Results.Ok(edgeSignals);
+    }
+
+    private static async Task<IResult> GetTopologyDrcAsync(
+        ITopologyRepository topologyRepository,
+        IDeviceConfigurationRepository deviceConfigurationRepository,
+        IDeviceCatalogProvider deviceCatalogProvider,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        var summaries = await topologyRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var layouts = new List<TopologyLayout>(summaries.Count + 1);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        var defaultLayout = await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false);
+        layouts.Add(defaultLayout);
+        seen.Add(defaultLayout.Id ?? "default");
+
+        foreach (var summary in summaries)
+        {
+            if (!seen.Add(summary.Id)) continue;
+            var layout = await topologyRepository.GetByIdAsync(summary.Id, cancellationToken).ConfigureAwait(false);
+            if (layout is not null)
+            {
+                layouts.Add(layout);
+            }
+        }
+
+        var configs = await deviceConfigurationRepository.GetAllAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+        var catalog = await deviceCatalogProvider.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        var catalogById = catalog.ToDictionary(b => b.Id, StringComparer.OrdinalIgnoreCase);
+        var blueprintsByDevice = new Dictionary<string, DeviceBlueprint>(StringComparer.Ordinal);
+        foreach (var cfg in configs)
+        {
+            if (!string.IsNullOrWhiteSpace(cfg.BlueprintId) &&
+                catalogById.TryGetValue(cfg.BlueprintId, out var bp))
+            {
+                blueprintsByDevice[cfg.Id] = bp;
+            }
+        }
+
+        var report = TopologyDrcAnalyzer.Analyze(layouts, blueprintsByDevice, timeProvider.GetUtcNow());
+        return Results.Ok(report);
     }
 
     private static async Task<IResult> ProbeTopologyPointAsync(
@@ -1671,9 +1810,32 @@ public static class MonitoringEndpoints
             return null;
         }
 
-        return string.Equals(topologyId, "default", StringComparison.Ordinal)
+        var target = string.Equals(topologyId, "default", StringComparison.Ordinal)
             ? await topologyRepository.GetAsync(cancellationToken).ConfigureAwait(false)
             : await topologyRepository.GetByIdAsync(topologyId, cancellationToken).ConfigureAwait(false);
+
+        if (target is null)
+        {
+            return null;
+        }
+
+        var summaries = await topologyRepository.ListAsync(cancellationToken).ConfigureAwait(false);
+        var allLayouts = new List<TopologyLayout>(summaries.Count + 1) { target };
+        foreach (var summary in summaries)
+        {
+            if (string.Equals(summary.Id, target.Id, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var other = await topologyRepository.GetByIdAsync(summary.Id, cancellationToken).ConfigureAwait(false);
+            if (other is not null)
+            {
+                allLayouts.Add(other);
+            }
+        }
+
+        return TopologyHierarchy.BuildStitchedLayout(target, allLayouts);
     }
 
     private static async Task<(Dictionary<string, SignalDeviceState> DeviceStates, Dictionary<(string DeviceId, int PortIndex), SignalEssence> SourceEssences)>

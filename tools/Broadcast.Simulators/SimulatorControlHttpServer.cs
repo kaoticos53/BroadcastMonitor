@@ -104,6 +104,15 @@ public sealed class SimulatorControlHttpServer(
                 if (string.IsNullOrEmpty(method)) return;
 
                 if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
+                    (string.Equals(path, "/", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(path, "/index.html", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var html = BuildStatusHtml();
+                    await WriteHtmlAsync(stream, 200, "OK", html, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(path, "/control/status", StringComparison.OrdinalIgnoreCase))
                 {
                     var snapshot = manager.Instances.Select(ToStatusDto).ToArray();
@@ -591,6 +600,95 @@ public sealed class SimulatorControlHttpServer(
             }
         }
         return -1;
+    }
+
+    private string BuildStatusHtml()
+    {
+        var instances = manager.Instances;
+        var rows = new StringBuilder();
+        foreach (var inst in instances)
+        {
+            rows.Append("<tr>");
+            rows.Append($"<td><code>{WebUtility.HtmlEncode(inst.Id)}</code></td>");
+            rows.Append($"<td>{WebUtility.HtmlEncode(inst.Protocol.ToString())}</td>");
+            rows.Append($"<td><code>{WebUtility.HtmlEncode(inst.BindAddress)}:{inst.Port}</code></td>");
+            rows.Append($"<td>{inst.ConnectedClientCount}</td>");
+            rows.Append($"<td>{WebUtility.HtmlEncode(inst.GetStatusSummary())}</td>");
+            rows.Append("</tr>");
+        }
+
+        var tableBody = instances.Count == 0
+            ? "<tr><td colspan=\"5\" style=\"color:#8b949e;text-align:center\">No active simulator instances yet.</td></tr>"
+            : rows.ToString();
+
+        return $$"""
+            <!doctype html>
+            <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <title>Broadcast.Simulators Control Daemon</title>
+              <style>
+                body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 2rem auto; max-width: 960px; padding: 0 1rem; }
+                h1 { font-size: 1.4rem; margin: 0 0 0.4rem; }
+                p { color: #8b949e; margin: 0 0 1.25rem; }
+                .actions { display: flex; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+                a.btn { display: inline-block; padding: 0.5rem 0.9rem; border-radius: 6px; text-decoration: none; font-weight: 600; font-size: 0.9rem; }
+                a.primary { background: #1f6feb; color: #fff; }
+                a.secondary { background: #21262d; color: #e6edf3; border: 1px solid #30363d; }
+                table { width: 100%; border-collapse: collapse; background: #161b22; border: 1px solid #30363d; border-radius: 6px; overflow: hidden; }
+                th, td { padding: 0.6rem 0.75rem; border-bottom: 1px solid #21262d; text-align: left; font-size: 0.88rem; }
+                th { background: #1c2128; color: #8b949e; font-weight: 600; }
+                code { font-family: ui-monospace, Consolas, monospace; font-size: 0.85em; }
+              </style>
+            </head>
+            <body>
+              <h1>Broadcast.Simulators Control Daemon</h1>
+              <p>This port serves the internal HTTP control API. Use the Simulator Bench web UI to operate front panels, inject faults, and inspect Wire Logs.</p>
+              <div class="actions">
+                <a class="btn primary" href="http://localhost:5173/?view=simulators">Open Simulator Bench UI</a>
+                <a class="btn secondary" href="/control/status">View JSON Status (/control/status)</a>
+              </div>
+              <table>
+                <thead>
+                  <tr><th>ID</th><th>Protocol</th><th>Endpoint</th><th>Clients</th><th>Summary</th></tr>
+                </thead>
+                <tbody>
+                  {{tableBody}}
+                </tbody>
+              </table>
+            </body>
+            </html>
+            """;
+    }
+
+    private static async Task WriteHtmlAsync(
+        NetworkStream stream,
+        int statusCode,
+        string reason,
+        string html,
+        CancellationToken cancellationToken)
+    {
+        var bodyBytes = Encoding.UTF8.GetBytes(html);
+        var headers = Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 {statusCode} {reason}\r\n" +
+            "Content-Type: text/html; charset=utf-8\r\n" +
+            "Transfer-Encoding: chunked\r\n" +
+            "Connection: close\r\n\r\n");
+        var chunkHeader = Encoding.ASCII.GetBytes($"{bodyBytes.Length:X}\r\n");
+        var chunkFooter = "\r\n0\r\n\r\n"u8.ToArray();
+
+        var combined = new byte[headers.Length + chunkHeader.Length + bodyBytes.Length + chunkFooter.Length];
+        var offset = 0;
+        Buffer.BlockCopy(headers, 0, combined, offset, headers.Length);
+        offset += headers.Length;
+        Buffer.BlockCopy(chunkHeader, 0, combined, offset, chunkHeader.Length);
+        offset += chunkHeader.Length;
+        Buffer.BlockCopy(bodyBytes, 0, combined, offset, bodyBytes.Length);
+        offset += bodyBytes.Length;
+        Buffer.BlockCopy(chunkFooter, 0, combined, offset, chunkFooter.Length);
+
+        await stream.WriteAsync(combined, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task WriteJsonAsync(

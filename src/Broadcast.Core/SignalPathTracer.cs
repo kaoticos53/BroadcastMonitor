@@ -28,10 +28,10 @@ public sealed record TopologyImpactResult(
 public static class SignalPathTracer
 {
     public static bool IsSignalEdge(TopologyEdge edge) =>
-        edge.SignalType is not (SignalType.Control or SignalType.Power or SignalType.Reference);
+        edge.SignalType is not (SignalType.Control or SignalType.Power or SignalType.Reference or SignalType.Ethernet);
 
     public static bool IsFaultPropagatingEdge(TopologyEdge edge) =>
-        edge.SignalType is not SignalType.Control;
+        edge.SignalType is not (SignalType.Control or SignalType.Ethernet);
 
     public static SignalTraceResult TraceNode(
         TopologyLayout layout,

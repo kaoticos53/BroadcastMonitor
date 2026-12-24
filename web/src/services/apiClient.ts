@@ -15,14 +15,20 @@ import type {
   DeviceConfiguration,
   DeviceOperationMode,
   DeviceSummary,
+  IntercomPanelState,
   LabApplyResult,
   LabFaultRequest,
   LabFaultResult,
   LoginResponse,
   MediaRecorderState,
+  MibLibraryEntry,
+  MibParseResult,
   NotificationChannelDto,
   NotificationDeliveryResult,
   Parameter,
+  PlantConfigurationBundle,
+  PlantPresetApplyResult,
+  PlantPresetSummary,
   PortCompatibilityResult,
   PortLabelConfig,
   PortTechnicalSnapshot,
@@ -37,6 +43,7 @@ import type {
   SalvoExecutionResult,
   SaveTopologyRequest,
   SendUmdRequest,
+  SetIntercomKeyRequest,
   SetPortLabelRequest,
   SetSerialDirectionRequest,
   SetSignalStateRequest,
@@ -46,6 +53,7 @@ import type {
   SimulatorDaemonStatus,
   SimulatorFaultPayload,
   SimulatorWireLogPage,
+  SnmpProfile,
   SnmpProfileSummary,
   StudioLabScenario,
   SwitcherState,
@@ -55,6 +63,8 @@ import type {
   TieLineExecutionResult,
   TieLineRoutePlan,
   TieLineRouteRequest,
+  TopologyDrcReport,
+  TopologyHierarchyReport,
   TopologyLayout,
   TopologyLiveState,
   TopologySummary,
@@ -65,6 +75,8 @@ import type {
   UpsertPortLabelConfigRequest,
   UpsertSalvoRequest,
   ValidateTopologyLinkRequest,
+  SaveWorkspacePresetRequest,
+  ImportWorkspaceRequest,
 } from '../types/broadcast';
 
 export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '';
@@ -357,6 +369,37 @@ export const apiClient = {
     return request('/api/config/profiles');
   },
 
+  parseMibs(files: { fileName: string; content: string }[]): Promise<MibParseResult> {
+    return request('/api/config/mibs/parse', {
+      method: 'POST',
+      body: JSON.stringify({ files }),
+    });
+  },
+
+  getMibLibrary(): Promise<MibLibraryEntry[]> {
+    return request('/api/config/mibs/library');
+  },
+
+  saveMibLibrary(files: { fileName: string; content: string }[]): Promise<MibLibraryEntry[]> {
+    return request('/api/config/mibs/library', {
+      method: 'POST',
+      body: JSON.stringify({ files }),
+    });
+  },
+
+  deleteMibLibraryFile(fileName: string): Promise<void> {
+    return request(`/api/config/mibs/library/${encodeURIComponent(fileName)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  saveSnmpProfile(profileId: string, profile: SnmpProfile): Promise<SnmpProfile> {
+    return request(`/api/config/profiles/${encodeURIComponent(profileId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    });
+  },
+
   getSupportedDrivers(): Promise<string[]> {
     return request('/api/config/drivers');
   },
@@ -380,8 +423,17 @@ export const apiClient = {
     return request(`/api/topologies/${encodeURIComponent(topologyId)}`);
   },
 
-  saveTopologyById(topologyId: string, payload: SaveTopologyRequest): Promise<TopologyLayout> {
-    return request(`/api/topologies/${encodeURIComponent(topologyId)}`, {
+  getTopologyHierarchy(topologyId: string): Promise<TopologyHierarchyReport> {
+    return request(`/api/topologies/${encodeURIComponent(topologyId)}/hierarchy`);
+  },
+
+  saveTopologyById(
+    topologyId: string,
+    payload: SaveTopologyRequest,
+    options?: { syncParent?: boolean },
+  ): Promise<TopologyLayout> {
+    const query = options?.syncParent ? '?syncParent=true' : '';
+    return request(`/api/topologies/${encodeURIComponent(topologyId)}${query}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
@@ -390,6 +442,48 @@ export const apiClient = {
   deleteTopology(topologyId: string): Promise<void> {
     return request(`/api/topologies/${encodeURIComponent(topologyId)}`, {
       method: 'DELETE',
+    });
+  },
+
+  getWorkspaces(): Promise<PlantPresetSummary[]> {
+    return request('/api/workspaces');
+  },
+
+  saveWorkspace(payload: SaveWorkspacePresetRequest): Promise<PlantPresetSummary> {
+    return request('/api/workspaces', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  loadWorkspace(id: string): Promise<PlantPresetApplyResult> {
+    return request(`/api/workspaces/${encodeURIComponent(id)}/load`, {
+      method: 'POST',
+    });
+  },
+
+  deleteWorkspace(id: string): Promise<void> {
+    return request(`/api/workspaces/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  exportCurrentWorkspace(): Promise<PlantConfigurationBundle> {
+    return request('/api/workspaces/current/export');
+  },
+
+  importWorkspace(
+    payload: ImportWorkspaceRequest,
+  ): Promise<{ presetId: string; name: string; applied: boolean; result?: PlantPresetApplyResult | null }> {
+    return request('/api/workspaces/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  resetEmptyWorkspace(): Promise<PlantPresetApplyResult> {
+    return request('/api/workspaces/new-empty', {
+      method: 'POST',
     });
   },
 
@@ -433,6 +527,22 @@ export const apiClient = {
     return request(`/api/catalog/${encodeURIComponent(blueprintId)}`);
   },
 
+  saveCatalogBlueprint(
+    blueprintId: string,
+    blueprint: DeviceBlueprint,
+  ): Promise<DeviceBlueprint> {
+    return request(`/api/catalog/${encodeURIComponent(blueprintId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(blueprint),
+    });
+  },
+
+  deleteCatalogBlueprint(blueprintId: string): Promise<void> {
+    return request(`/api/catalog/${encodeURIComponent(blueprintId)}`, {
+      method: 'DELETE',
+    });
+  },
+
   validateTopologyLink(payload: ValidateTopologyLinkRequest): Promise<PortCompatibilityResult> {
     return request('/api/topology/validate-link', {
       method: 'POST',
@@ -466,6 +576,10 @@ export const apiClient = {
 
   getTopologySignals(topologyId: string): Promise<Record<string, SignalEssence | null>> {
     return request(`/api/topology/${encodeURIComponent(topologyId)}/signals`);
+  },
+
+  getTopologyDrc(): Promise<TopologyDrcReport> {
+    return request('/api/topology/drc');
   },
 
   probeTopologyPoint(
@@ -760,5 +874,32 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+
+  getIntercomState(deviceId: string): Promise<IntercomPanelState> {
+    return request(`/api/devices/${encodeURIComponent(deviceId)}/intercom`);
+  },
+
+  setIntercomKey(
+    deviceId: string,
+    keyIndex: number,
+    payload: SetIntercomKeyRequest,
+  ): Promise<IntercomPanelState> {
+    return request(
+      `/api/devices/${encodeURIComponent(deviceId)}/intercom/keys/${keyIndex}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  getIntercomAudioWsUrl(deviceId: string): string {
+    const base = API_BASE
+      ? API_BASE.replace(/^http/i, 'ws')
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+    const token = getAuthToken();
+    const query = token ? `?access_token=${encodeURIComponent(token)}` : '';
+    return `${base}/api/devices/${encodeURIComponent(deviceId)}/intercom/audio${query}`;
   },
 };

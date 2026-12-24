@@ -159,4 +159,41 @@ describe('TopologyView RS-422 DB9 connector handling', () => {
     expect(formatPortConnectorPill('None', 'Sdi12G')?.text).toBe('NONE');
     expect(formatPortConnectorPill(undefined, undefined)).toBeNull();
   });
+
+  it('groups auxiliary broadcast interfaces into logical groups (ref, dante, aes, ethernet, power)', () => {
+    const bp: DeviceBlueprint = {
+      id: 'sw-dante-1',
+      name: 'Cisco CBS-350-24P',
+      role: 'Distribution',
+      driverType: 'SnmpGeneric',
+      controlTransport: 'Snmp',
+      defaultPort: 161,
+      controlProtocol: 'SNMPv2c',
+      description: 'Dante & control switch',
+      ports: [
+        { index: 0, label: 'PRIMARY', direction: 'Input', mediaType: 'Dante' },
+        { index: 1, label: 'AES-1', direction: 'Input', mediaType: 'AesAudio' },
+        { index: 2, label: 'REF IN', direction: 'Input', mediaType: 'Genlock' },
+        { index: 3, label: 'PORT-1', direction: 'Output', mediaType: 'EthernetControl' },
+        { index: 4, label: 'AC PSU', direction: 'Input', mediaType: 'AcPower' },
+      ],
+    };
+
+    const dev: DeviceSummary = {
+      id: 'sw-1',
+      name: 'SW DANTE-1',
+      deviceType: 'Switch',
+      protocol: 'SNMP',
+      endpoint: '127.0.0.1:161',
+      connectionState: 'Connected',
+      capabilities: ['TelemetryProvider'],
+    };
+
+    const result = buildDevicePorts(dev, {}, {}, {}, bp, null);
+    expect(result.inputPorts.find((p) => p.label === 'PRIMARY')?.group).toBe('dante');
+    expect(result.inputPorts.find((p) => p.label === 'AES-1')?.group).toBe('aes');
+    expect(result.inputPorts.find((p) => p.label === 'REF IN')?.group).toBe('ref');
+    expect(result.inputPorts.find((p) => p.label === 'AC PSU')?.group).toBe('power');
+    expect(result.outputPorts.find((p) => p.label === 'PORT-1')?.group).toBe('ethernet');
+  });
 });

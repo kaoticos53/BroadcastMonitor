@@ -7,6 +7,7 @@ import type {
   PortCompatibilityResult,
   RouterConfigurationSnapshot,
   RouterPort,
+  RouterPortDirection,
   SetSignalStateRequest,
   SignalPresence,
   SignalProbeResult,
@@ -14,11 +15,16 @@ import type {
   TopologyEdge,
   TopologyNodeKind,
   TopologyNodePosition,
+  TopologySummary,
   UmdUpdate,
 } from '../types/broadcast';
 import { SIGNAL_TYPES, getSignalTypeStyle } from '../utils/topologyLayout';
 import type { SignalTraceViewResult } from '../utils/signalPath';
-import { formatPortMediaLabel } from '../utils/portMedia';
+import {
+  formatPortMediaLabel,
+  getAllowedProtocolsForEdge,
+  getCompatibleSignalTypesForPorts,
+} from '../utils/portMedia';
 
 interface TopologyInspectorProps {
   selectedNode: TopologyNodePosition | null;
@@ -33,13 +39,19 @@ interface TopologyInspectorProps {
   talliesByDevice: Record<string, UmdUpdate[]>;
   routerConfigsByDevice?: Record<string, RouterConfigurationSnapshot>;
   nodeLabelsById: Map<string, string>;
+  roomOptions?: { id: string; label: string }[];
+  topologies?: TopologySummary[];
   activeTrace: SignalTraceViewResult | null;
   canEdit: boolean;
   canOperate: boolean;
   onUpdateEdge: (edgeId: string, patch: Partial<TopologyEdge>) => void;
   onRemoveEdge: (edgeId: string) => void;
+  onUpdateDeviceNodeMeta?: (deviceId: string, patch: Partial<TopologyNodePosition>) => void;
   onUpdateVirtualNode: (deviceId: string, patch: Partial<TopologyNodePosition>) => void;
   onRemoveVirtualNode: (deviceId: string) => void;
+  onDrillDown?: (childTopologyId: string, subsystemNodeId?: string) => void;
+  onCreateSubdiagram?: (nodeId: string, suggestedTitle: string) => void;
+  onSyncBoundaries?: () => void;
   onTraceNode: (nodeId: string, portIndex?: number | null, isOutputPort?: boolean, level?: string) => void;
   onTraceEdge: (edgeId: string) => void;
   onClearTrace: () => void;
@@ -83,13 +95,19 @@ export function TopologyInspector({
   talliesByDevice,
   routerConfigsByDevice,
   nodeLabelsById,
+  roomOptions = [],
+  topologies = [],
   activeTrace,
   canEdit,
   canOperate,
   onUpdateEdge,
   onRemoveEdge,
+  onUpdateDeviceNodeMeta,
   onUpdateVirtualNode,
   onRemoveVirtualNode,
+  onDrillDown,
+  onCreateSubdiagram,
+  onSyncBoundaries,
   onTraceNode,
   onTraceEdge,
   onClearTrace,
@@ -209,18 +227,39 @@ export function TopologyInspector({
     const dstTallies = talliesByDevice[edge.targetDeviceId] ?? [];
     const sigStyle = getSignalTypeStyle(edge.signalType);
 
-    const srcMedia =
+    const srcBp = blueprintsByDeviceId.get(edge.sourceDeviceId);
+    const dstBp = blueprintsByDeviceId.get(edge.targetDeviceId);
+    const srcPortBp =
       edge.sourcePortIndex !== null && edge.sourcePortIndex !== undefined
-        ? formatPortMediaLabel(
-            srcBpPorts.find((p) => p.index === edge.sourcePortIndex)?.mediaType,
-          )
-        : '';
-    const dstMedia =
+        ? srcBpPorts.find((p) => p.index === edge.sourcePortIndex) ?? null
+        : null;
+    const dstPortBp =
       edge.targetPortIndex !== null && edge.targetPortIndex !== undefined
-        ? formatPortMediaLabel(
-            dstBpPorts.find((p) => p.index === edge.targetPortIndex)?.mediaType,
-          )
-        : '';
+        ? dstBpPorts.find((p) => p.index === edge.targetPortIndex) ?? null
+        : null;
+
+    const srcMedia = srcPortBp ? formatPortMediaLabel(srcPortBp.mediaType) : '';
+    const dstMedia = dstPortBp ? formatPortMediaLabel(dstPortBp.mediaType) : '';
+
+    const compatibleSignalTypes = getCompatibleSignalTypesForPorts(srcPortBp, dstPortBp);
+    const signalTypeOptions =
+      edge.signalType && !compatibleSignalTypes.includes(edge.signalType)
+        ? [edge.signalType, ...compatibleSignalTypes]
+        : compatibleSignalTypes;
+
+    const allowedProtocols = getAllowedProtocolsForEdge(srcBp, srcPortBp, dstBp, dstPortBp);
+    const isControlLink =
+      edge.signalType === 'Control' ||
+      edge.signalType === 'Ethernet' ||
+      edge.signalType === 'Tally' ||
+      srcPortBp?.mediaType === 'EthernetControl' ||
+      srcPortBp?.mediaType === 'Rs232' ||
+      srcPortBp?.mediaType === 'Rs422' ||
+      srcPortBp?.mediaType === 'TslUmd' ||
+      dstPortBp?.mediaType === 'EthernetControl' ||
+      dstPortBp?.mediaType === 'Rs232' ||
+      dstPortBp?.mediaType === 'Rs422' ||
+      dstPortBp?.mediaType === 'TslUmd';
 
     return (
       <div className="inspector-section">
@@ -260,19 +299,72 @@ export function TopologyInspector({
         </label>
 
         <label className="inspector-field">
+          <span>Wire Tag (Cable Code)</span>
+          <input
+            type="text"
+            value={edge.wireLabel ?? ''}
+            disabled={!canEdit}
+            placeholder="e.g. 0104-HD, 01-DNT, PPV-1/B-1"
+            onChange={(e) => onUpdateEdge(edge.id, { wireLabel: e.target.value || null })}
+          />
+        </label>
+
+        <label className="inspector-field">
+          <span>Bus Group ID (Trunking)</span>
+          <input
+            type="text"
+            value={edge.busGroupId ?? ''}
+            disabled={!canEdit}
+            placeholder="Auto-grouped if blank"
+            onChange={(e) => onUpdateEdge(edge.id, { busGroupId: e.target.value || null })}
+          />
+        </label>
+
+        <label className="inspector-field">
+          <span>Macro Trunk Summary</span>
+          <input
+            type="text"
+            value={edge.aggregatedSummary ?? ''}
+            disabled={!canEdit}
+            placeholder="e.g. 24x HD-SDI, 8x Audio"
+            onChange={(e) => onUpdateEdge(edge.id, { aggregatedSummary: e.target.value || null })}
+          />
+        </label>
+
+        <label className="inspector-field">
           <span>Signal Type</span>
           <select
             value={edge.signalType ?? 'Generic'}
             disabled={!canEdit}
             onChange={(e) => onUpdateEdge(edge.id, { signalType: e.target.value as SignalType })}
           >
-            {SIGNAL_TYPES.map((t) => (
+            {signalTypeOptions.map((t) => (
               <option key={t} value={t}>
                 {getSignalTypeStyle(t).label}
               </option>
             ))}
           </select>
         </label>
+
+        {isControlLink && allowedProtocols.length > 0 && (
+          <label className="inspector-field">
+            <span>Control Protocol</span>
+            <select
+              value={edge.protocolName ?? ''}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onUpdateEdge(edge.id, { protocolName: e.target.value || null })
+              }
+            >
+              <option value="">Auto ({allowedProtocols[0]})</option>
+              {allowedProtocols.map((proto) => (
+                <option key={proto} value={proto}>
+                  {proto}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <label className="inspector-field">
           <span>Level</span>
@@ -396,7 +488,15 @@ export function TopologyInspector({
   const renderVirtualNodeInspector = (node: TopologyNodePosition) => (
     <div className="inspector-section">
       <div className="inspector-title-row">
-        <h3>{node.kind === 'Group' ? 'Zone / Group' : 'Virtual Node'}</h3>
+        <h3>
+          {node.kind === 'Group'
+            ? 'Room / Zone'
+            : node.kind === 'Subsystem'
+              ? 'Macro Subsystem'
+              : node.kind === 'OffPageConnector'
+                ? 'Off-Page Connector'
+                : 'Virtual Node'}
+        </h3>
         <span className="badge badge-info">{node.kind}</span>
       </div>
       <p className="inspector-meta mono muted">{node.deviceId}</p>
@@ -422,6 +522,163 @@ export function TopologyInspector({
         />
       </label>
 
+      {node.kind === 'Group' && (
+        <div className="inspector-grid-2">
+          <label className="inspector-field">
+            <span>Width (px)</span>
+            <input
+              type="number"
+              min={220}
+              disabled={!canEdit}
+              value={node.width ?? 460}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { width: Math.max(220, Number(e.target.value)) })
+              }
+            />
+          </label>
+          <label className="inspector-field">
+            <span>Height (px)</span>
+            <input
+              type="number"
+              min={160}
+              disabled={!canEdit}
+              value={node.height ?? 320}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { height: Math.max(160, Number(e.target.value)) })
+              }
+            />
+          </label>
+        </div>
+      )}
+
+      {node.kind === 'Subsystem' && (
+        <>
+          <label className="inspector-field">
+            <span>Child Subdiagram</span>
+            <select
+              value={node.childTopologyId ?? ''}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { childTopologyId: e.target.value || null })
+              }
+            >
+              <option value="">None</option>
+              {topologies.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.id})
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="inspector-actions">
+            {node.childTopologyId && onDrillDown && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onDrillDown(node.childTopologyId!, node.deviceId)}
+              >
+                Open Subdiagram
+              </button>
+            )}
+            {canEdit && onCreateSubdiagram && !node.childTopologyId && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onCreateSubdiagram(node.deviceId, node.label || node.deviceId)}
+              >
+                Create Subdiagram
+              </button>
+            )}
+            {canEdit && onSyncBoundaries && node.childTopologyId && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onSyncBoundaries}
+              >
+                Sync Boundary Pins
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+      {node.kind === 'OffPageConnector' && (
+        <>
+          <label className="inspector-field">
+            <span>Direction</span>
+            <select
+              value={node.offPageDirection ?? 'Input'}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, {
+                  offPageDirection: e.target.value as RouterPortDirection,
+                })
+              }
+            >
+              <option value="Input">Input (From External)</option>
+              <option value="Output">Output (To External)</option>
+            </select>
+          </label>
+          <label className="inspector-field">
+            <span>External Reference Label</span>
+            <input
+              type="text"
+              value={node.offPageTargetLabel ?? ''}
+              disabled={!canEdit}
+              placeholder="e.g. A SALA DE CONTROL AUDIO"
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { offPageTargetLabel: e.target.value || null })
+              }
+            />
+          </label>
+          <label className="inspector-field">
+            <span>Signal Type</span>
+            <select
+              value={node.signalType ?? 'Generic'}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { signalType: e.target.value as SignalType })
+              }
+            >
+              {SIGNAL_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {getSignalTypeStyle(t).label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inspector-field">
+            <span>Linked Diagram</span>
+            <select
+              value={node.linkedTopologyId ?? ''}
+              disabled={!canEdit}
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { linkedTopologyId: e.target.value || null })
+              }
+            >
+              <option value="">Parent (default)</option>
+              {topologies.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inspector-field">
+            <span>Linked Boundary Pin ID</span>
+            <input
+              type="text"
+              value={node.linkedBoundaryPortId ?? ''}
+              disabled={!canEdit}
+              placeholder="Matches parent pin id"
+              onChange={(e) =>
+                onUpdateVirtualNode(node.deviceId, { linkedBoundaryPortId: e.target.value || null })
+              }
+            />
+          </label>
+        </>
+      )}
+
       <label className="inspector-field">
         <span>Kind</span>
         <select
@@ -433,7 +690,9 @@ export function TopologyInspector({
         >
           <option value="VirtualSource">Virtual Source</option>
           <option value="VirtualDestination">Virtual Destination</option>
-          <option value="Group">Group / Zone</option>
+          <option value="Group">Room / Group</option>
+          <option value="Subsystem">Macro Subsystem</option>
+          <option value="OffPageConnector">Off-Page Connector</option>
         </select>
       </label>
 
@@ -443,7 +702,13 @@ export function TopologyInspector({
             type="button"
             className="btn btn-primary btn-sm"
             onClick={() =>
-              onTraceNode(node.deviceId, null, node.kind === 'VirtualSource', 'Video')
+              onTraceNode(
+                node.deviceId,
+                null,
+                node.kind === 'VirtualSource' ||
+                  (node.kind === 'OffPageConnector' && (node.offPageDirection ?? 'Input') === 'Input'),
+                'Video',
+              )
             }
           >
             Trace Signal
@@ -533,6 +798,120 @@ export function TopologyInspector({
           <span>Active Alarms</span>
           <strong>{devAlarms.length}</strong>
         </div>
+
+        {onUpdateDeviceNodeMeta && (
+          <div className="inspector-subsection">
+            <h4>Broadcast CAD Block</h4>
+            <div className="inspector-grid-2">
+              <label className="inspector-field">
+                <span>Rack</span>
+                <input
+                  type="text"
+                  value={node.rackLocation ?? ''}
+                  disabled={!canEdit}
+                  placeholder="R-B1"
+                  onChange={(e) =>
+                    onUpdateDeviceNodeMeta(node.deviceId, { rackLocation: e.target.value || null })
+                  }
+                />
+              </label>
+              <label className="inspector-field">
+                <span>Patch / U</span>
+                <input
+                  type="text"
+                  value={node.patchPanelRef ?? ''}
+                  disabled={!canEdit}
+                  placeholder="P41"
+                  onChange={(e) =>
+                    onUpdateDeviceNodeMeta(node.deviceId, { patchPanelRef: e.target.value || null })
+                  }
+                />
+              </label>
+            </div>
+            <div className="inspector-grid-2">
+              <label className="inspector-field">
+                <span>Brand</span>
+                <input
+                  type="text"
+                  value={node.brand ?? ''}
+                  disabled={!canEdit}
+                  placeholder="BLACKMAGIC"
+                  onChange={(e) =>
+                    onUpdateDeviceNodeMeta(node.deviceId, { brand: e.target.value || null })
+                  }
+                />
+              </label>
+              <label className="inspector-field">
+                <span>Model</span>
+                <input
+                  type="text"
+                  value={node.model ?? ''}
+                  disabled={!canEdit}
+                  placeholder="SMARTHUB 20x20"
+                  onChange={(e) =>
+                    onUpdateDeviceNodeMeta(node.deviceId, { model: e.target.value || null })
+                  }
+                />
+              </label>
+            </div>
+            {roomOptions.length > 0 && (
+              <label className="inspector-field">
+                <span>Room / Zone</span>
+                <select
+                  value={node.groupId ?? ''}
+                  disabled={!canEdit}
+                  onChange={(e) =>
+                    onUpdateDeviceNodeMeta(node.deviceId, { groupId: e.target.value || null })
+                  }
+                >
+                  <option value="">Unassigned</option>
+                  {roomOptions.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="inspector-field">
+              <span>Subdiagram (Optional)</span>
+              <select
+                value={node.childTopologyId ?? ''}
+                disabled={!canEdit}
+                onChange={(e) =>
+                  onUpdateDeviceNodeMeta(node.deviceId, { childTopologyId: e.target.value || null })
+                }
+              >
+                <option value="">None</option>
+                {topologies.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.id})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="inspector-actions">
+              {node.childTopologyId && onDrillDown && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onDrillDown(node.childTopologyId!, node.deviceId)}
+                >
+                  Open Subdiagram
+                </button>
+              )}
+              {canEdit && onCreateSubdiagram && !node.childTopologyId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onCreateSubdiagram(node.deviceId, device.name)}
+                >
+                  + Subdiagram
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {hasConfigControl && vhConfig && (
           <div className="blueprint-card blueprint-card-compact">

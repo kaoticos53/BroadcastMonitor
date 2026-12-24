@@ -12,6 +12,7 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
     private readonly ConcurrentDictionary<string, RouterConfigurationSnapshot> _routerConfigurations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SwitcherState> _switcherStates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, MediaRecorderState> _recorderStates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, IntercomPanelState> _intercomStates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string DeviceId, int PortIndex), SignalEssence> _signalEssences = new();
     private readonly ConcurrentDictionary<string, ConnectionState> _connectionStates = new(StringComparer.Ordinal);
 
@@ -56,6 +57,10 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
 
             case MediaRecorderStateChangedEvent recorderChanged:
                 _recorderStates[recorderChanged.DeviceId] = recorderChanged.State;
+                break;
+
+            case IntercomStateChangedEvent intercomChanged:
+                _intercomStates[intercomChanged.DeviceId] = intercomChanged.State;
                 break;
 
             case SignalEssenceChangedEvent essenceChanged:
@@ -109,6 +114,12 @@ public sealed class InMemoryMonitoringStateStore : IMonitoringStateStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
         return _recorderStates.TryGetValue(deviceId, out var state) ? state : null;
+    }
+
+    public IntercomPanelState? GetIntercomState(string deviceId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(deviceId);
+        return _intercomStates.TryGetValue(deviceId, out var state) ? state : null;
     }
 
     public IReadOnlyList<SignalEssence> GetSignalEssences(string deviceId)

@@ -9,12 +9,55 @@
   "description": "Reference clock generator providing analog Genlock, IEEE 1588 PTP grandmaster timing, and 3G-SDI color bars.",
   "configurationGuide": "Use host 'simulated' and port 0. Connect AC PWR IN to UPS, Genlock OUT to SDI devices, and PTP OUT to IP gateways.",
   "ports": [
-    { "index": 0, "label": "AC PWR IN", "direction": "Input", "mediaType": "AcPower", "protocolName": "230V AC" },
-    { "index": 0, "label": "GENLOCK OUT", "direction": "Output", "mediaType": "Genlock", "protocolName": "Tri-Level Sync" },
-    { "index": 1, "label": "PTP OUT", "direction": "Output", "mediaType": "Ptp", "protocolName": "IEEE 1588v2 (ST 2059)" },
-    { "index": 2, "label": "BARS SDI OUT", "direction": "Output", "mediaType": "Sdi3G", "protocolName": "3G-SDI EBU Bars" }
+    {
+      "index": 0,
+      "label": "AC PWR IN",
+      "direction": "Input",
+      "mediaType": "AcPower",
+      "protocolName": "230V AC",
+      "acceptedMediaTypes": [
+        "AcPower"
+      ]
+    },
+    {
+      "index": 0,
+      "label": "GENLOCK OUT",
+      "direction": "Output",
+      "mediaType": "Genlock",
+      "protocolName": "Tri-Level Sync",
+      "acceptedMediaTypes": [
+        "Genlock"
+      ]
+    },
+    {
+      "index": 1,
+      "label": "PTP OUT",
+      "direction": "Output",
+      "mediaType": "Ptp",
+      "protocolName": "IEEE 1588v2 (ST 2059)",
+      "acceptedMediaTypes": [
+        "Ptp"
+      ],
+      "allowedProtocols": [
+        "IEEE 1588v2 (ST 2059)"
+      ]
+    },
+    {
+      "index": 2,
+      "label": "BARS SDI OUT",
+      "direction": "Output",
+      "mediaType": "Sdi3G",
+      "protocolName": "3G-SDI EBU Bars",
+      "acceptedMediaTypes": [
+        "Sdi3G"
+      ]
+    }
   ],
   "operations": [
-    { "name": "Sync Telemetry", "description": "Supervise generator health and reference alarms.", "capability": "TelemetryProvider" }
+    {
+      "name": "Sync Telemetry",
+      "description": "Supervise generator health and reference alarms.",
+      "capability": "TelemetryProvider"
+    }
   ]
 }

@@ -1,0 +1,59 @@
+{
+  "id": "kroma-prtp-intercom",
+  "name": "Kroma / AEQ TP5024 Intercom Panel (PRTP)",
+  "role": "Production",
+  "driverType": "Prtp",
+  "controlTransport": "Udp",
+  "defaultPort": 8087,
+  "controlProtocol": "Kroma/AEQ PRTP (UDP 8087 + K.711 Audio)",
+  "description": "Virtual/hardware Kroma & AEQ Conexia/Crossnet intercom user panel communicating over PRTP (UDP 8087) with live Talk/Listen keys, green/red LEDs, and 8.333 kHz K.711 audio monitoring.",
+  "configurationGuide": "Configure host IP of the Kroma/AEQ matrix master (or localhost in Twin mode) and UDP port 8087. Settings JSON supports {\"keyCount\":24}.",
+  "defaultSettingsJson": "{\"keyCount\":24}",
+  "ports": [
+    {
+      "index": 0,
+      "label": "PRTP UDP 8087",
+      "direction": "Input",
+      "mediaType": "EthernetControl",
+      "protocolName": "PRTP",
+      "acceptedMediaTypes": [
+        "EthernetControl"
+      ],
+      "allowedProtocols": [
+        "PRTP"
+      ]
+    },
+    {
+      "index": 1,
+      "label": "K.711 Audio RX",
+      "direction": "Input",
+      "mediaType": "AesAudio",
+      "protocolName": "K.711 8.333kHz",
+      "acceptedMediaTypes": [
+        "AesAudio"
+      ]
+    },
+    {
+      "index": 0,
+      "label": "K.711 Audio TX",
+      "direction": "Output",
+      "mediaType": "AesAudio",
+      "protocolName": "K.711 8.333kHz",
+      "acceptedMediaTypes": [
+        "AesAudio"
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "name": "Virtual Intercom Panel",
+      "description": "Press/release Talk/Listen keys, monitor green/red fixed & blinking LEDs, and listen to decoded K.711 intercom audio.",
+      "capability": "IntercomPanelControl"
+    }
+  ],
+  "simulatorDefaults": {
+    "supportsSimulation": true,
+    "defaultSimulatedPort": 8087,
+    "defaultSimulatorSettingsJson": "{\"keyCount\":24}"
+  }
+}

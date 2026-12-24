@@ -261,4 +261,57 @@ public sealed class DeviceCatalogTests
             Assert.Equal(item.Ref, ports.Count(p => p.MediaType == PortMediaType.Genlock));
         }
     }
+
+    [Fact]
+    public async Task CatalogEndpoints_SaveAndDeleteBlueprint_EnforcesAdminAndPersists()
+    {
+        await using var factory = new BroadcastApiFactory();
+        await factory.InitializeAsync();
+        using var client = factory.CreateClient();
+
+        var testId = $"test-template-{Guid.NewGuid():N}"[..24];
+        var customBp = new DeviceBlueprint(
+            Id: testId,
+            Name: "Custom Test Matrix",
+            Role: DeviceRole.Mcr,
+            DriverType: "Videohub",
+            ControlTransport: ControlTransportKind.Tcp,
+            DefaultPort: 9990,
+            ControlProtocol: "Videohub",
+            Description: "Test template",
+            Ports:
+            [
+                new PortBlueprint(
+                    Index: 0,
+                    Label: "SDI IN 1",
+                    Direction: RouterPortDirection.Input,
+                    MediaType: PortMediaType.Sdi3G,
+                    AcceptedMediaTypes: [PortMediaType.Sdi3G, PortMediaType.Sdi12G]),
+                new PortBlueprint(
+                    Index: 1,
+                    Label: "CTRL",
+                    Direction: RouterPortDirection.Input,
+                    MediaType: PortMediaType.EthernetControl,
+                    ProtocolName: "Videohub",
+                    AllowedProtocols: ["Videohub"])
+            ]);
+
+        try
+        {
+            var putResp = await client.PutAsJsonAsync($"/api/catalog/{testId}", customBp, JsonOptions);
+            Assert.Equal(HttpStatusCode.OK, putResp.StatusCode);
+
+            var fetched = await client.GetFromJsonAsync<DeviceBlueprint>($"/api/catalog/{testId}", JsonOptions);
+            Assert.NotNull(fetched);
+            Assert.Equal("Custom Test Matrix", fetched!.Name);
+            Assert.Equal(2, fetched.Ports!.Count);
+            Assert.Contains(PortMediaType.Sdi12G, fetched.Ports[0].AcceptedMediaTypes!);
+            Assert.Contains("Videohub", fetched.Ports[1].AllowedProtocols!);
+        }
+        finally
+        {
+            var delResp = await client.DeleteAsync($"/api/catalog/{testId}");
+            Assert.Equal(HttpStatusCode.NoContent, delResp.StatusCode);
+        }
+    }
 }

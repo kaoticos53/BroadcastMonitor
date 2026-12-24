@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   Crosspoint,
   DeviceSummary,
+  IntercomPanelState,
   ResolvedPortLabel,
   RouterPort,
   RoutingSalvo,
@@ -12,6 +13,7 @@ import type {
   SwitcherState,
   UmdUpdate,
 } from '../types/broadcast';
+import { IntercomPanelView } from './IntercomPanelView';
 import { MultiviewerWallPanel } from './MultiviewerWallPanel';
 import { VirtualButtonPanel } from './VirtualButtonPanel';
 import { VirtualSwitcherPanel } from './VirtualSwitcherPanel';
@@ -22,6 +24,7 @@ interface VirtualStudioViewProps {
   crosspointsByDevice: Record<string, Crosspoint[]>;
   talliesByDevice: Record<string, UmdUpdate[]>;
   switcherByDevice: Record<string, SwitcherState>;
+  intercomByDevice?: Record<string, IntercomPanelState>;
   signalEssencesByDevice?: Record<string, SignalEssence[]>;
   resolvedPortLabelsByDevice?: Record<string, ResolvedPortLabel[]>;
   salvos: RoutingSalvo[];
@@ -45,6 +48,7 @@ interface VirtualStudioViewProps {
   onSelectProgram: (deviceId: string, sourceIndex: number) => Promise<void>;
   onCut: (deviceId: string) => Promise<void>;
   onCreateDemoSwitcher: () => Promise<void>;
+  onIntercomStateChange?: (deviceId: string, next: IntercomPanelState) => void;
 }
 
 export function VirtualStudioView({
@@ -53,6 +57,7 @@ export function VirtualStudioView({
   crosspointsByDevice,
   talliesByDevice,
   switcherByDevice,
+  intercomByDevice,
   signalEssencesByDevice,
   resolvedPortLabelsByDevice,
   salvos,
@@ -66,6 +71,7 @@ export function VirtualStudioView({
   onSelectProgram,
   onCut,
   onCreateDemoSwitcher,
+  onIntercomStateChange,
 }: VirtualStudioViewProps) {
   const canOperate =
     !authStatus?.authEnabled || authStatus.role === 'Operator' || authStatus.role === 'Admin';
@@ -110,6 +116,18 @@ export function VirtualStudioView({
         onToggleLock={onToggleLock}
         onExecuteSalvo={onExecuteSalvo}
       />
+
+      {devices
+        .filter((d) => d.capabilities.includes('IntercomPanelControl'))
+        .map((d) => (
+          <IntercomPanelView
+            key={d.id}
+            device={d}
+            state={intercomByDevice?.[d.id] ?? null}
+            onStateChange={(next) => onIntercomStateChange?.(d.id, next)}
+            canOperate={canOperate}
+          />
+        ))}
     </div>
   );
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Broadcast.Core;
 using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
+using Broadcast.Protocols.Prtp;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -32,6 +33,7 @@ public static class SimulatedEndpointAllocator
             "hyperdeck" => "HyperDeck",
             "nmos" => "Nmos",
             "emberplus" => "EmberPlus",
+            "prtp" => "Prtp",
             "snmpg" or "snmpreal" or "snmpg2" or "snmpgeneric" => "Snmp",
             _ => null
         };
@@ -46,6 +48,7 @@ public static class SimulatedEndpointAllocator
             "swp08" => Swp08Constants.DefaultPort,
             "nmos" => DefaultNmosSimulatedPort,
             "emberplus" => S101Constants.DefaultPort,
+            "prtp" => PrtpCodec.DefaultPort,
             "snmpgeneric" => DefaultSnmpSimulatedPort,
             _ => 0
         };

@@ -12,7 +12,8 @@ public enum SimulatorProtocol
     Nmos,
     HyperDeck,
     Snmp,
-    EmberPlus
+    EmberPlus,
+    Prtp
 }
 
 public sealed record SimulatorProfile(
@@ -27,7 +28,8 @@ public sealed record SimulatorProfile(
     FaultInjectionOptions? Faults = null,
     HyperDeckProfileOptions? HyperDeck = null,
     SnmpProfileOptions? Snmp = null,
-    EmberPlusProfileOptions? EmberPlus = null);
+    EmberPlusProfileOptions? EmberPlus = null,
+    PrtpProfileOptions? Prtp = null);
 
 public sealed record VideohubProfileOptions
 {
@@ -137,4 +139,11 @@ public sealed record EmberPlusProfileOptions
     public string RootIdentifier { get; init; } = "Root";
     public string RootDescription { get; init; } = "Simulated Ember+ Device";
     public IReadOnlyList<EmberPlusParameterSeed>? Parameters { get; init; }
+}
+
+public sealed record PrtpProfileOptions
+{
+    public string ModelName { get; init; } = "Kroma/AEQ TP5024";
+    public int KeyCount { get; init; } = 24;
+    public IReadOnlyDictionary<int, string>? KeyLabels { get; init; }
 }

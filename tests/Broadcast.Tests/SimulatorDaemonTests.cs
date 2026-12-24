@@ -446,4 +446,34 @@ public sealed class SimulatorDaemonTests
 
         Assert.Fail(messageProvider?.Invoke() ?? "Condition not met within timeout.");
     }
+
+    [Fact]
+    public async Task ControlServer_GetRoot_ReturnsHtmlLandingPageWithInstancesAndBenchLink()
+    {
+        await using var manager = SimulatorHostManager.CreateEmpty();
+        await using var control = new SimulatorControlHttpServer(manager, port: 0, IPAddress.Loopback);
+        await control.StartAsync();
+
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{control.Port}") };
+        var createResp = await http.PostAsJsonAsync("/control/instances", new
+        {
+            id = "mtx-landing-1",
+            protocol = "Videohub",
+            bindAddress = "127.0.10.44",
+            port = 0,
+            options = new { videoInputs = 8, videoOutputs = 4 }
+        });
+        Assert.Equal(HttpStatusCode.Created, createResp.StatusCode);
+
+        var resp = await http.GetAsync("/");
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal("text/html", resp.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("utf-8", resp.Content.Headers.ContentType?.CharSet, ignoreCase: true);
+
+        var html = await resp.Content.ReadAsStringAsync();
+        Assert.Contains("mtx-landing-1", html);
+        Assert.Contains("127.0.10.44", html);
+        Assert.Contains("http://localhost:5173/?view=simulators", html);
+        Assert.Contains("/control/status", html);
+    }
 }

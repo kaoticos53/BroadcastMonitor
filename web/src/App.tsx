@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { AlarmConsole } from './components/AlarmConsole';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceList } from './components/DeviceList';
+import { IntercomPanelView } from './components/IntercomPanelView';
 import { LoginModal } from './components/LoginModal';
 import { ParametersPanel } from './components/ParametersPanel';
 import { RouterMatrixPanel } from './components/RouterMatrixPanel';
@@ -45,6 +46,9 @@ const VideohubSetupPanel = lazy(() =>
 const VirtualStudioView = lazy(() =>
   import('./components/VirtualStudioView').then((m) => ({ default: m.VirtualStudioView })),
 );
+const WorkspaceConfigsModal = lazy(() =>
+  import('./components/WorkspaceConfigsModal').then((m) => ({ default: m.WorkspaceConfigsModal })),
+);
 import type {
   Alarm,
   AuthStatus,
@@ -52,6 +56,7 @@ import type {
   AutomationRule,
   Crosspoint,
   DeviceSummary,
+  IntercomPanelState,
   LoginResponse,
   MediaRecorderState,
   Parameter,
@@ -102,6 +107,7 @@ export function App() {
   const [talliesByDevice, setTalliesByDevice] = useState<Record<string, UmdUpdate[]>>({});
   const [switcherByDevice, setSwitcherByDevice] = useState<Record<string, SwitcherState>>({});
   const [recorderByDevice, setRecorderByDevice] = useState<Record<string, MediaRecorderState>>({});
+  const [intercomByDevice, setIntercomByDevice] = useState<Record<string, IntercomPanelState>>({});
   const [signalEssencesByDevice, setSignalEssencesByDevice] = useState<Record<string, SignalEssence[]>>({});
   const [signalEssenceSeq, setSignalEssenceSeq] = useState(0);
   const [telemetryCacheVersion, setTelemetryCacheVersion] = useState(0);
@@ -114,6 +120,7 @@ export function App() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState(false);
+  const [workspacesOpen, setWorkspacesOpen] = useState(false);
   const [labOpen, setLabOpen] = useState(false);
   const [labAvailable, setLabAvailable] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -124,9 +131,37 @@ export function App() {
   const [simulatorBenchDeviceId, setSimulatorBenchDeviceId] = useState<string | null>(
     () => urlParams.get('device'),
   );
-  const [activeView, setActiveView] = useState<'operations' | 'topology' | 'studio' | 'simulators' | 'automation' | 'notifications' | 'audit' | 'mcr-wall'>(
-    () => (isSimulatorsPopOut ? 'simulators' : 'operations'),
-  );
+  type WorkspaceView = 'operations' | 'topology' | 'studio' | 'simulators' | 'automation' | 'notifications' | 'audit' | 'mcr-wall';
+  const [activeView, setActiveView] = useState<WorkspaceView>(() => {
+    if (isSimulatorsPopOut) return 'simulators';
+    try {
+      const saved = window.localStorage.getItem('bm_active_view');
+      const allowed: Set<string> = new Set([
+        'operations',
+        'topology',
+        'studio',
+        'simulators',
+        'automation',
+        'notifications',
+        'audit',
+      ]);
+      if (saved && allowed.has(saved)) {
+        return saved as WorkspaceView;
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    return 'operations';
+  });
+
+  useEffect(() => {
+    if (isSimulatorsPopOut || activeView === 'mcr-wall') return;
+    try {
+      window.localStorage.setItem('bm_active_view', activeView);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [activeView, isSimulatorsPopOut]);
   const [latestParameterEvent, setLatestParameterEvent] = useState<ParameterChangedEvent | null>(null);
   const [alarmEventSeq, setAlarmEventSeq] = useState(0);
   const [topologyUpdateSeq, setTopologyUpdateSeq] = useState(0);
@@ -208,6 +243,11 @@ export function App() {
         const recState = await apiClient.getMediaRecorderState(device.id);
         setRecorderByDevice((prev) => ({ ...prev, [device.id]: recState }));
       }
+
+      if (device.capabilities.includes('IntercomPanelControl')) {
+        const intercomState = await apiClient.getIntercomState(device.id);
+        setIntercomByDevice((prev) => ({ ...prev, [device.id]: intercomState }));
+      }
     } catch (err) {
       setPanelError(err instanceof Error ? err.message : String(err));
     }
@@ -272,12 +312,17 @@ export function App() {
   const hydrateStudioState = useCallback(async () => {
     await loadTopologyLiveState();
     const switcherDevices = devices.filter((d) => d.capabilities.includes('SwitcherControl'));
-    await Promise.allSettled(
-      switcherDevices.map(async (d) => {
+    const intercomDevices = devices.filter((d) => d.capabilities.includes('IntercomPanelControl'));
+    await Promise.allSettled([
+      ...switcherDevices.map(async (d) => {
         const sw = await apiClient.getSwitcherState(d.id);
         setSwitcherByDevice((prev) => ({ ...prev, [d.id]: sw }));
       }),
-    );
+      ...intercomDevices.map(async (d) => {
+        const ic = await apiClient.getIntercomState(d.id);
+        setIntercomByDevice((prev) => ({ ...prev, [d.id]: ic }));
+      }),
+    ]);
   }, [devices, loadTopologyLiveState]);
 
   useEffect(() => {
@@ -398,6 +443,9 @@ export function App() {
     },
     onMediaRecorderStateChanged: (event) => {
       setRecorderByDevice((prev) => ({ ...prev, [event.deviceId]: event.state }));
+    },
+    onIntercomStateChanged: (event) => {
+      setIntercomByDevice((prev) => ({ ...prev, [event.deviceId]: event.state }));
     },
     onSignalEssenceChanged: (event) => {
       setSignalEssencesByDevice((prev) => {
@@ -880,6 +928,7 @@ export function App() {
         authStatus={authStatus}
         labAvailable={labAvailable}
         onOpenLab={() => setLabOpen(true)}
+        onOpenWorkspaces={() => setWorkspacesOpen(true)}
         onOpenMcrWall={() => setActiveView('mcr-wall')}
         onRefresh={() => void loadSnapshot()}
         onOpenLogin={() => setLoginOpen(true)}
@@ -986,6 +1035,7 @@ export function App() {
               crosspointsByDevice={crosspointsByDevice}
               talliesByDevice={talliesByDevice}
               switcherByDevice={switcherByDevice}
+              intercomByDevice={intercomByDevice}
               signalEssencesByDevice={signalEssencesByDevice}
               resolvedPortLabelsByDevice={resolvedPortLabelsByDevice}
               salvos={salvos}
@@ -999,6 +1049,9 @@ export function App() {
               onSelectProgram={handleSwitcherProgram}
               onCut={handleSwitcherCut}
               onCreateDemoSwitcher={handleCreateDemoSwitcher}
+              onIntercomStateChange={(deviceId, next) =>
+                setIntercomByDevice((prev) => ({ ...prev, [deviceId]: next }))
+              }
             />
           </Suspense>
         </main>
@@ -1137,6 +1190,17 @@ export function App() {
               />
             )}
 
+            {selectedDevice?.capabilities.includes('IntercomPanelControl') && (
+              <IntercomPanelView
+                device={selectedDevice}
+                state={intercomByDevice[selectedDevice.id] ?? null}
+                onStateChange={(next) =>
+                  setIntercomByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
+                }
+                canOperate={!authStatus?.authEnabled || authStatus.role !== 'Viewer'}
+              />
+            )}
+
             <AlarmConsole
               alarms={alarms}
               selectedDeviceId={selectedDeviceId}
@@ -1159,6 +1223,35 @@ export function App() {
           setSignalEssenceSeq((n) => n + 1);
         }}
       />
+
+      {workspacesOpen && (
+        <Suspense fallback={null}>
+          <WorkspaceConfigsModal
+            open={workspacesOpen}
+            authStatus={authStatus}
+            onClose={() => setWorkspacesOpen(false)}
+            onWorkspaceChanged={async () => {
+              try {
+                window.localStorage.removeItem('bm_last_topology_id');
+              } catch {
+                // Ignore storage errors.
+              }
+              setParametersByDevice({});
+              setPortsByDevice({});
+              setCrosspointsByDevice({});
+              setRouterConfigByDevice({});
+              setResolvedPortLabelsByDevice({});
+              setTalliesByDevice({});
+              setSignalEssencesByDevice({});
+              setSelectedDeviceId(null);
+              await loadSnapshot();
+              await loadTopologyLiveState();
+              setTopologyUpdateSeq((n) => n + 1);
+              setSignalEssenceSeq((n) => n + 1);
+            }}
+          />
+        </Suspense>
+      )}
 
       {labOpen && (
         <Suspense fallback={null}>

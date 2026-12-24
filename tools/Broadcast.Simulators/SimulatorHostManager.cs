@@ -5,6 +5,7 @@ using System.Text.Json;
 using Broadcast.Core;
 using Broadcast.Protocols.EmberPlus;
 using Broadcast.Protocols.HyperDeck;
+using Broadcast.Protocols.Prtp;
 using Broadcast.Protocols.Swp08;
 using Broadcast.Protocols.TslUmd;
 using Broadcast.Protocols.Videohub;
@@ -374,6 +375,7 @@ public sealed class SimulatorHostManager : IAsyncDisposable
         HyperDeckProfileOptions? hd = null;
         SnmpProfileOptions? snmp = null;
         EmberPlusProfileOptions? ember = null;
+        PrtpProfileOptions? prtp = null;
 
         if (spec.Options is { ValueKind: JsonValueKind.Object } opts)
         {
@@ -400,6 +402,9 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                 case SimulatorProtocol.EmberPlus:
                     ember = opts.Deserialize<EmberPlusProfileOptions>(JsonOptions);
                     break;
+                case SimulatorProtocol.Prtp:
+                    prtp = opts.Deserialize<PrtpProfileOptions>(JsonOptions);
+                    break;
                 default:
                     throw new NotSupportedException($"Unsupported protocol '{spec.Protocol}'.");
             }
@@ -417,7 +422,8 @@ public sealed class SimulatorHostManager : IAsyncDisposable
             Faults: spec.Faults,
             HyperDeck: hd,
             Snmp: snmp,
-            EmberPlus: ember);
+            EmberPlus: ember,
+            Prtp: prtp);
     }
 
     private static ManagedInstance CreateManagedInstance(ResolvedScenarioDevice device, IPAddress? bindAddress)
@@ -738,6 +744,42 @@ public sealed class SimulatorHostManager : IAsyncDisposable
                             return (true, $"Set Ember+ '{path}' = {value}", null);
                         }
                         return (false, $"Unsupported Ember+ action '{action}'.", null);
+                    },
+                    disposeAsync: () => sim.DisposeAsync());
+            }
+
+            case SimulatorProtocol.Prtp:
+            {
+                var opts = profile.Prtp ?? new PrtpProfileOptions();
+                var port = device.Port >= 0 ? device.Port : PrtpCodec.DefaultPort;
+                var sim = new PrtpUdpSimulator(opts, port, bindAddress, profile.Faults);
+                return new ManagedInstance(
+                    id: device.Id,
+                    protocol: SimulatorProtocol.Prtp,
+                    getBindAddress: () => sim.BindAddress.ToString(),
+                    getPort: () => sim.Port,
+                    getIsListening: () => sim.IsListening,
+                    getClients: () => sim.ConnectedClientCount,
+                    getStatusSummary: () => $"Clients={sim.ConnectedClientCount}, Keys={opts.KeyCount}, ExtraDelay={sim.Faults.ExtraLatencyMs}ms",
+                    getExtraLatencyMs: () => sim.Faults.ExtraLatencyMs,
+                    wireLog: sim.WireLog,
+                    faults: sim.Faults,
+                    getStateSnapshot: sim.GetStateSnapshot,
+                    startAsync: ct => sim.StartListeningAsync(ct),
+                    dropAsync: ct => sim.StopListeningAndDropClientsAsync(ct),
+                    toggleHighLatency: ms => sim.Faults.ToggleHighLatency(ms),
+                    setExtraLatency: ms => sim.Faults.SetExtraLatency(ms),
+                    toggleSignalLossAsync: null,
+                    executeActionAsync: async (action, body, ct) =>
+                    {
+                        if (string.Equals(action, "trigger_call", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var keyIndex = TryGetInt(body, "keyIndex") ?? 0;
+                            var label = TryGetString(body, "label");
+                            await sim.TriggerCallAsync(keyIndex, IntercomLedState.RedBlink, label, ct).ConfigureAwait(false);
+                            return (true, $"Triggered PRTP call on key {keyIndex}", null);
+                        }
+                        return (false, $"Unsupported PRTP action '{action}'.", null);
                     },
                     disposeAsync: () => sim.DisposeAsync());
             }

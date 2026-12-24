@@ -19,6 +19,7 @@ public static class MonitoringHubEvents
     public const string SignalEssenceChanged = "SignalEssenceChanged";
     public const string AutomationRuleTriggered = "AutomationRuleTriggered";
     public const string PortLabelChanged = "PortLabelChanged";
+    public const string IntercomStateChanged = "IntercomStateChanged";
 }
 
 public sealed class MonitoringHub : Hub

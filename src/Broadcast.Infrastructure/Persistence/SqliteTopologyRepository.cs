@@ -55,7 +55,9 @@ public sealed class SqliteTopologyRepository(AppDbContext dbContext) : ITopology
                 Description: payload?.Description,
                 NodeCount: payload?.Nodes?.Count ?? 0,
                 EdgeCount: payload?.Edges?.Count ?? 0,
-                UpdatedAt: entity.UpdatedAt));
+                UpdatedAt: entity.UpdatedAt,
+                ParentTopologyId: NormalizeOptionalId(payload?.ParentTopologyId),
+                ViewLevel: payload?.ViewLevel ?? TopologyViewLevel.Detail));
         }
 
         if (!hasDefault)
@@ -97,7 +99,9 @@ public sealed class SqliteTopologyRepository(AppDbContext dbContext) : ITopology
             UpdatedAt: entity.UpdatedAt,
             Id: entity.Id,
             Name: ResolveName(entity.Id, payload?.Name),
-            Description: payload?.Description);
+            Description: payload?.Description,
+            ParentTopologyId: NormalizeOptionalId(payload?.ParentTopologyId),
+            ViewLevel: payload?.ViewLevel ?? TopologyViewLevel.Detail);
     }
 
     public async Task<TopologyLayout> SaveAsync(string topologyId, TopologyLayout layout, CancellationToken cancellationToken = default)
@@ -110,10 +114,11 @@ public sealed class SqliteTopologyRepository(AppDbContext dbContext) : ITopology
         var normalizedEdges = layout.Edges ?? [];
         var resolvedName = ResolveName(normalizedId, layout.Name);
         var description = string.IsNullOrWhiteSpace(layout.Description) ? null : layout.Description.Trim();
+        var parentTopologyId = NormalizeOptionalId(layout.ParentTopologyId);
         var updatedAt = layout.UpdatedAt.ToUniversalTime();
 
         var json = JsonSerializer.Serialize(
-            new TopologyPayload(normalizedNodes, normalizedEdges, resolvedName, description),
+            new TopologyPayload(normalizedNodes, normalizedEdges, resolvedName, description, parentTopologyId, layout.ViewLevel),
             SerializerOptions);
 
         var existing = await dbContext.TopologyLayouts
@@ -140,7 +145,7 @@ public sealed class SqliteTopologyRepository(AppDbContext dbContext) : ITopology
 
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-        return new TopologyLayout(normalizedNodes, normalizedEdges, updatedAt, normalizedId, resolvedName, description);
+        return new TopologyLayout(normalizedNodes, normalizedEdges, updatedAt, normalizedId, resolvedName, description, parentTopologyId, layout.ViewLevel);
     }
 
     public async Task<bool> DeleteAsync(string topologyId, CancellationToken cancellationToken = default)
@@ -180,9 +185,14 @@ public sealed class SqliteTopologyRepository(AppDbContext dbContext) : ITopology
             : id;
     }
 
+    private static string? NormalizeOptionalId(string? id) =>
+        string.IsNullOrWhiteSpace(id) ? null : id.Trim();
+
     private sealed record TopologyPayload(
         IReadOnlyList<TopologyNodePosition>? Nodes,
         IReadOnlyList<TopologyEdge>? Edges,
         string? Name = null,
-        string? Description = null);
+        string? Description = null,
+        string? ParentTopologyId = null,
+        TopologyViewLevel ViewLevel = TopologyViewLevel.Detail);
 }

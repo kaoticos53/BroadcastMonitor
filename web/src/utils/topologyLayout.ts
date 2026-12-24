@@ -1,73 +1,12 @@
 import type { PortMediaType, SignalType, TopologyEdge, TopologyNodePosition } from '../types/broadcast';
 
-export interface SignalTypeStyle {
-  label: string;
-  stroke: string;
-  strokeDasharray?: string;
-  badgeClass: string;
-}
-
-export const SIGNAL_TYPES: SignalType[] = [
-  'Sdi',
-  'St2110',
-  'Audio',
-  'Tally',
-  'Control',
-  'Power',
-  'Reference',
-  'Generic',
-];
-
-export const SIGNAL_TYPE_STYLES: Record<SignalType, SignalTypeStyle> = {
-  Sdi: {
-    label: 'SDI',
-    stroke: '#58a6ff',
-    badgeClass: 'sig-badge-sdi',
-  },
-  St2110: {
-    label: 'ST 2110',
-    stroke: '#39d0d8',
-    badgeClass: 'sig-badge-st2110',
-  },
-  Audio: {
-    label: 'Audio',
-    stroke: '#3fb950',
-    badgeClass: 'sig-badge-audio',
-  },
-  Tally: {
-    label: 'Tally',
-    stroke: '#f78166',
-    strokeDasharray: '6 4',
-    badgeClass: 'sig-badge-tally',
-  },
-  Control: {
-    label: 'Control',
-    stroke: '#8b949e',
-    strokeDasharray: '2 4',
-    badgeClass: 'sig-badge-control',
-  },
-  Power: {
-    label: 'Power',
-    stroke: '#d29922',
-    strokeDasharray: '8 3',
-    badgeClass: 'sig-badge-power',
-  },
-  Reference: {
-    label: 'Ref/Sync',
-    stroke: '#a371f7',
-    strokeDasharray: '4 4',
-    badgeClass: 'sig-badge-ref',
-  },
-  Generic: {
-    label: 'Generic',
-    stroke: '#6e7681',
-    badgeClass: 'sig-badge-generic',
-  },
-};
-
-export function getSignalTypeStyle(signalType?: SignalType | null): SignalTypeStyle {
-  return SIGNAL_TYPE_STYLES[signalType ?? 'Generic'] ?? SIGNAL_TYPE_STYLES.Generic;
-}
+export {
+  SIGNAL_TYPES,
+  SIGNAL_TYPE_STYLES,
+  getSignalTypeStyle,
+  type SignalFamily,
+  type SignalTypeStyle,
+} from './signalPalette';
 
 export function inferSignalTypeFromPortMedia(
   sourceMedia?: PortMediaType | null,
@@ -84,18 +23,22 @@ export function inferSignalTypeFromPortMedia(
   if (sourceMedia === 'FiberSt2110') {
     return 'St2110';
   }
-  if (sourceMedia === 'AesAudio' || sourceMedia === 'Madi' || sourceMedia === 'Dante') {
+  if (sourceMedia === 'AesAudio') {
+    return 'AudioAes';
+  }
+  if (sourceMedia === 'Dante') {
+    return 'AudioDante';
+  }
+  if (sourceMedia === 'Madi') {
     return 'Audio';
   }
   if (sourceMedia === 'TslUmd') {
     return 'Tally';
   }
-  if (
-    sourceMedia === 'Rs232' ||
-    sourceMedia === 'Rs422' ||
-    sourceMedia === 'EthernetControl' ||
-    sourceMedia === 'Gpi'
-  ) {
+  if (sourceMedia === 'EthernetControl') {
+    return 'Ethernet';
+  }
+  if (sourceMedia === 'Rs232' || sourceMedia === 'Rs422' || sourceMedia === 'Gpi') {
     return 'Control';
   }
   if (sourceMedia === 'Genlock' || sourceMedia === 'Ptp') {
@@ -109,6 +52,7 @@ export function inferSignalTypeFromPortMedia(
 
 /**
  * Left-to-right topological layering (cycle-safe) for broadcast signal flow.
+ * Places Off-Page Input connectors at layer 0 and Output connectors at max layer.
  */
 export function computeHierarchicalLayout(
   nodes: TopologyNodePosition[],
@@ -145,13 +89,14 @@ export function computeHierarchicalLayout(
   const queue: string[] = [];
 
   for (const node of flowNodes) {
-    if ((inDegree.get(node.deviceId) ?? 0) === 0 || node.kind === 'VirtualSource') {
+    const isInputOffPage =
+      node.kind === 'OffPageConnector' && (node.offPageDirection ?? 'Input') === 'Input';
+    if ((inDegree.get(node.deviceId) ?? 0) === 0 || node.kind === 'VirtualSource' || isInputOffPage) {
       layerByNode.set(node.deviceId, 0);
       queue.push(node.deviceId);
     }
   }
 
-  // BFS longest-path approximation with bounded relaxations to avoid cycle spinning.
   const relaxCount = new Map<string, number>();
   const maxRelax = Math.max(flowNodes.length, 4);
 
@@ -177,9 +122,14 @@ export function computeHierarchicalLayout(
   }
 
   for (const node of flowNodes) {
+    const isOutputOffPage =
+      node.kind === 'OffPageConnector' && node.offPageDirection === 'Output';
     if (!layerByNode.has(node.deviceId)) {
-      layerByNode.set(node.deviceId, node.kind === 'VirtualDestination' ? maxLayer : 0);
-    } else if (node.kind === 'VirtualDestination') {
+      layerByNode.set(
+        node.deviceId,
+        node.kind === 'VirtualDestination' || isOutputOffPage ? maxLayer : 0,
+      );
+    } else if (node.kind === 'VirtualDestination' || isOutputOffPage) {
       layerByNode.set(node.deviceId, Math.max(layerByNode.get(node.deviceId)!, maxLayer));
     }
   }
@@ -192,11 +142,11 @@ export function computeHierarchicalLayout(
     byLayer.set(layer, list);
   }
 
-  const xStep = 340;
+  const xStep = 440;
   const baseX = 70;
-  const baseY = 70;
+  const baseY = 90;
   const defaultHeight = 160;
-  const verticalGap = 36;
+  const verticalGap = 48;
 
   const sortedLayers = Array.from(byLayer.keys()).sort((a, b) => a - b);
   let maxLayerTotalHeight = 0;
@@ -205,11 +155,12 @@ export function computeHierarchicalLayout(
   for (const layer of sortedLayers) {
     const group = byLayer.get(layer)!;
     group.sort((a, b) => {
+      const aGroup = a.groupId ?? '';
+      const bGroup = b.groupId ?? '';
+      if (aGroup !== bGroup) return aGroup.localeCompare(bGroup);
       const aKind = a.kind ?? 'Device';
       const bKind = b.kind ?? 'Device';
-      if (aKind !== bKind) {
-        return aKind.localeCompare(bKind);
-      }
+      if (aKind !== bKind) return aKind.localeCompare(bKind);
       return (a.label ?? a.deviceId).localeCompare(b.label ?? b.deviceId);
     });
 
@@ -239,4 +190,47 @@ export function computeHierarchicalLayout(
   }
 
   return result;
+}
+
+/**
+ * Computes tight bounding boxes for Room/Group nodes that own child nodes via groupId.
+ */
+export function computeRoomContainerBounds(
+  nodes: TopologyNodePosition[],
+  positions: Map<string, { x: number; y: number }>,
+  nodeSizes: Map<string, { width: number; height: number }>,
+): Map<string, { x: number; y: number; width: number; height: number }> {
+  const bounds = new Map<string, { x: number; y: number; width: number; height: number }>();
+  const padX = 28;
+  const padTop = 44;
+  const padBottom = 24;
+
+  const groupNodes = nodes.filter((n) => n.kind === 'Group');
+  for (const grp of groupNodes) {
+    const members = nodes.filter((n) => n.kind !== 'Group' && n.groupId === grp.deviceId);
+    if (members.length === 0) continue;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    for (const member of members) {
+      const pos = positions.get(member.deviceId) ?? { x: member.x, y: member.y };
+      const size = nodeSizes.get(member.deviceId) ?? { width: 320, height: 180 };
+      minX = Math.min(minX, pos.x);
+      minY = Math.min(minY, pos.y);
+      maxX = Math.max(maxX, pos.x + size.width);
+      maxY = Math.max(maxY, pos.y + size.height);
+    }
+
+    bounds.set(grp.deviceId, {
+      x: Math.round(minX - padX),
+      y: Math.round(minY - padTop),
+      width: Math.round(maxX - minX + padX * 2),
+      height: Math.round(maxY - minY + padTop + padBottom),
+    });
+  }
+
+  return bounds;
 }

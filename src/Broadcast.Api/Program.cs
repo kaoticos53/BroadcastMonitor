@@ -93,7 +93,12 @@ builder.Services.AddSingleton<PollingScheduler>();
 builder.Services.AddSingleton<IPollingScheduler>(sp => sp.GetRequiredService<PollingScheduler>());
 builder.Services.AddSingleton<IDeviceRegistry, InMemoryDeviceRegistry>();
 builder.Services.AddSingleton<IMonitoringStateStore, InMemoryMonitoringStateStore>();
+var mibsDirectory = Path.Combine(
+    Path.GetDirectoryName(profilesDirectory) ?? builder.Environment.ContentRootPath,
+    "mibs");
 builder.Services.AddSingleton<SnmpProfileLoader>();
+builder.Services.AddSingleton(new MibLibraryOptions(mibsDirectory));
+builder.Services.AddSingleton<MibLibraryStore>();
 builder.Services.AddSingleton(new DeviceCatalogOptions(catalogDirectory));
 builder.Services.AddSingleton<IDeviceCatalogProvider, JsonDeviceCatalogLoader>();
 builder.Services.AddSingleton(new DriverFactoryOptions(profilesDirectory));
@@ -135,6 +140,7 @@ builder.Services.AddScoped<IRouterSnapshotRepository, SqliteRouterSnapshotReposi
 builder.Services.AddScoped<IRouterSnapshotService, RouterSnapshotService>();
 builder.Services.AddScoped<INotificationChannelRepository, SqliteNotificationChannelRepository>();
 builder.Services.AddScoped<IPortLabelRepository, SqlitePortLabelRepository>();
+builder.Services.AddScoped<IPlantPresetRepository, SqlitePlantPresetRepository>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<INotificationSender, DefaultNotificationSender>();
@@ -312,6 +318,14 @@ await using (var scope = app.Services.CreateAsyncScope())
             "UpdatedAt" INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS "IX_PortLabels_DeviceId" ON "PortLabels" ("DeviceId");
+
+        CREATE TABLE IF NOT EXISTS "PlantPresets" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_PlantPresets" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "Description" TEXT NULL,
+            "BundleJson" TEXT NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
@@ -333,6 +347,7 @@ if (!app.Environment.IsDevelopment())
 app.UseCors("FrontendDev");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseWebSockets();
 app.MapAuthEndpoints();
 app.MapMonitoringEndpoints();
 app.MapConfigEndpoints();
@@ -344,6 +359,8 @@ app.MapRouterSnapshotEndpoints();
 app.MapMediaRecorderEndpoints();
 app.MapNotificationEndpoints();
 app.MapSimulatorBenchEndpoints();
+app.MapWorkspaceEndpoints();
+app.MapIntercomEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

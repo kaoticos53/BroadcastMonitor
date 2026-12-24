@@ -8,6 +8,8 @@ import type {
   SnmpProfileSummary,
 } from '../types/broadcast';
 import { formatPortMediaLabel } from '../utils/portMedia';
+import { CatalogEditorModal } from './CatalogEditorModal';
+import { MibImporterModal } from './MibImporterModal';
 import { PlantModeModal, type PlantModeSummary } from './PlantModeModal';
 
 interface DeviceConfigModalProps {
@@ -23,6 +25,7 @@ const DEFAULT_PORTS: Record<string, number> = {
   EmberPlus: 9000,
   Swp08: 8910,
   TslUmd: 40001,
+  Prtp: 8087,
   Nmos: 80,
   SnmpGeneric: 161,
   SimulatedRouter: 0,
@@ -35,6 +38,7 @@ const SETTINGS_PLACEHOLDERS: Record<string, string> = {
   SnmpGeneric: '{"community":"public"}',
   Swp08: '{"matrix":0,"level":0,"inputCount":16,"outputCount":16}',
   TslUmd: '{"version":"5.0","transport":"udp","dleStx":"false"}',
+  Prtp: '{"keyCount":24}',
   Nmos: '{"scheme":"http","apiVersion":"v1.3","connectionApiVersion":"v1.1","pollIntervalSeconds":5}',
   SimulatedRouter: '{"inputCount":16,"outputCount":16}',
   SimulatedSwitcher: '{"linkedTallyDeviceId":"tsl-mv-v5","tallyScreen":"0"}',
@@ -47,6 +51,7 @@ const FALLBACK_DRIVERS = [
   'EmberPlus',
   'Swp08',
   'TslUmd',
+  'Prtp',
   'Nmos',
   'SnmpGeneric',
   'SimulatedRouter',
@@ -103,6 +108,7 @@ const PROTOCOL_SIMULATION_DRIVERS = new Set([
   'Videohub',
   'Swp08',
   'TslUmd',
+  'Prtp',
   'HyperDeck',
   'Nmos',
   'EmberPlus',
@@ -170,6 +176,8 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const [drivers, setDrivers] = useState<string[]>([]);
   const [profiles, setProfiles] = useState<SnmpProfileSummary[]>([]);
   const [catalog, setCatalog] = useState<DeviceBlueprint[]>([]);
+  const [catalogEditorOpen, setCatalogEditorOpen] = useState(false);
+  const [mibImporterOpen, setMibImporterOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<DeviceConfiguration>(createEmptyForm('Videohub'));
   const [loading, setLoading] = useState(false);
@@ -231,7 +239,8 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
 
   if (!open) return null;
 
-  const showProfileSelect = form.driverType.toLowerCase().includes('snmp');
+  const isPrimarySnmp = form.driverType.toLowerCase().includes('snmp');
+  const showProfileSelect = !DIAGRAM_UTILITY_DRIVERS.has(form.driverType);
   const canSimulateProtocol = supportsProtocolSimulation(form.driverType);
   const currentMode: DeviceOperationMode = canSimulateProtocol ? (form.mode ?? 'Real') : 'Real';
   const editingLegacyDriver = editingId !== null && isLegacyFakeDriver(form.driverType);
@@ -252,7 +261,7 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
       simulatedPort: prev.simulatedPort || nextPort,
       profilePath: driverType.toLowerCase().includes('snmp')
         ? prev.profilePath || profiles[0]?.fileName || ''
-        : '',
+        : prev.profilePath ?? '',
       settingsJson:
         driverType === 'SimulatedSignalSource' && !(prev.settingsJson ?? '').trim()
           ? updateSignalSourceSettings(null, { signalName: prev.name.trim() || 'CAM 1' })
@@ -488,24 +497,34 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
             <h3>{editingId ? `Edit: ${editingId}` : 'New Device Configuration'}</h3>
 
             {catalog.length > 0 && (
-              <label>
-                Device Catalog Template (optional)
-                <select
-                  value={form.blueprintId ?? ''}
-                  onChange={(e) => handleBlueprintChange(e.target.value)}
-                >
-                  <option value="">— Custom / Manual —</option>
-                  {catalogByRole.map(([role, items]) => (
-                    <optgroup key={role} label={role}>
-                      {items.map((bp) => (
-                        <option key={bp.id} value={bp.id}>
-                          {bp.name} ({bp.controlTransport}:{bp.defaultPort})
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              </label>
+              <div className="catalog-field-group">
+                <span className="catalog-field-label">Device Catalog Template (optional)</span>
+                <div className="catalog-select-row">
+                  <select
+                    aria-label="Device Catalog Template (optional)"
+                    value={form.blueprintId ?? ''}
+                    onChange={(e) => handleBlueprintChange(e.target.value)}
+                  >
+                    <option value="">— Custom / Manual —</option>
+                    {catalogByRole.map(([role, items]) => (
+                      <optgroup key={role} label={role}>
+                        {items.map((bp) => (
+                          <option key={bp.id} value={bp.id}>
+                            {bp.name} ({bp.controlTransport}:{bp.defaultPort})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setCatalogEditorOpen(true)}
+                  >
+                    Plantillas…
+                  </button>
+                </div>
+              </div>
             )}
 
             {selectedBlueprint && (
@@ -668,22 +687,164 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
             )}
 
             {showProfileSelect && (
-              <label>
-                SNMP Profile
-                <select
-                  required
-                  value={form.profilePath ?? ''}
-                  onChange={(e) => setForm({ ...form, profilePath: e.target.value })}
-                >
-                  <option value="">Select profile…</option>
-                  {profiles.map((profile) => (
-                    <option key={profile.fileName} value={profile.fileName}>
-                      {profile.name} ({profile.fileName})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="catalog-field-group">
+                <span className="catalog-field-label">
+                  {isPrimarySnmp ? 'SNMP Profile' : 'SNMP Status / Alarms Profile (optional)'}
+                </span>
+                <div className="catalog-select-row">
+                  <select
+                    required={isPrimarySnmp}
+                    aria-label="SNMP Profile"
+                    value={form.profilePath ?? ''}
+                    onChange={(e) => setForm({ ...form, profilePath: e.target.value })}
+                  >
+                    <option value="">{isPrimarySnmp ? 'Select profile…' : '— Sin SNMP auxiliar —'}</option>
+                    {profiles.map((profile) => (
+                      <option key={profile.fileName} value={profile.fileName}>
+                        {profile.name} ({profile.fileName})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setMibImporterOpen(true)}
+                  >
+                    Importar MIB…
+                  </button>
+                </div>
+              </div>
             )}
+
+            {showProfileSelect && !isPrimarySnmp && (form.profilePath ?? '').trim() !== '' && (() => {
+              let parsedSettings: Record<string, unknown> = {};
+              try {
+                if ((form.settingsJson ?? '').trim()) {
+                  parsedSettings = JSON.parse(form.settingsJson!) as Record<string, unknown>;
+                }
+              } catch {
+                parsedSettings = {};
+              }
+              const snmpPort = Number(parsedSettings.snmpPort ?? 161);
+              const snmpCommunity = String(parsedSettings.snmpCommunity ?? 'public');
+              const patchSettings = (patch: Record<string, unknown>) => {
+                const next = { ...parsedSettings, ...patch };
+                setForm({ ...form, settingsJson: JSON.stringify(next) });
+              };
+              return (
+                <div className="form-row">
+                  <label>
+                    SNMP Port
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={snmpPort}
+                      onChange={(e) => patchSettings({ snmpPort: Number(e.target.value) || 161 })}
+                    />
+                  </label>
+                  <label>
+                    SNMP Community
+                    <input
+                      type="text"
+                      value={snmpCommunity}
+                      onChange={(e) => patchSettings({ snmpCommunity: e.target.value || 'public' })}
+                    />
+                  </label>
+                </div>
+              );
+            })()}
+
+            {selectedBlueprint?.ports && (() => {
+              const ctrlPorts = selectedBlueprint.ports.filter((p) =>
+                p.mediaType === 'EthernetControl' ||
+                p.mediaType === 'Rs422' ||
+                p.mediaType === 'Rs232' ||
+                p.mediaType === 'TslUmd' ||
+                p.mediaType === 'Gpi' ||
+                p.mediaType === 'Ptp',
+              );
+              if (ctrlPorts.length === 0) return null;
+              let parsedSettings: Record<string, unknown> = {};
+              try {
+                if ((form.settingsJson ?? '').trim()) {
+                  parsedSettings = JSON.parse(form.settingsJson!) as Record<string, unknown>;
+                }
+              } catch {
+                parsedSettings = {};
+              }
+              const portProtocols = (parsedSettings.portProtocols ?? {}) as Record<string, string[]>;
+              const setPortProtocols = (portIdx: number, nextList: string[]) => {
+                const nextMap = { ...portProtocols, [String(portIdx)]: nextList };
+                setForm({
+                  ...form,
+                  settingsJson: JSON.stringify({ ...parsedSettings, portProtocols: nextMap }),
+                });
+              };
+              return (
+                <div className="catalog-field-group">
+                  <span className="catalog-field-label">
+                    Protocolos por Puerto de Control (Ethernet admite múltiples simultáneos)
+                  </span>
+                  <div className="catalog-ports-table">
+                    {ctrlPorts.map((cp) => {
+                      const options =
+                        cp.allowedProtocols && cp.allowedProtocols.length > 0
+                          ? cp.allowedProtocols
+                          : cp.protocolName
+                            ? [cp.protocolName]
+                            : [selectedBlueprint.controlProtocol, 'SNMPv2c'];
+                      const active = portProtocols[String(cp.index)] ?? options;
+                      const isEth = cp.mediaType === 'EthernetControl';
+                      return (
+                        <div key={`${cp.direction}-${cp.index}`} className="catalog-port-item">
+                          <div className="catalog-port-summary-row" style={{ justifyContent: 'space-between' }}>
+                            <span className="mono" style={{ fontSize: '0.74rem' }}>
+                              {cp.label} ({cp.mediaType})
+                            </span>
+                            {isEth ? (
+                              <div className="catalog-chips-wrap">
+                                {Array.from(new Set([...options, 'SNMPv2c'])).map((proto) => {
+                                  const on = active.includes(proto);
+                                  return (
+                                    <button
+                                      key={proto}
+                                      type="button"
+                                      className={`bc-filter-pill ${on ? 'bc-filter-pill-active' : ''}`}
+                                      onClick={() => {
+                                        const next = on
+                                          ? active.filter((x) => x !== proto)
+                                          : [...active, proto];
+                                        setPortProtocols(cp.index, next);
+                                      }}
+                                    >
+                                      {proto}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <select
+                                value={active[0] ?? ''}
+                                onChange={(e) =>
+                                  setPortProtocols(cp.index, e.target.value ? [e.target.value] : [])
+                                }
+                              >
+                                {options.map((proto) => (
+                                  <option key={proto} value={proto}>
+                                    {proto}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {form.driverType === 'SimulatedSignalSource' && (() => {
               const sigSettings = parseSignalSourceSettings(form.settingsJson);
@@ -765,6 +926,26 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
         onClose={() => setPlantModeOpen(false)}
         onApplied={async () => {
           await loadData();
+          await onChanged();
+        }}
+      />
+
+      <CatalogEditorModal
+        open={catalogEditorOpen}
+        initialCatalog={catalog}
+        onClose={() => setCatalogEditorOpen(false)}
+        onSaved={async () => {
+          await loadData();
+          await onChanged();
+        }}
+      />
+
+      <MibImporterModal
+        open={mibImporterOpen}
+        onClose={() => setMibImporterOpen(false)}
+        onProfileSaved={async (profileFileName) => {
+          await loadData();
+          setForm((prev) => ({ ...prev, profilePath: profileFileName }));
           await onChanged();
         }}
       />

@@ -120,7 +120,17 @@ public sealed class DeviceManagerService(
 
             if (normalized.Enabled && candidateDriver is not null)
             {
-                RegisterAndLaunchDriver(normalized.Id, candidateDriver, _hostStoppingToken);
+                IDeviceDriver? auxDriver = null;
+                try
+                {
+                    auxDriver = driverFactory.CreateAuxiliarySnmpDriver(normalized);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to create auxiliary SNMP driver for '{DeviceId}'.", normalized.Id);
+                }
+
+                RegisterAndLaunchDriver(normalized.Id, candidateDriver, _hostStoppingToken, auxDriver);
                 candidateDriver = null;
             }
 
@@ -243,8 +253,18 @@ public sealed class DeviceManagerService(
                 await deviceRepo.UpsertAsync(driver.Device, stoppingToken).ConfigureAwait(false);
             }
 
+            IDeviceDriver? auxDriver = null;
+            try
+            {
+                auxDriver = driverFactory.CreateAuxiliarySnmpDriver(normalized);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to create auxiliary SNMP driver for '{DeviceId}'.", normalized.Id);
+            }
+
             await StopAndRemoveManagedAsync(normalized.Id).ConfigureAwait(false);
-            RegisterAndLaunchDriver(normalized.Id, driver, stoppingToken);
+            RegisterAndLaunchDriver(normalized.Id, driver, stoppingToken, auxDriver);
         }
         finally
         {
@@ -322,7 +342,11 @@ public sealed class DeviceManagerService(
         }
     }
 
-    private void RegisterAndLaunchDriver(string deviceId, IDeviceDriver driver, CancellationToken hostStoppingToken)
+    private void RegisterAndLaunchDriver(
+        string deviceId,
+        IDeviceDriver driver,
+        CancellationToken hostStoppingToken,
+        IDeviceDriver? auxiliaryDriver = null)
     {
         deviceRegistry.Register(driver);
 
@@ -331,7 +355,36 @@ public sealed class DeviceManagerService(
             : new CancellationTokenSource();
 
         var startTask = StartDriverSupervisedAsync(deviceId, driver, startCts.Token);
-        _managedDevices[deviceId] = new ManagedDevice(driver, startCts, startTask);
+        CancellationTokenSource? auxCts = null;
+        Task? auxTask = null;
+        if (auxiliaryDriver is not null)
+        {
+            auxCts = hostStoppingToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(hostStoppingToken)
+                : new CancellationTokenSource();
+            auxTask = StartAuxiliaryDriverAsync(deviceId, auxiliaryDriver, auxCts.Token);
+        }
+
+        _managedDevices[deviceId] = new ManagedDevice(driver, startCts, startTask, auxiliaryDriver, auxCts, auxTask);
+    }
+
+    private async Task StartAuxiliaryDriverAsync(string deviceId, IDeviceDriver auxDriver, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await auxDriver.StartAsync(cancellationToken).ConfigureAwait(false);
+            logger.LogInformation(
+                "Started auxiliary SNMP driver for '{DeviceId}' -> {Endpoint}.",
+                deviceId, auxDriver.Device.Endpoint);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Expected on stop/reload.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Auxiliary SNMP driver for '{DeviceId}' failed to start.", deviceId);
+        }
     }
 
     private async Task StartDriverSupervisedAsync(string deviceId, IDeviceDriver driver, CancellationToken cancellationToken)
@@ -421,6 +474,19 @@ public sealed class DeviceManagerService(
             }
 
             await managed.Driver.DisposeAsync().ConfigureAwait(false);
+
+            if (managed.AuxStartCts is not null)
+            {
+                await managed.AuxStartCts.CancelAsync().ConfigureAwait(false);
+                if (managed.AuxStartTask is not null)
+                {
+                    try { await managed.AuxStartTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
+                }
+            }
+            if (managed.AuxiliaryDriver is not null)
+            {
+                await managed.AuxiliaryDriver.DisposeAsync().ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {
@@ -429,6 +495,7 @@ public sealed class DeviceManagerService(
         finally
         {
             managed.StartCts.Dispose();
+            managed.AuxStartCts?.Dispose();
         }
     }
 
@@ -525,5 +592,8 @@ public sealed class DeviceManagerService(
     private sealed record ManagedDevice(
         IDeviceDriver Driver,
         CancellationTokenSource StartCts,
-        Task StartTask);
+        Task StartTask,
+        IDeviceDriver? AuxiliaryDriver = null,
+        CancellationTokenSource? AuxStartCts = null,
+        Task? AuxStartTask = null);
 }

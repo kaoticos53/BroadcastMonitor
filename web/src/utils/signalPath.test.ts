@@ -333,4 +333,74 @@ describe('signalPath utilities', () => {
       isOrigin: false,
     });
   });
+
+  it('propagates cross-sheet signal names from edgeSignals and tracedSourceLabel onto child EquipmentBlock ports', () => {
+    const mtx = makeDevice('mtx-child');
+    const edges: TopologyEdge[] = [
+      {
+        id: 'e-opc-to-mtx',
+        sourceDeviceId: 'opc-in-1',
+        targetDeviceId: 'mtx-child',
+        targetPortIndex: 0,
+        signalType: 'Sdi',
+        level: 'Video',
+      },
+    ];
+
+    const ctx = {
+      edges,
+      crosspointsByDevice: {
+        'mtx-child': [
+          {
+            deviceId: 'mtx-child',
+            destinationIndex: 2,
+            sourceIndex: 0,
+            level: 'Video',
+            isLocked: false,
+            updatedAt: '2026-12-23T00:00:00Z',
+          },
+        ],
+      },
+      devicesById: new Map([['mtx-child', mtx]]),
+      virtualNodesById: new Map([
+        [
+          'opc-in-1',
+          {
+            deviceId: 'opc-in-1',
+            x: 0,
+            y: 0,
+            kind: 'OffPageConnector' as const,
+            label: 'SDI IN 1',
+            offPageDirection: 'Input' as const,
+          },
+        ],
+      ]),
+      edgeSignals: {
+        'e-opc-to-mtx': {
+          sourceDeviceId: 'cam-2',
+          sourcePortIndex: 0,
+          signalName: 'CAM-2',
+          videoFormat: '1080p50',
+          mediaLabel: '3G-SDI',
+          presence: 'Present' as const,
+          audioChannels: 8,
+          audioLevelDbfs: -20,
+          syncLocked: true,
+          tallyState: 'Off' as const,
+          updatedAt: '2026-12-23T00:00:00Z',
+        },
+      },
+    };
+
+    expect(resolveLivePortSignal(ctx, 'mtx-child', 'Input', 'Video', 0)).toEqual({
+      signalName: 'CAM-2',
+      isLos: false,
+      isOrigin: false,
+    });
+    expect(resolveLivePortSignal(ctx, 'mtx-child', 'Output', 'Video', 2)).toEqual({
+      signalName: 'CAM-2',
+      isLos: false,
+      isOrigin: false,
+    });
+  });
 });
