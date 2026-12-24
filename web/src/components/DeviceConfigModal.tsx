@@ -9,6 +9,7 @@ import type {
 } from '../types/broadcast';
 import { formatPortMediaLabel } from '../utils/portMedia';
 import { CatalogEditorModal } from './CatalogEditorModal';
+import { JsonEditorModal } from './JsonEditorModal';
 import { MibImporterModal } from './MibImporterModal';
 import { PlantModeModal, type PlantModeSummary } from './PlantModeModal';
 
@@ -178,6 +179,7 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
   const [catalog, setCatalog] = useState<DeviceBlueprint[]>([]);
   const [catalogEditorOpen, setCatalogEditorOpen] = useState(false);
   const [mibImporterOpen, setMibImporterOpen] = useState(false);
+  const [jsonEditorOpen, setJsonEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<DeviceConfiguration>(createEmptyForm('Videohub'));
   const [loading, setLoading] = useState(false);
@@ -888,14 +890,25 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
               );
             })()}
 
-            <label>
-              Settings JSON (optional)
-              <input
-                value={form.settingsJson ?? ''}
-                onChange={(e) => setForm({ ...form, settingsJson: e.target.value })}
-                placeholder={SETTINGS_PLACEHOLDERS[form.driverType] ?? '{"key":"value"}'}
-              />
-            </label>
+            <div className="catalog-field-group">
+              <span className="catalog-field-label">Settings JSON (optional)</span>
+              <div className="catalog-select-row">
+                <input
+                  aria-label="Settings JSON (optional)"
+                  value={form.settingsJson ?? ''}
+                  onChange={(e) => setForm({ ...form, settingsJson: e.target.value })}
+                  placeholder={SETTINGS_PLACEHOLDERS[form.driverType] ?? '{"key":"value"}'}
+                  style={{ flex: '1 1 auto', minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setJsonEditorOpen(true)}
+                >
+                  {'{ }'} Editor JSON
+                </button>
+              </div>
+            </div>
 
             <label className="checkbox-inline">
               <input
@@ -948,6 +961,14 @@ export function DeviceConfigModal({ open, onClose, onChanged, onOpenSimulatorBen
           setForm((prev) => ({ ...prev, profilePath: profileFileName }));
           await onChanged();
         }}
+      />
+
+      <JsonEditorModal
+        open={jsonEditorOpen}
+        title={`Settings JSON — ${form.name || form.id || 'Equipo'}`}
+        initialValue={form.settingsJson ?? ''}
+        onClose={() => setJsonEditorOpen(false)}
+        onApply={(next) => setForm((prev) => ({ ...prev, settingsJson: next }))}
       />
     </div>
   );

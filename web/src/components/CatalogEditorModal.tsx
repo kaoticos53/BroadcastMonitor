@@ -9,6 +9,7 @@ import type {
   RouterPortDirection,
 } from '../types/broadcast';
 import { formatPortMediaLabel } from '../utils/portMedia';
+import { JsonEditorModal } from './JsonEditorModal';
 
 interface CatalogEditorModalProps {
   open: boolean;
@@ -107,6 +108,7 @@ export function CatalogEditorModal({
   const [selectedId, setSelectedId] = useState<string>('');
   const [draft, setDraft] = useState<DeviceBlueprint>(EMPTY_BLUEPRINT);
   const [expandedPortIdx, setExpandedPortIdx] = useState<number | null>(null);
+  const [jsonEditorOpen, setJsonEditorOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -444,17 +446,27 @@ export function CatalogEditorModal({
                     onChange={(e) => setDraft((p) => ({ ...p, controlProtocol: e.target.value }))}
                   />
                 </label>
-                <label>
-                  Settings JSON por defecto
-                  <input
-                    type="text"
-                    className="mono"
-                    value={draft.defaultSettingsJson ?? ''}
-                    onChange={(e) =>
-                      setDraft((p) => ({ ...p, defaultSettingsJson: e.target.value }))
-                    }
-                  />
-                </label>
+                <div className="catalog-field-group">
+                  <span className="catalog-field-label">Settings JSON por defecto</span>
+                  <div className="catalog-select-row">
+                    <input
+                      type="text"
+                      className="mono"
+                      value={draft.defaultSettingsJson ?? ''}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, defaultSettingsJson: e.target.value }))
+                      }
+                      style={{ flex: '1 1 auto', minWidth: 0 }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => setJsonEditorOpen(true)}
+                    >
+                      {'{ }'} JSON
+                    </button>
+                  </div>
+                </div>
               </div>
 
               <div className="catalog-ports-header">
@@ -527,11 +539,15 @@ export function CatalogEditorModal({
                           value={port.mediaType}
                           onChange={(e) => {
                             const nextMedia = e.target.value as PortMediaType;
+                            const nextAccepted = accepted.includes(nextMedia)
+                              ? accepted
+                              : [nextMedia, ...accepted];
                             updatePort(idx, {
                               mediaType: nextMedia,
-                              acceptedMediaTypes: [nextMedia],
+                              acceptedMediaTypes: nextAccepted,
                             });
                           }}
+                          title="Tipo de señal principal"
                         >
                           {MEDIA_TYPES.map((m) => (
                             <option key={m} value={m}>
@@ -541,15 +557,15 @@ export function CatalogEditorModal({
                         </select>
                         <span className="catalog-port-badges muted-xs mono" title={acceptedSummary}>
                           {acceptedSummary}
-                          {isControl && protoSummary ? ` · [${protoSummary}]` : ''}
+                          {protoSummary ? ` · [${protoSummary}]` : ''}
                         </span>
                         <button
                           type="button"
                           className={`btn btn-xs ${isExpanded ? 'btn-primary' : 'btn-secondary'}`}
                           onClick={() => setExpandedPortIdx(isExpanded ? null : idx)}
-                          title="Configurar señales admitidas y protocolos"
+                          title="Configurar múltiples señales admitidas y protocolos"
                         >
-                          {isExpanded ? 'Ocultar' : 'Reglas'}
+                          {isExpanded ? 'Ocultar' : 'Señales / Protocolos'}
                         </button>
                         <button
                           type="button"
@@ -567,43 +583,96 @@ export function CatalogEditorModal({
                             <span className="muted-xs" style={{ minWidth: '108px' }}>
                               Señales admitidas:
                             </span>
-                            <div className="catalog-chips-wrap">
-                              {MEDIA_TYPES.filter((m) => m !== 'Generic').map((m) => {
-                                const active = accepted.includes(m);
-                                return (
-                                  <button
-                                    key={m}
-                                    type="button"
-                                    className={`bc-filter-pill ${active ? 'bc-filter-pill-active' : ''}`}
-                                    onClick={() => toggleAcceptedMedia(idx, m)}
-                                  >
-                                    {formatPortMediaLabel(m) || m}
-                                  </button>
-                                );
-                              })}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', flex: 1 }}>
+                              <div className="catalog-chips-wrap">
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-xs"
+                                  onClick={() =>
+                                    updatePort(idx, {
+                                      mediaType: 'Sdi12G',
+                                      acceptedMediaTypes: ['Sdi3G', 'Sdi6G', 'Sdi12G'],
+                                    })
+                                  }
+                                >
+                                  Preset SDI 3G/6G/12G
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-xs"
+                                  onClick={() =>
+                                    updatePort(idx, {
+                                      mediaType: 'Sdi3G',
+                                      acceptedMediaTypes: ['Sdi3G'],
+                                    })
+                                  }
+                                >
+                                  Solo 3G-SDI
+                                </button>
+                              </div>
+                              <div className="catalog-chips-wrap">
+                                {MEDIA_TYPES.filter((m) => m !== 'Generic').map((m) => {
+                                  const active = accepted.includes(m);
+                                  return (
+                                    <button
+                                      key={m}
+                                      type="button"
+                                      className={`bc-filter-pill ${active ? 'bc-filter-pill-active' : ''}`}
+                                      onClick={() => toggleAcceptedMedia(idx, m)}
+                                    >
+                                      {formatPortMediaLabel(m) || m}
+                                    </button>
+                                  );
+                                })}
+                              </div>
                             </div>
                           </div>
 
-                          {isControl && (
-                            <label className="catalog-proto-field">
-                              <span>Protocolos permitidos (separados por coma)</span>
-                              <input
-                                type="text"
-                                placeholder="Ej. PRTP, Ember+, SW-P-08"
-                                value={protoSummary}
-                                onChange={(e) => {
-                                  const list = e.target.value
-                                    .split(',')
-                                    .map((s) => s.trim())
-                                    .filter(Boolean);
-                                  updatePort(idx, {
-                                    allowedProtocols: list.length > 0 ? list : null,
-                                    protocolName: list[0] ?? port.protocolName ?? null,
-                                  });
-                                }}
-                              />
-                            </label>
-                          )}
+                          <label className="catalog-proto-field">
+                            <span>
+                              Protocolos admitidos en este puerto (puedes añadir varios separados por coma)
+                              {isControl ? ' · Control/Red' : ''}
+                            </span>
+                            <input
+                              type="text"
+                              placeholder="Ej. Videohub, SW-P-08, PRTP, Ember+, SNMPv2c"
+                              value={protoSummary}
+                              onChange={(e) => {
+                                const list = e.target.value
+                                  .split(',')
+                                  .map((s) => s.trim())
+                                  .filter(Boolean);
+                                updatePort(idx, {
+                                  allowedProtocols: list.length > 0 ? list : null,
+                                  protocolName: list[0] ?? port.protocolName ?? null,
+                                });
+                              }}
+                            />
+                          </label>
+                          <div className="catalog-chips-wrap">
+                            {['Videohub', 'SW-P-08', 'PRTP', 'Ember+', 'TSL UMD v5.0', 'NMOS IS-04', 'SNMPv2c', 'Dante', 'AES67'].map((proto) => {
+                              const currentList = port.allowedProtocols ?? (port.protocolName ? [port.protocolName] : []);
+                              const active = currentList.some((p) => p.toLowerCase() === proto.toLowerCase());
+                              return (
+                                <button
+                                  key={proto}
+                                  type="button"
+                                  className={`bc-filter-pill ${active ? 'bc-filter-pill-active' : ''}`}
+                                  onClick={() => {
+                                    const next = active
+                                      ? currentList.filter((p) => p.toLowerCase() !== proto.toLowerCase())
+                                      : [...currentList, proto];
+                                    updatePort(idx, {
+                                      allowedProtocols: next.length > 0 ? next : null,
+                                      protocolName: next[0] ?? null,
+                                    });
+                                  }}
+                                >
+                                  {proto}
+                                </button>
+                              );
+                            })}
+                          </div>
 
                           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                             <button
@@ -643,6 +712,14 @@ export function CatalogEditorModal({
           </form>
         </div>
       </div>
+
+      <JsonEditorModal
+        open={jsonEditorOpen}
+        title={`Default Settings JSON — ${draft.name || draft.id}`}
+        initialValue={draft.defaultSettingsJson ?? '{}'}
+        onClose={() => setJsonEditorOpen(false)}
+        onApply={(next) => setDraft((p) => ({ ...p, defaultSettingsJson: next }))}
+      />
     </div>
   );
 }

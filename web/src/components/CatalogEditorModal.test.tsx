@@ -53,7 +53,7 @@ describe('CatalogEditorModal', () => {
 
     expect(screen.getByText('Editor de Plantillas de Equipos')).toBeInTheDocument();
 
-    const protoInput = screen.getByPlaceholderText(/Ej\. PRTP/i);
+    const protoInput = screen.getByPlaceholderText(/Ej\. Videohub/i);
     fireEvent.change(protoInput, { target: { value: 'PRTP, Ember+' } });
 
     fireEvent.click(screen.getByRole('button', { name: 'Guardar Plantilla' }));

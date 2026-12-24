@@ -141,6 +141,7 @@ builder.Services.AddScoped<IRouterSnapshotService, RouterSnapshotService>();
 builder.Services.AddScoped<INotificationChannelRepository, SqliteNotificationChannelRepository>();
 builder.Services.AddScoped<IPortLabelRepository, SqlitePortLabelRepository>();
 builder.Services.AddScoped<IPlantPresetRepository, SqlitePlantPresetRepository>();
+builder.Services.AddScoped<ICustomPanelRepository, SqliteCustomPanelRepository>();
 builder.Services.AddScoped<IStudioLabService, StudioLabService>();
 
 builder.Services.AddSingleton<INotificationSender, DefaultNotificationSender>();
@@ -326,6 +327,21 @@ await using (var scope = app.Services.CreateAsyncScope())
             "BundleJson" TEXT NOT NULL,
             "UpdatedAt" INTEGER NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS "CustomPanels" (
+            "Id" TEXT NOT NULL CONSTRAINT "PK_CustomPanels" PRIMARY KEY,
+            "Name" TEXT NOT NULL,
+            "Scope" INTEGER NOT NULL,
+            "LayoutMode" INTEGER NOT NULL,
+            "DeviceId" TEXT NULL,
+            "BlueprintId" TEXT NULL,
+            "IsTemplate" INTEGER NOT NULL,
+            "ViewOrder" INTEGER NOT NULL,
+            "Description" TEXT NULL,
+            "WidgetsJson" TEXT NOT NULL,
+            "UpdatedAt" INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_CustomPanels_DeviceId" ON "CustomPanels" ("DeviceId");
         """);
 
     EnsureBlueprintIdColumnExists(dbContext);
@@ -361,6 +377,7 @@ app.MapNotificationEndpoints();
 app.MapSimulatorBenchEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapIntercomEndpoints();
+app.MapCustomPanelEndpoints();
 app.MapHub<MonitoringHub>("/hubs/monitoring").RequireAuthorization(BroadcastPolicies.Viewer);
 
 if (!app.Environment.IsDevelopment())

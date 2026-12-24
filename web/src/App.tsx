@@ -1,5 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlarmConsole } from './components/AlarmConsole';
+import { CollapsibleOpsPanel } from './components/CollapsibleOpsPanel';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceList } from './components/DeviceList';
 import { IntercomPanelView } from './components/IntercomPanelView';
@@ -15,6 +16,9 @@ import { ApiError, apiClient, getAuthToken, setAuthToken } from './services/apiC
 
 const AuditLogPanel = lazy(() =>
   import('./components/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })),
+);
+const CustomPanelsView = lazy(() =>
+  import('./components/panels/CustomPanelsView').then((m) => ({ default: m.CustomPanelsView })),
 );
 const AutomationRulesPanel = lazy(() =>
   import('./components/AutomationRulesPanel').then((m) => ({ default: m.AutomationRulesPanel })),
@@ -131,7 +135,63 @@ export function App() {
   const [simulatorBenchDeviceId, setSimulatorBenchDeviceId] = useState<string | null>(
     () => urlParams.get('device'),
   );
-  type WorkspaceView = 'operations' | 'topology' | 'studio' | 'simulators' | 'automation' | 'notifications' | 'audit' | 'mcr-wall';
+
+  const DEFAULT_OPS_PANEL_ORDER = useMemo(
+    () => [
+      'telemetry',
+      'charts',
+      'router',
+      'videohubSetup',
+      'salvos',
+      'tielines',
+      'recorder',
+      'tally',
+      'intercom',
+      'customPanels',
+      'alarms',
+    ],
+    [],
+  );
+
+  const [opsPanelOrder, setOpsPanelOrder] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('bm.ops.panelOrder');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [opsCollapsed, setOpsCollapsed] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem('bm.ops.collapsedPanels');
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const toggleOpsPanelCollapsed = useCallback((panelId: string) => {
+    setOpsCollapsed((prev) => {
+      const next = { ...prev, [panelId]: !prev[panelId] };
+      try {
+        window.localStorage.setItem('bm.ops.collapsedPanels', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const persistOpsOrder = useCallback((nextOrder: string[]) => {
+    setOpsPanelOrder(nextOrder);
+    try {
+      window.localStorage.setItem('bm.ops.panelOrder', JSON.stringify(nextOrder));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  type WorkspaceView = 'operations' | 'topology' | 'studio' | 'panels' | 'simulators' | 'automation' | 'notifications' | 'audit' | 'mcr-wall';
   const [activeView, setActiveView] = useState<WorkspaceView>(() => {
     if (isSimulatorsPopOut) return 'simulators';
     try {
@@ -140,6 +200,7 @@ export function App() {
         'operations',
         'topology',
         'studio',
+        'panels',
         'simulators',
         'automation',
         'notifications',
@@ -961,6 +1022,13 @@ export function App() {
         </button>
         <button
           type="button"
+          className={`btn btn-sm ${activeView === 'panels' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveView('panels')}
+        >
+          Paneles
+        </button>
+        <button
+          type="button"
           className={`btn btn-sm ${activeView === 'simulators' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveView('simulators')}
         >
@@ -989,7 +1057,34 @@ export function App() {
         </button>
       </nav>
 
-      {activeView === 'simulators' ? (
+      {activeView === 'panels' ? (
+        <main className="topology-main">
+          <Suspense fallback={<div className="panel lazy-fallback">Cargando Paneles Personalizados…</div>}>
+            <CustomPanelsView
+              authStatus={authStatus}
+              runtime={{
+                devices,
+                parametersByDevice,
+                alarms,
+                portsByDevice,
+                crosspointsByDevice,
+                salvos,
+                canOperate: !authStatus?.authEnabled || authStatus.role !== 'Viewer',
+                onNavigate: (target) => {
+                  if (target.deviceId) setSelectedDeviceId(target.deviceId);
+                  if (
+                    target.view === 'operations' ||
+                    target.view === 'topology' ||
+                    target.view === 'panels'
+                  ) {
+                    setActiveView(target.view);
+                  }
+                },
+              }}
+            />
+          </Suspense>
+        </main>
+      ) : activeView === 'simulators' ? (
         <main className="topology-main">
           <Suspense fallback={<div className="panel lazy-fallback">Loading Simulator Bench…</div>}>
             <SimulatorBenchView
@@ -1101,111 +1196,244 @@ export function App() {
           />
 
           <div className="workspace-column">
-            <ParametersPanel
-              device={selectedDevice}
-              parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
-              polling={polling}
-              error={panelError}
-              onPollNow={() => void handlePollNow()}
-            />
+            {(() => {
+              const items: { id: string; title: string; node: ReactNode }[] = [
+                {
+                  id: 'telemetry',
+                  title: 'Telemetría y Parámetros',
+                  node: (
+                    <ParametersPanel
+                      device={selectedDevice}
+                      parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+                      polling={polling}
+                      error={panelError}
+                      onPollNow={() => void handlePollNow()}
+                    />
+                  ),
+                },
+                {
+                  id: 'charts',
+                  title: 'Gráficas de Telemetría',
+                  node: (
+                    <Suspense fallback={<div className="panel lazy-fallback">Loading telemetry charts…</div>}>
+                      <DeviceDetailPanel
+                        device={selectedDevice}
+                        parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
+                        latestParameterEvent={latestParameterEvent}
+                        alarmEventSeq={alarmEventSeq}
+                      />
+                    </Suspense>
+                  ),
+                },
+              ];
 
-            <Suspense fallback={<div className="panel lazy-fallback">Loading telemetry charts…</div>}>
-              <DeviceDetailPanel
-                device={selectedDevice}
-                parameters={selectedDevice ? parametersByDevice[selectedDevice.id] ?? [] : []}
-                latestParameterEvent={latestParameterEvent}
-                alarmEventSeq={alarmEventSeq}
-              />
-            </Suspense>
+              if (selectedDevice?.capabilities.includes('RouterControl')) {
+                items.push({
+                  id: 'router',
+                  title: 'Router Matrix Control',
+                  node: (
+                    <RouterMatrixPanel
+                      device={selectedDevice}
+                      ports={portsByDevice[selectedDevice.id] ?? []}
+                      crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
+                      resolvedPortLabels={resolvedPortLabelsByDevice[selectedDevice.id]}
+                      topologyId="default"
+                      telemetryCacheVersion={telemetryCacheVersion}
+                      error={panelError}
+                      isAdmin={!authStatus?.authEnabled || authStatus.role === 'Admin'}
+                      onRoute={handleRoute}
+                      onToggleLock={handleToggleLock}
+                      onForceUnlock={(dest, level) => handleToggleLock(dest, false, level, true)}
+                    />
+                  ),
+                });
+              }
 
-            {selectedDevice?.capabilities.includes('RouterControl') && (
-              <RouterMatrixPanel
-                device={selectedDevice}
-                ports={portsByDevice[selectedDevice.id] ?? []}
-                crosspoints={crosspointsByDevice[selectedDevice.id] ?? []}
-                resolvedPortLabels={resolvedPortLabelsByDevice[selectedDevice.id]}
-                topologyId="default"
-                telemetryCacheVersion={telemetryCacheVersion}
-                error={panelError}
-                isAdmin={!authStatus?.authEnabled || authStatus.role === 'Admin'}
-                onRoute={handleRoute}
-                onToggleLock={handleToggleLock}
-                onForceUnlock={(dest, level) => handleToggleLock(dest, false, level, true)}
-              />
-            )}
+              if (selectedDevice?.capabilities.includes('RouterConfigurationControl')) {
+                items.push({
+                  id: 'videohubSetup',
+                  title: 'Videohub Setup',
+                  node: (
+                    <Suspense fallback={<div className="panel lazy-fallback">Loading Videohub Setup…</div>}>
+                      <VideohubSetupPanel
+                        device={selectedDevice}
+                        config={routerConfigByDevice[selectedDevice.id] ?? null}
+                        ports={portsByDevice[selectedDevice.id] ?? []}
+                        authStatus={authStatus}
+                        onSetPortLabel={handleSetPortLabel}
+                        onSetTakeMode={handleSetTakeMode}
+                        onSetSerialDirection={handleSetSerialDirection}
+                        onSetOutputLock={handleToggleLock}
+                        onRefreshConfig={handleRefreshRouterConfig}
+                        onSnapshotRestored={() => loadDeviceDetails(selectedDevice)}
+                      />
+                    </Suspense>
+                  ),
+                });
+              }
 
-            {selectedDevice?.capabilities.includes('RouterConfigurationControl') && (
-              <Suspense fallback={<div className="panel lazy-fallback">Loading Videohub Setup…</div>}>
-                <VideohubSetupPanel
-                  device={selectedDevice}
-                  config={routerConfigByDevice[selectedDevice.id] ?? null}
-                  ports={portsByDevice[selectedDevice.id] ?? []}
-                  authStatus={authStatus}
-                  onSetPortLabel={handleSetPortLabel}
-                  onSetTakeMode={handleSetTakeMode}
-                  onSetSerialDirection={handleSetSerialDirection}
-                  onSetOutputLock={handleToggleLock}
-                  onRefreshConfig={handleRefreshRouterConfig}
-                  onSnapshotRestored={() => loadDeviceDetails(selectedDevice)}
-                />
-              </Suspense>
-            )}
+              items.push(
+                {
+                  id: 'salvos',
+                  title: 'Salvos',
+                  node: (
+                    <SalvoPanel
+                      devices={devices}
+                      selectedDevice={selectedDevice}
+                      selectedCrosspoints={selectedDevice ? crosspointsByDevice[selectedDevice.id] ?? [] : []}
+                      salvos={salvos}
+                      onSave={handleSaveSalvo}
+                      onDelete={handleDeleteSalvo}
+                      onExecute={handleExecuteSalvo}
+                    />
+                  ),
+                },
+                {
+                  id: 'tielines',
+                  title: 'Tie-Line Router',
+                  node: (
+                    <TieLineRouterPanel
+                      devices={devices}
+                      portsByDevice={portsByDevice}
+                      authStatus={authStatus}
+                      onExecuted={loadTopologyLiveState}
+                    />
+                  ),
+                },
+              );
 
-            <SalvoPanel
-              devices={devices}
-              selectedDevice={selectedDevice}
-              selectedCrosspoints={selectedDevice ? crosspointsByDevice[selectedDevice.id] ?? [] : []}
-              salvos={salvos}
-              onSave={handleSaveSalvo}
-              onDelete={handleDeleteSalvo}
-              onExecute={handleExecuteSalvo}
-            />
+              if (selectedDevice?.capabilities.includes('MediaRecorderControl')) {
+                items.push({
+                  id: 'recorder',
+                  title: 'Media Recorder',
+                  node: (
+                    <Suspense fallback={<div className="panel lazy-fallback">Loading Media Recorder…</div>}>
+                      <MediaRecorderPanel
+                        device={selectedDevice}
+                        state={recorderByDevice[selectedDevice.id] ?? null}
+                        authStatus={authStatus}
+                        onStateChange={(next) =>
+                          setRecorderByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
+                        }
+                      />
+                    </Suspense>
+                  ),
+                });
+              }
 
-            <TieLineRouterPanel
-              devices={devices}
-              portsByDevice={portsByDevice}
-              authStatus={authStatus}
-              onExecuted={loadTopologyLiveState}
-            />
+              if (selectedDevice?.capabilities.includes('TallyDisplay')) {
+                items.push({
+                  id: 'tally',
+                  title: 'Tally Display',
+                  node: (
+                    <TallyDisplayPanel
+                      device={selectedDevice}
+                      displays={talliesByDevice[selectedDevice.id] ?? []}
+                      error={panelError}
+                      onSend={handleSendTally}
+                    />
+                  ),
+                });
+              }
 
-            {selectedDevice?.capabilities.includes('MediaRecorderControl') && (
-              <Suspense fallback={<div className="panel lazy-fallback">Loading Media Recorder…</div>}>
-                <MediaRecorderPanel
-                  device={selectedDevice}
-                  state={recorderByDevice[selectedDevice.id] ?? null}
-                  authStatus={authStatus}
-                  onStateChange={(next) =>
-                    setRecorderByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
-                  }
-                />
-              </Suspense>
-            )}
+              if (selectedDevice?.capabilities.includes('IntercomPanelControl')) {
+                items.push({
+                  id: 'intercom',
+                  title: 'Intercom Panel',
+                  node: (
+                    <IntercomPanelView
+                      device={selectedDevice}
+                      state={intercomByDevice[selectedDevice.id] ?? null}
+                      onStateChange={(next) =>
+                        setIntercomByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
+                      }
+                      canOperate={!authStatus?.authEnabled || authStatus.role !== 'Viewer'}
+                    />
+                  ),
+                });
+              }
 
-            {selectedDevice?.capabilities.includes('TallyDisplay') && (
-              <TallyDisplayPanel
-                device={selectedDevice}
-                displays={talliesByDevice[selectedDevice.id] ?? []}
-                error={panelError}
-                onSend={handleSendTally}
-              />
-            )}
+              if (selectedDevice) {
+                items.push({
+                  id: 'customPanels',
+                  title: 'Vistas Personalizadas',
+                  node: (
+                    <Suspense fallback={<div className="panel lazy-fallback">Cargando Vistas…</div>}>
+                      <CustomPanelsView
+                        authStatus={authStatus}
+                        focusDeviceId={selectedDevice.id}
+                        runtime={{
+                          devices,
+                          parametersByDevice,
+                          alarms,
+                          portsByDevice,
+                          crosspointsByDevice,
+                          salvos,
+                          canOperate: !authStatus?.authEnabled || authStatus.role !== 'Viewer',
+                        }}
+                      />
+                    </Suspense>
+                  ),
+                });
+              }
 
-            {selectedDevice?.capabilities.includes('IntercomPanelControl') && (
-              <IntercomPanelView
-                device={selectedDevice}
-                state={intercomByDevice[selectedDevice.id] ?? null}
-                onStateChange={(next) =>
-                  setIntercomByDevice((prev) => ({ ...prev, [selectedDevice.id]: next }))
-                }
-                canOperate={!authStatus?.authEnabled || authStatus.role !== 'Viewer'}
-              />
-            )}
+              items.push({
+                id: 'alarms',
+                title: 'Consola de Alarmas',
+                node: (
+                  <AlarmConsole
+                    alarms={alarms}
+                    selectedDeviceId={selectedDeviceId}
+                    onAcknowledge={handleAcknowledge}
+                  />
+                ),
+              });
 
-            <AlarmConsole
-              alarms={alarms}
-              selectedDeviceId={selectedDeviceId}
-              onAcknowledge={handleAcknowledge}
-            />
+              const baseOrder = opsPanelOrder.length > 0 ? opsPanelOrder : DEFAULT_OPS_PANEL_ORDER;
+              const ordered = [...items].sort((a, b) => {
+                const ia = baseOrder.indexOf(a.id);
+                const ib = baseOrder.indexOf(b.id);
+                const ra = ia === -1 ? DEFAULT_OPS_PANEL_ORDER.indexOf(a.id) : ia;
+                const rb = ib === -1 ? DEFAULT_OPS_PANEL_ORDER.indexOf(b.id) : ib;
+                return (ra === -1 ? 999 : ra) - (rb === -1 ? 999 : rb);
+              });
+
+              const moveItem = (index: number, delta: number) => {
+                const target = index + delta;
+                if (target < 0 || target >= ordered.length) return;
+                const nextIds = ordered.map((x) => x.id);
+                const [moved] = nextIds.splice(index, 1);
+                nextIds.splice(target, 0, moved);
+                persistOpsOrder(nextIds);
+              };
+
+              const dropReorder = (draggedId: string, targetId: string) => {
+                const nextIds = ordered.map((x) => x.id);
+                const from = nextIds.indexOf(draggedId);
+                const to = nextIds.indexOf(targetId);
+                if (from === -1 || to === -1 || from === to) return;
+                const [moved] = nextIds.splice(from, 1);
+                nextIds.splice(to, 0, moved);
+                persistOpsOrder(nextIds);
+              };
+
+              return ordered.map((item, idx) => (
+                <CollapsibleOpsPanel
+                  key={item.id}
+                  panelId={item.id}
+                  title={item.title}
+                  collapsed={Boolean(opsCollapsed[item.id])}
+                  canMoveUp={idx > 0}
+                  canMoveDown={idx < ordered.length - 1}
+                  onToggleCollapse={() => toggleOpsPanelCollapsed(item.id)}
+                  onMoveUp={() => moveItem(idx, -1)}
+                  onMoveDown={() => moveItem(idx, 1)}
+                  onDropReorder={dropReorder}
+                >
+                  {item.node}
+                </CollapsibleOpsPanel>
+              ));
+            })()}
           </div>
         </main>
       )}

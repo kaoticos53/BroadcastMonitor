@@ -30,6 +30,7 @@ public class AppDbContext : DbContext
     public DbSet<NotificationChannelEntity> NotificationChannels => Set<NotificationChannelEntity>();
     public DbSet<PortLabelEntity> PortLabels => Set<PortLabelEntity>();
     public DbSet<PlantPresetEntity> PlantPresets => Set<PlantPresetEntity>();
+    public DbSet<CustomPanelEntity> CustomPanels => Set<CustomPanelEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -244,6 +245,25 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Description).HasMaxLength(1024);
             entity.Property(e => e.BundleJson).IsRequired();
             entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+        });
+
+        modelBuilder.Entity<CustomPanelEntity>(entity =>
+        {
+            entity.ToTable("CustomPanels");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(256).IsRequired();
+            entity.Property(e => e.Scope).HasConversion<int>().IsRequired();
+            entity.Property(e => e.LayoutMode).HasConversion<int>().IsRequired();
+            entity.Property(e => e.DeviceId).HasMaxLength(128);
+            entity.Property(e => e.BlueprintId).HasMaxLength(128);
+            entity.Property(e => e.IsTemplate).IsRequired();
+            entity.Property(e => e.ViewOrder).IsRequired();
+            entity.Property(e => e.Description).HasMaxLength(1024);
+            entity.Property(e => e.WidgetsJson).IsRequired();
+            entity.Property(e => e.UpdatedAt).HasConversion(dateTimeOffsetConverter).IsRequired();
+
+            entity.HasIndex(e => e.DeviceId);
         });
     }
 }

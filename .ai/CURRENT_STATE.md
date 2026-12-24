@@ -1,21 +1,19 @@
-# CURRENT_STATE.md — Estado Actual de BroadcastMonitor
-
-> Mantener ≤ 80 líneas. Sobrescribir al final de cada sesión con cambios.
+# CURRENT_STATE.md
 
 - **Última actualización**: 2026-12-24
-- **Rama / HEAD base**: `master` (`5ea7667` + **PRTP Intercom**, **Catalog Editor & CAD Export**, **DRC Global & Auto-Bus**, **SNMP MIB Importer + Biblioteca `/mibs`**, **Equipos Multi-Protocolo** listos para commit)
-- **Estado general**: Todas las capacidades solicitadas completadas y verificadas.
+- **Base en Git**: commit `39fcf13` (`master`) + cambios locales sin commitear.
 
-## Última Verificación Conocida
-- `dotnet build -c Release BroadcastMonitor.sln`: **0 advertencias, 0 errores**.
-- `dotnet test -c Release BroadcastMonitor.sln --no-build --filter MultiProtocolDeviceTests`: **2/2 superadas** (`MibParserAndApiTests`: **3/3 superadas**).
-- `npm test --prefix web`: **22/22 archivos, 64/64 tests superados**.
-- `npm run build --prefix web`: **exit 0**, `0` chunks > 500 kB.
-- Auditoría `AGENTS.md`: `0` OIDs literales de equipos en `src/`, `0` sockets en `Broadcast.Api`/`Broadcast.Protocols`.
+## Completado en working tree
+- `JsonEditorModal` con resaltado de sintaxis y mejoras multi-señal/multi-protocolo en `CatalogEditorModal`.
+- **Custom Panels Studio** (`Grid` 12-col + `Canvas` 16px, SQLite `CustomPanels`, `/api/panels`).
+- **RouterMini**: embebe `RouterMatrixPanel` completo (`XY Matrix` / `Table`, niveles, filtros, bloqueos).
+- **DataTable Personalizable**: columnas/filas dinámicas, texto fijo, variables de equipo, propiedades de app (`ip`, `endpoint`, `connectionState`, `alarmsCount`), reglas condicionales y simulación de LEDs (`DataTableEditorModal`).
+- **Operaciones**: selector único o multi-panel de Vistas Personalizadas (vacío si no hay casillas marcadas) y paneles colapsables/reordenables (`CollapsibleOpsPanel`, `localStorage`).
+- **Productividad Editor (Punto 2)**: Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), Duplicar (`Ctrl+D`), selección múltiple (`Shift`/`Ctrl+Click`), alineación/distribución Canvas, rejilla `16px`, *snap guides*, copiar/pegar estilo y copiar/pegar celda.
+- **Pack Widgets Puntos 3 y 4**: `GroupFrame`, `SectionHeader`, `ClockWidget`, `NavLinkButton`, `HealthHeartbeat`, `SignalPathMini`, `PowerSummary`, `SwitchPortStrip`, `DualAreaChart`.
 
-## Cambios Recientes (Multi-Protocolo + Protocolos por Puerto)
-- **`Broadcast.Contracts` / `Broadcast.Infrastructure` / `Broadcast.Api`**: `IDriverFactory.CreateAuxiliarySnmpDriver`, `DriverFactory.CreateAuxiliarySnmpDriver` (`snmpPort`, `snmpCommunity`) y ciclo de vida en `DeviceManagerService` ejecutando el driver principal de control + `SnmpGenericDriver` auxiliar bajo el mismo `Device.Id`.
-- **`web/`**: `DeviceConfigModal.tsx` muestra **SNMP Status / Alarms Profile (opcional) + `Importar MIB…`** en todos los equipos de protocolo y permite activar **múltiples protocolos simultáneos en puertos Ethernet** (o protocolo único en serie) guardados en `settingsJson.portProtocols`.
-
-## Próximos Pasos
-1. En `Manage Devices`, configurar un equipo con su driver de control (p. ej. `Videohub` o `Prtp`) y asignarle su perfil `.mib` en **SNMP Status / Alarms Profile** y los protocolos activos de cada puerto Ethernet/Serie.
+## Verificación reciente
+- `dotnet build -c Release BroadcastMonitor.sln`: 0 advertencias, 0 errores.
+- `dotnet test -c Release BroadcastMonitor.sln --no-build --filter CustomPanelTests`: 2/2 superados.
+- `npm run build --prefix web`: `tsc -b && vite build` salida 0.
+- `npm test --prefix web`: 26 archivos / 77 tests superados.
