@@ -11,10 +11,8 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  Handle,
   MarkerType,
   MiniMap,
-  Position,
   ReactFlow,
   ReactFlowProvider,
   addEdge,
@@ -23,7 +21,6 @@ import {
   useReactFlow,
   useUpdateNodeInternals,
   type Connection,
-  type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { API_BASE, apiClient, getAuthToken } from '../services/apiClient';
@@ -43,7 +40,6 @@ import type {
   PortMediaType,
   ResolvedPortLabel,
   RouterConfigurationSnapshot,
-  RouterLockOwnership,
   RouterPort,
   SetPortLabelRequest,
   SetSignalStateRequest,
@@ -55,14 +51,12 @@ import type {
   TopologyDrcReport,
   TopologyEdge,
   TopologyLayout,
-  TopologyNodeKind,
   TopologyNodePosition,
   TopologySummary,
   TopologyViewLevel,
   UmdUpdate,
 } from '../types/broadcast';
 import {
-  SIGNAL_TYPES,
   computeHierarchicalLayout,
   computeRoomContainerBounds,
   getSignalTypeStyle,
@@ -94,33 +88,27 @@ import {
   type TraceTarget,
 } from '../utils/signalPath';
 import {
-  formatPortMediaLabel,
   isSignalTypeCompatibleWithPort,
   validatePortMediaLocal,
 } from '../utils/portMedia';
 import {
-  buildCableScheduleCsv,
-  buildTopologySvgString,
-  downloadTextFile,
-  printTopologySvg,
-  sanitizeExportFileName,
-} from '../utils/topologyExport';
-import {
-  TopologyContextMenu,
   type ContextRole,
   type TopologyContextTarget,
 } from './TopologyContextMenu';
 import { TopologyInspector } from './TopologyInspector';
-import { PortSignalTooltip } from './PortSignalTooltip';
-import { BroadcastWireEdge } from './topology/BroadcastWireEdge';
-import { AutoBusPatchModal } from './topology/AutoBusPatchModal';
-import { CanvasQuickAddMenu, type QuickAddSelection } from './topology/CanvasQuickAddMenu';
-import { DrcReportDrawer } from './topology/DrcReportDrawer';
-import { EquipmentBlockNode } from './topology/EquipmentBlockNode';
-import { OffPageConnectorNode } from './topology/OffPageConnectorNode';
-import { RoomContainerNode } from './topology/RoomContainerNode';
-import { SubsystemBlockNode } from './topology/SubsystemBlockNode';
-import { TopologyBreadcrumbs } from './topology/TopologyBreadcrumbs';
+import { type QuickAddSelection } from './topology/CanvasQuickAddMenu';
+import {
+  EDGE_TYPES,
+  NODE_TYPES,
+  buildDevicePorts,
+  computeHealth,
+  defaultGridPosition,
+  estimateNodeSize,
+  extractTopKpis,
+  resolveNodeType,
+} from './topology/topologyNodeBuilders';
+import { TopologyOverlays } from './topology/TopologyOverlays';
+import { TopologyToolbar } from './topology/TopologyToolbar';
 import {
   BROADCAST_DRAG_MIME,
   TopologyWorkbenchSidebar,
@@ -131,7 +119,6 @@ import {
   DEV_IN_HANDLE,
   DEV_OUT_HANDLE,
   LARGE_NODE_PORT_THRESHOLD,
-  PORT_GROUP_META,
   boundaryInHandleId,
   boundaryOutHandleId,
   formatPortConnectorPill,
@@ -141,17 +128,15 @@ import {
   outputPortHandleId,
   parseBoundaryHandleId,
   parsePortHandleId,
-  portGroupFromMedia,
   type AnyFlowNode,
   type BroadcastFlowEdge,
   type FlowNodeData,
   type InputPortDisplay,
-  type NodeHealth,
   type OutputPortDisplay,
   type PortGroup,
 } from './topology/types';
 
-export { formatPortConnectorPill };
+export { buildDevicePorts, formatPortConnectorPill };
 
 interface TopologyViewProps {
   devices: DeviceSummary[];
@@ -204,434 +189,6 @@ interface TopologyViewProps {
 
 // Tracks in-flight keepalive PUTs across unmount/remount so switching pages never reads stale coordinates.
 const pendingTopologySaves = new Map<string, Promise<void>>();
-
-function VirtualFlowNodeComponent({ data, selected }: NodeProps<AnyFlowNode>) {
-  const isSource = data.kind === 'VirtualSource';
-  const classes = [
-    'flow-node',
-    'flow-node-virtual',
-    isSource ? 'flow-node-virtual-src' : 'flow-node-virtual-dst',
-    data.isImpacted ? 'flow-node-impacted' : '',
-    data.isTraced ? 'flow-node-traced' : '',
-    data.isDimmed ? 'flow-node-dimmed' : '',
-    selected ? 'flow-node-selected' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  return (
-    <div className={classes}>
-      {!isSource && (
-        <Handle
-          type="target"
-          position={Position.Left}
-          id={DEV_IN_HANDLE}
-          className="flow-handle"
-        />
-      )}
-      <div className="flow-node-header">
-        <span className="badge badge-info">{isSource ? 'SRC' : 'DST'}</span>
-        <span className="flow-node-title">{data.name}</span>
-      </div>
-      {data.subtitle && <div className="flow-node-endpoint muted">{data.subtitle}</div>}
-      <div className="flow-node-meta mono">{data.deviceId}</div>
-      {isSource && (
-        <Handle
-          type="source"
-          position={Position.Right}
-          id={DEV_OUT_HANDLE}
-          className="flow-handle"
-        />
-      )}
-    </div>
-  );
-}
-
-const NODE_TYPES = {
-  device: EquipmentBlockNode,
-  virtual: VirtualFlowNodeComponent,
-  group: RoomContainerNode,
-  subsystem: SubsystemBlockNode,
-  offpage: OffPageConnectorNode,
-};
-
-const EDGE_TYPES = {
-  broadcastWire: BroadcastWireEdge,
-};
-
-function resolveNodeType(
-  kind?: TopologyNodeKind,
-): 'device' | 'virtual' | 'group' | 'subsystem' | 'offpage' {
-  if (kind === 'VirtualSource' || kind === 'VirtualDestination') return 'virtual';
-  if (kind === 'Group') return 'group';
-  if (kind === 'Subsystem') return 'subsystem';
-  if (kind === 'OffPageConnector') return 'offpage';
-  return 'device';
-}
-
-function computeHealth(
-  device: DeviceSummary,
-  deviceAlarms: Alarm[],
-): {
-  health: NodeHealth;
-  activeAlarms: number;
-  criticalAlarms: number;
-  warningAlarms: number;
-} {
-  let activeAlarms = 0;
-  let criticalAlarms = 0;
-  let warningAlarms = 0;
-  let hasAckedCritical = false;
-
-  for (const alarm of deviceAlarms) {
-    if (alarm.state === 'Active') {
-      activeAlarms += 1;
-      if (alarm.severity === 'Critical') criticalAlarms += 1;
-      else if (alarm.severity === 'Warning') warningAlarms += 1;
-    } else if (alarm.state === 'Acked') {
-      if (alarm.severity === 'Critical') hasAckedCritical = true;
-      else if (alarm.severity === 'Warning') warningAlarms += 1;
-    }
-  }
-
-  let health: NodeHealth = 'connected';
-  if (
-    device.connectionState === 'Disconnected' ||
-    device.connectionState === 'Faulted' ||
-    criticalAlarms > 0
-  ) {
-    health = 'critical';
-  } else if (
-    device.connectionState === 'Connecting' ||
-    device.connectionState === 'Reconnecting' ||
-    warningAlarms > 0 ||
-    hasAckedCritical
-  ) {
-    health = 'warning';
-  }
-
-  return { health, activeAlarms, criticalAlarms, warningAlarms };
-}
-
-function defaultGridPosition(index: number): { x: number; y: number } {
-  const columns = 3;
-  const col = index % columns;
-  const row = Math.floor(index / columns);
-  return { x: 80 + col * 460, y: 90 + row * 340 };
-}
-
-function estimateNodeSize(
-  kind: TopologyNodeKind,
-  inputPorts: InputPortDisplay[],
-  outputPorts: OutputPortDisplay[],
-  totalPortCount: number,
-  boundaryCount: number,
-  roomWidth?: number,
-  roomHeight?: number,
-): { width: number; height: number } {
-  if (kind === 'Group') return { width: roomWidth ?? 460, height: roomHeight ?? 320 };
-  if (kind === 'OffPageConnector') return { width: 196, height: 48 };
-  if (kind === 'VirtualSource' || kind === 'VirtualDestination') return { width: 220, height: 92 };
-  if (kind === 'Subsystem') {
-    const rows = Math.max(1, Math.ceil(boundaryCount / 2));
-    return { width: 290, height: 124 + rows * 24 };
-  }
-  let visibleRows = 0;
-  let visibleGroups = 0;
-  for (const { key } of PORT_GROUP_META) {
-    const gi = inputPorts.filter((p) => p.group === key).length;
-    const go = outputPorts.filter((p) => p.group === key).length;
-    if (gi > 0 || go > 0) {
-      visibleGroups += 1;
-      visibleRows += Math.max(gi, go);
-    }
-  }
-  const bankBarHeight = totalPortCount >= LARGE_NODE_PORT_THRESHOLD ? 34 : 0;
-  return {
-    width: 340,
-    height: visibleRows > 0 ? 118 + bankBarHeight + visibleGroups * 21 + visibleRows * 24 : 112,
-  };
-}
-
-export function buildDevicePorts(
-  device: DeviceSummary,
-  portsByDevice: Record<string, RouterPort[]>,
-  crosspointsByDevice: Record<string, Crosspoint[]>,
-  talliesByDevice: Record<string, UmdUpdate[]>,
-  blueprint?: DeviceBlueprint | null,
-  routerConfig?: RouterConfigurationSnapshot | null,
-  resolvedPortLabels?: ResolvedPortLabel[],
-): { inputPorts: InputPortDisplay[]; outputPorts: OutputPortDisplay[] } {
-  const resolvedMap = new Map<string, ResolvedPortLabel>();
-  for (const r of resolvedPortLabels ?? []) {
-    resolvedMap.set(`${r.direction}|${r.level.toLowerCase()}|${r.portIndex}`, r);
-  }
-  const getResolved = (direction: 'Input' | 'Output', level: string, index: number) =>
-    resolvedMap.get(`${direction}|${level.toLowerCase()}|${index}`);
-  const bpPorts = blueprint?.ports ?? [];
-  const isNonVideoMedia = (m?: PortMediaType) =>
-    m === 'Genlock' ||
-    m === 'Ptp' ||
-    m === 'AcPower' ||
-    m === 'UsbVideo' ||
-    m === 'EthernetControl' ||
-    m === 'Rs232' ||
-    m === 'Rs422';
-  const findBpPort = (direction: 'Input' | 'Output', index: number) =>
-    bpPorts.find(
-      (p) => p.direction === direction && p.index === index && !isNonVideoMedia(p.mediaType),
-    );
-
-  const routerPorts = portsByDevice[device.id] ?? [];
-  if (device.capabilities.includes('RouterControl') || routerPorts.length > 0) {
-    const inputs = routerPorts
-      .filter((p) => p.direction === 'Input')
-      .sort((a, b) => a.index - b.index);
-    const outputs = routerPorts
-      .filter((p) => p.direction === 'Output')
-      .sort((a, b) => a.index - b.index);
-
-    const inputLabelByIndex = new Map(inputs.map((p) => [p.index, p.label]));
-    const xpts = crosspointsByDevice[device.id] ?? [];
-    const routedByKey = new Map<
-      string,
-      { sourceIndex: number; isLocked: boolean; lockOwnership?: RouterLockOwnership }
-    >();
-    for (const cp of xpts) {
-      routedByKey.set(`${cp.level.toLowerCase()}:${cp.destinationIndex}`, {
-        sourceIndex: cp.sourceIndex,
-        isLocked: cp.isLocked,
-        lockOwnership: cp.lockOwnership,
-      });
-    }
-
-    const inputDisplays: InputPortDisplay[] = inputs.map((p) => {
-      const group = groupFromLevel(p.level);
-      const level = p.level || levelFromGroup(group);
-      const resolved = getResolved('Input', level, p.index);
-      const bpPort = group === 'video' ? findBpPort('Input', p.index) : undefined;
-      const hwStatus =
-        group === 'video' ? routerConfig?.videoInputStatuses[String(p.index)] : undefined;
-      const mediaType: PortMediaType | undefined =
-        group === 'serial'
-          ? 'Rs422'
-          : hwStatus === 'Optical'
-            ? 'OpticalSdi'
-            : bpPort?.mediaType;
-      return {
-        index: p.index,
-        label: resolved?.effectiveLabel ?? p.label,
-        group,
-        handleId: inputPortHandleId(p.index, group),
-        mediaType,
-        mediaLabel: formatPortMediaLabel(mediaType) || undefined,
-        hardwareStatus: hwStatus,
-        tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-        labelMode: resolved?.mode,
-        isLostOrImpacted: resolved?.isLostOrImpacted,
-      };
-    });
-
-    const hasLiveSerial = outputs.some((p) => (p.level ?? '').toLowerCase() === 'serial');
-
-    const outputDisplays: OutputPortDisplay[] = outputs.map((p) => {
-      const lvl = (p.level ?? 'Video').toLowerCase();
-      const group: PortGroup =
-        lvl === 'monitoring' ? 'monitoring' : lvl === 'serial' ? 'serial' : 'video';
-      const route = routedByKey.get(`${lvl}:${p.index}`);
-      const srcLabel =
-        route !== undefined
-          ? inputLabelByIndex.get(route.sourceIndex) ?? `In ${route.sourceIndex}`
-          : undefined;
-      const cfgLock =
-        group === 'monitoring'
-          ? routerConfig?.monitoringOutputLocks[String(p.index)]
-          : group === 'serial'
-            ? routerConfig?.serialPortLocks[String(p.index)]
-            : routerConfig?.videoOutputLocks[String(p.index)];
-      const lockOwnership = cfgLock ?? route?.lockOwnership ?? p.lockOwnership;
-      const isLocked =
-        lockOwnership !== undefined
-          ? lockOwnership !== 'Unlocked'
-          : p.isLocked || route?.isLocked === true;
-      const bpPort = group === 'video' ? findBpPort('Output', p.index) : undefined;
-      const hwStatus =
-        group === 'video' ? routerConfig?.videoOutputStatuses[String(p.index)] : undefined;
-      const mediaType: PortMediaType | undefined =
-        group === 'serial'
-          ? 'Rs422'
-          : hwStatus === 'Optical'
-            ? 'OpticalSdi'
-            : bpPort?.mediaType;
-      const serialDirection =
-        group === 'serial' ? routerConfig?.serialPortDirections[String(p.index)] : undefined;
-      const resolved = getResolved('Output', p.level || levelFromGroup(group), p.index);
-
-      return {
-        index: p.index,
-        label: resolved?.effectiveLabel ?? p.label,
-        group,
-        handleId: outputPortHandleId(p.index, group),
-        isLocked,
-        lockOwnership,
-        routedSourceLabel: srcLabel,
-        mediaType,
-        mediaLabel: formatPortMediaLabel(mediaType) || undefined,
-        hardwareStatus: hwStatus,
-        serialDirection,
-        tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-        labelMode: resolved?.mode,
-        isLostOrImpacted: resolved?.isLostOrImpacted,
-      };
-    });
-
-    for (const bpPort of bpPorts) {
-      const isAuxMedia =
-        bpPort.mediaType === 'Genlock' ||
-        bpPort.mediaType === 'Ptp' ||
-        bpPort.mediaType === 'AcPower' ||
-        bpPort.mediaType === 'UsbVideo' ||
-        bpPort.mediaType === 'EthernetControl' ||
-        bpPort.mediaType === 'Rs232' ||
-        (bpPort.mediaType === 'Rs422' && !hasLiveSerial);
-      if (!isAuxMedia) continue;
-
-      const group = portGroupFromMedia(bpPort.mediaType);
-      if (bpPort.direction === 'Input') {
-        inputDisplays.push({
-          index: bpPort.index,
-          label: bpPort.label,
-          group,
-          handleId: inputPortHandleId(bpPort.index, group),
-          mediaType: bpPort.mediaType,
-          mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
-        });
-      } else {
-        outputDisplays.push({
-          index: bpPort.index,
-          label: bpPort.label,
-          group,
-          handleId: outputPortHandleId(bpPort.index, group),
-          isLocked: false,
-          mediaType: bpPort.mediaType,
-          mediaLabel: formatPortMediaLabel(bpPort.mediaType) || undefined,
-        });
-      }
-    }
-
-    return { inputPorts: inputDisplays, outputPorts: outputDisplays };
-  }
-
-  const tallies = talliesByDevice[device.id] ?? [];
-  if (device.capabilities.includes('TallyDisplay') || tallies.length > 0) {
-    const sorted = [...tallies].sort((a, b) =>
-      a.screen !== b.screen ? a.screen - b.screen : a.index - b.index,
-    );
-    return {
-      inputPorts: sorted.map((t) => {
-        const tallyColor =
-          t.leftTally !== 'Off' ? t.leftTally : t.rightTally !== 'Off' ? t.rightTally : undefined;
-        const resolved = getResolved('Input', 'Video', t.index);
-        return {
-          index: t.index,
-          label: resolved?.effectiveLabel || t.text || `UMD ${t.index}`,
-          group: 'video',
-          handleId: inputPortHandleId(t.index, 'video'),
-          tallyColor,
-          mediaType: 'TslUmd',
-          mediaLabel: 'TSL',
-          tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-          labelMode: resolved?.mode,
-          isLostOrImpacted: resolved?.isLostOrImpacted,
-        };
-      }),
-      outputPorts: [],
-    };
-  }
-
-  if (bpPorts.length > 0) {
-    return {
-      inputPorts: bpPorts
-        .filter((p) => p.direction === 'Input')
-        .sort((a, b) => a.index - b.index)
-        .map((p) => {
-          const group = portGroupFromMedia(p.mediaType);
-          const resolved = group === 'video' ? getResolved('Input', 'Video', p.index) : undefined;
-          return {
-            index: p.index,
-            label: resolved?.effectiveLabel ?? p.label,
-            group,
-            handleId: inputPortHandleId(p.index, group),
-            mediaType: p.mediaType,
-            mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
-            tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-            labelMode: resolved?.mode,
-            isLostOrImpacted: resolved?.isLostOrImpacted,
-          };
-        }),
-      outputPorts: bpPorts
-        .filter((p) => p.direction === 'Output')
-        .sort((a, b) => a.index - b.index)
-        .map((p) => {
-          const group = portGroupFromMedia(p.mediaType);
-          const resolved = group === 'video' ? getResolved('Output', 'Video', p.index) : undefined;
-          return {
-            index: p.index,
-            label: resolved?.effectiveLabel ?? p.label,
-            group,
-            handleId: outputPortHandleId(p.index, group),
-            isLocked: false,
-            mediaType: p.mediaType,
-            mediaLabel: formatPortMediaLabel(p.mediaType) || undefined,
-            tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-            labelMode: resolved?.mode,
-            isLostOrImpacted: resolved?.isLostOrImpacted,
-          };
-        }),
-    };
-  }
-
-  if (device.capabilities.includes('SignalSourceProvider')) {
-    const resolved = getResolved('Output', 'Video', 0);
-    return {
-      inputPorts: [],
-      outputPorts: [
-        {
-          index: 0,
-          label: resolved?.effectiveLabel ?? 'SDI OUT 1',
-          group: 'video',
-          handleId: outputPortHandleId(0, 'video'),
-          isLocked: false,
-          mediaType: 'Sdi3G',
-          mediaLabel: '3G-SDI',
-          tracedSourceLabel: resolved?.tracedSourceLabel ?? undefined,
-          labelMode: resolved?.mode,
-          isLostOrImpacted: resolved?.isLostOrImpacted,
-        },
-      ],
-    };
-  }
-
-  return { inputPorts: [], outputPorts: [] };
-}
-
-function extractTopKpis(params: Parameter[]): { label: string; value: string }[] {
-  const result: { label: string; value: string }[] = [];
-  for (const param of params) {
-    if (!param.isValid) continue;
-    if (typeof param.value === 'number' && Number.isFinite(param.value)) {
-      const formatted = Number.isInteger(param.value)
-        ? String(param.value)
-        : param.value.toFixed(1);
-      result.push({
-        label: param.name.length > 10 ? param.id.slice(0, 10) : param.name,
-        value: param.unit ? `${formatted}${param.unit}` : formatted,
-      });
-    }
-    if (result.length >= 2) break;
-  }
-  return result;
-}
 
 function TopologyViewInner({
   devices,
@@ -737,7 +294,6 @@ function TopologyViewInner({
 
   const savedPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const forceApplySavedPositionsRef = useRef(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const lastSeqRef = useRef(topologyUpdateSeq);
   const traceModeRef = useRef(traceMode);
@@ -2739,321 +2295,56 @@ function TopologyViewInner({
 
   return (
     <section className="panel topology-panel">
-      <div className="panel-header topology-header">
-        <div>
-          <div className="topology-title-row">
-            <h2>Signal Flow Topology</h2>
-            {canEdit && !kioskMode && (
-              renamingActiveSheet ? (
-                <form
-                  className="bc-inline-rename-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const trimmed = activeSheetNameDraft.trim();
-                    setRenamingActiveSheet(false);
-                    if (trimmed && trimmed !== activeTopologyName) {
-                      void handleRenameSheet(activeTopologyId, trimmed);
-                    }
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={activeSheetNameDraft}
-                    autoFocus
-                    aria-label="Renombrar hoja actual"
-                    onChange={(e) => setActiveSheetNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        setRenamingActiveSheet(false);
-                      }
-                    }}
-                  />
-                  <button type="submit" className="btn btn-primary btn-xs">
-                    ✓
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => setRenamingActiveSheet(false)}
-                  >
-                    ✕
-                  </button>
-                </form>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  title={`Renombrar hoja actual (${activeTopologyName})`}
-                  onClick={() => {
-                    setActiveSheetNameDraft(activeTopologyName);
-                    setRenamingActiveSheet(true);
-                  }}
-                >
-                  ✎ {activeTopologyName}
-                </button>
-              )
-            )}
-            {!canEdit && <span className="badge badge-info">{kioskMode ? 'Kiosk' : 'Read-Only'}</span>}
-          </div>
-          {!kioskMode && (
-            <p className="panel-subtitle">
-              CAD Broadcast: arrastra equipos/puertos desde la librería · clic derecho o <kbd>A</kbd> para insertar · <kbd>Ctrl+G</kbd> encapsula.
-              {lastSavedAt ? ` Guardado ${new Date(lastSavedAt).toLocaleTimeString()}.` : ''}
-            </p>
-          )}
-        </div>
-
-        <div className="topology-toolbar">
-          {!kioskMode && (
-            <button
-              type="button"
-              className={`btn btn-sm ${workbenchOpen ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setWorkbenchOpen((prev) => !prev)}
-            >
-              {workbenchOpen ? 'Hide Workbench' : 'Workbench'}
-            </button>
-          )}
-
-          {canEdit && (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                title="Cambiar nivel de vista entre Macro y Detail"
-                onClick={() => {
-                  setActiveViewLevel((prev) => (prev === 'Macro' ? 'Detail' : 'Macro'));
-                  setDirty(true);
-                }}
-              >
-                {activeViewLevel === 'Macro' ? 'Level: Macro' : 'Level: Detail'}
-              </button>
-              {activeTopologyId !== 'default' && (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleDeleteView()}>
-                  Delete Sheet
-                </button>
-              )}
-            </>
-          )}
-
-          <button
-            type="button"
-            className={`btn btn-sm ${busMode ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setBusMode((prev) => !prev)}
-          >
-            {busMode ? 'Bus: On' : 'Bus: Off'}
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn-sm ${showImpact ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setShowImpact((prev) => !prev)}
-          >
-            {showImpact ? 'Impact: On' : 'Impact: Off'}
-          </button>
-
-          <button
-            type="button"
-            className={`btn btn-sm ${traceMode ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setTraceMode((prev) => !prev)}
-          >
-            {traceMode ? 'Trace: On' : 'Trace Mode'}
-          </button>
-
-          {activeTrace && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTraceTarget(null)}>
-              Clear Trace
-            </button>
-          )}
-
-          {canEdit && (
-            <>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={handleAutoLayout}
-                disabled={nodes.length === 0}
-              >
-                Auto Layout
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                title="Cableado multi-puerto rápido en bus compartido"
-                disabled={nodes.length < 2}
-                onClick={() => setAutoBusOpen(true)}
-              >
-                Auto-Bus
-              </button>
-            </>
-          )}
-
-          {!kioskMode && (
-            <button
-              type="button"
-              className={`btn btn-sm ${drcOpen ? 'btn-primary' : 'btn-secondary'}`}
-              title="Design Rule Check (DRC) global de planta"
-              onClick={() => void handleRunDrc()}
-            >
-              DRC
-              {drcReport && (drcReport.errorCount > 0 || drcReport.warningCount > 0)
-                ? ` (${drcReport.errorCount}E/${drcReport.warningCount}W)`
-                : ''}
-            </button>
-          )}
-
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportJson}>
-            JSON
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            title="Exportar esquema vectorial SVG con cajetín broadcast"
-            onClick={() => {
-              const svg = buildTopologySvgString({
-                sheetName: activeTopologyName,
-                sheetId: activeTopologyId,
-                viewLevel: activeViewLevel,
-                nodes,
-                edges: edgeMetas,
-                nodePositionsById: allNodePositionsById,
-                busEnabled: busMode,
-              });
-              downloadTextFile(
-                `${sanitizeExportFileName(activeTopologyName)}.svg`,
-                svg,
-                'image/svg+xml;charset=utf-8',
-              );
-            }}
-          >
-            SVG
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            title="Imprimir o guardar como PDF apaisado"
-            onClick={() => {
-              const svg = buildTopologySvgString({
-                sheetName: activeTopologyName,
-                sheetId: activeTopologyId,
-                viewLevel: activeViewLevel,
-                nodes,
-                edges: edgeMetas,
-                nodePositionsById: allNodePositionsById,
-                busEnabled: busMode,
-              });
-              printTopologySvg(svg, `${activeTopologyName} — Signal Flow`);
-            }}
-          >
-            PDF
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            title="Exportar listado de cables (Cable Schedule CSV)"
-            onClick={() => {
-              const csv = buildCableScheduleCsv({
-                sheetName: activeTopologyName,
-                edges: edgeMetas,
-                nodesById: allNodePositionsById,
-                edgeSignals,
-              });
-              downloadTextFile(
-                `${sanitizeExportFileName(activeTopologyName)}-cable-schedule.csv`,
-                csv,
-                'text/csv;charset=utf-8',
-              );
-            }}
-          >
-            CSV Cables
-          </button>
-
-          {canEdit && (
-            <>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileInputRef.current?.click()}>
-                Import
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                hidden
-                onChange={(e) => void handleImportJson(e)}
-              />
-            </>
-          )}
-
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setInspectorOpen((prev) => !prev)}
-          >
-            {inspectorOpen ? 'Hide Inspector' : 'Inspector'}
-          </button>
-
-          {canEdit && (
-            <span
-              className={`bc-autosave-pill mono bc-autosave-${autoSaveStatus}`}
-              title="Los cambios de Signal Flow se guardan automáticamente"
-            >
-              {autoSaveStatus === 'saving'
-                ? 'Guardando…'
-                : autoSaveStatus === 'pending'
-                  ? 'Pendiente…'
-                  : autoSaveStatus === 'error'
-                    ? 'Error al guardar'
-                    : lastSavedAt
-                      ? `✓ ${new Date(lastSavedAt).toLocaleTimeString()}`
-                      : '✓ Guardado'}
-            </span>
-          )}
-
-          {canEdit && (
-            <button
-              type="button"
-              className={`btn btn-sm ${dirty ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => void handleSave()}
-              disabled={saving || !loaded}
-            >
-              {saving ? 'Saving…' : dirty ? 'Save *' : 'Save'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <TopologyBreadcrumbs
-        breadcrumbs={breadcrumbs}
+      <TopologyToolbar
         activeTopologyId={activeTopologyId}
         activeTopologyName={activeTopologyName}
         activeViewLevel={activeViewLevel}
-        mismatches={hierarchyMismatches}
         canEdit={canEdit}
-        onNavigate={(id) => void handleNavigateWithAutoSave(id)}
+        kioskMode={kioskMode}
+        workbenchOpen={workbenchOpen}
+        inspectorOpen={inspectorOpen}
+        busMode={busMode}
+        showImpact={showImpact}
+        traceMode={traceMode}
+        hasActiveTrace={Boolean(activeTrace)}
+        drcOpen={drcOpen}
+        drcReport={drcReport}
+        dirty={dirty}
+        saving={saving}
+        loaded={loaded}
+        autoSaveStatus={autoSaveStatus}
+        lastSavedAt={lastSavedAt}
+        renamingActiveSheet={renamingActiveSheet}
+        activeSheetNameDraft={activeSheetNameDraft}
+        nodes={nodes}
+        edges={edgeMetas}
+        nodePositionsById={allNodePositionsById}
+        edgeSignals={edgeSignals}
+        breadcrumbs={breadcrumbs}
+        hierarchyMismatches={hierarchyMismatches}
+        onSetRenamingActiveSheet={setRenamingActiveSheet}
+        onSetActiveSheetNameDraft={setActiveSheetNameDraft}
+        onRenameSheet={(id, name) => void handleRenameSheet(id, name)}
+        onToggleWorkbench={() => setWorkbenchOpen((prev) => !prev)}
+        onToggleViewLevel={() => {
+          setActiveViewLevel((prev) => (prev === 'Macro' ? 'Detail' : 'Macro'));
+          setDirty(true);
+        }}
+        onDeleteSheet={() => void handleDeleteView()}
+        onToggleBusMode={() => setBusMode((prev) => !prev)}
+        onToggleImpact={() => setShowImpact((prev) => !prev)}
+        onToggleTraceMode={() => setTraceMode((prev) => !prev)}
+        onClearTrace={() => setTraceTarget(null)}
+        onAutoLayout={handleAutoLayout}
+        onOpenAutoBus={() => setAutoBusOpen(true)}
+        onRunDrc={() => void handleRunDrc()}
+        onExportJson={handleExportJson}
+        onImportJson={(e) => void handleImportJson(e)}
+        onToggleInspector={() => setInspectorOpen((prev) => !prev)}
+        onSave={() => void handleSave()}
+        onNavigateBreadcrumb={(id) => void handleNavigateWithAutoSave(id)}
         onSyncBoundaries={() => void handleSyncBoundaries()}
       />
-
-      <div className="topology-signal-legend">
-        {SIGNAL_TYPES.map((sig) => {
-          const style = getSignalTypeStyle(sig);
-          return (
-            <span key={sig} className="legend-item">
-              <span
-                className="legend-line"
-                style={{
-                  borderTopColor: style.stroke,
-                  borderTopStyle: style.strokeDasharray ? 'dashed' : 'solid',
-                }}
-              />
-              {style.label}
-            </span>
-          );
-        })}
-        <span className="legend-item bc-nc-legend">
-          <span className="bc-nc-pill mono">NC</span> No conectado
-        </span>
-      </div>
 
       {externalUpdatePending && (
         <div className="banner-info">
@@ -3689,148 +2980,56 @@ function TopologyViewInner({
         )}
       </div>
 
-      {!kioskMode && quickAddMenu && canEdit && (
-        <CanvasQuickAddMenu
-          screenX={quickAddMenu.screenX}
-          screenY={quickAddMenu.screenY}
-          flowX={quickAddMenu.flowX}
-          flowY={quickAddMenu.flowY}
-          unplacedDevices={unplacedDevices}
-          onClose={() => setQuickAddMenu(null)}
-          onSelect={handleQuickAddSelect}
-        />
-      )}
-
-      {!kioskMode && contextMenu && (
-        <TopologyContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          target={contextMenu.target}
-          role={effectiveRole}
-          onClose={() => setContextMenu(null)}
-          onProbePort={async (target) => {
-            setSelectedNodeId(target.deviceId);
-            setSelectedEdgeId(null);
-            setInspectorOpen(true);
-            const result = await apiClient.probeTopologyPoint(activeTopologyId, {
-              nodeId: target.deviceId,
-              portIndex: target.portIndex,
-              direction: target.direction === 'Input' ? 'in' : 'out',
-              level: target.level,
-            });
-            setProbeResult(result);
-          }}
-          onTracePort={(target) => {
-            setTraceMode(true);
-            setSelectedNodeId(target.deviceId);
-            setSelectedEdgeId(null);
-            setTraceTarget({
-              kind: 'node',
-              nodeId: target.deviceId,
-              portIndex: target.portIndex,
-              isOutputPort: target.direction === 'Output',
-              level: target.level,
-            });
-          }}
-          onRenameLabel={async (target, nextLabel) => {
-            if (!onQuickSetPortLabel) return;
-            await onQuickSetPortLabel(target.deviceId, {
-              direction: target.direction,
-              index: target.portIndex,
-              label: nextLabel,
-              level: target.level,
-            });
-          }}
-          onConfigurePortLabel={
-            onQuickConfigurePortLabel
-              ? async (target, fixedLabel, mode) => {
-                  const dev = devicesById.get(target.deviceId);
-                  await onQuickConfigurePortLabel(target.deviceId, {
-                    direction: target.direction,
-                    portIndex: target.portIndex,
-                    level: target.level,
-                    fixedLabel,
-                    mode,
-                    syncToHardware: Boolean(
-                      fixedLabel && dev?.capabilities.includes('RouterConfigurationControl'),
-                    ),
-                  });
-                }
-              : undefined
-          }
-          onToggleLock={async (target, isLocked, forceUnlock) => {
-            if (!onQuickToggleLock) return;
-            await onQuickToggleLock(
-              target.deviceId,
-              target.portIndex,
-              isLocked,
-              target.level,
-              forceUnlock,
-            );
-          }}
-          onToggleTakeMode={async (target) => {
-            if (!onQuickSetTakeMode) return;
-            await onQuickSetTakeMode(target.deviceId, { enabled: !target.takeMode });
-          }}
-          onOpenInternalSetup={(deviceId) => onOpenVideohubSetup?.(deviceId)}
-          onOpenOperations={(deviceId) => onInspectDevice(deviceId)}
-        />
-      )}
-
-      {!kioskMode && (
-        <DrcReportDrawer
-          open={drcOpen}
-          loading={drcLoading}
-          report={drcReport}
-          error={drcError}
-          onRefresh={() => void handleRunDrc()}
-          onClose={() => setDrcOpen(false)}
-          onNavigateFinding={(f) => void handleNavigateDrcFinding(f)}
-        />
-      )}
-
-      {!kioskMode && canEdit && (
-        <AutoBusPatchModal
-          open={autoBusOpen}
-          nodes={allNodePositions}
-          portsDisplayByDevice={portsDisplayByDevice}
-          blueprintsByDeviceId={blueprintsByDeviceId}
-          onClose={() => setAutoBusOpen(false)}
-          onApplyEdges={(newEdges) => {
-            setEdgeMetas((prev) => [...prev, ...newEdges]);
-            setDragSaveSeq((s) => s + 1);
-            setDirty(true);
-            showToast(`${newEdges.length} conexiones creadas en bus compartido.`);
-          }}
-        />
-      )}
-
-      {!kioskMode && (
-        <PortSignalTooltip
-          open={portHover.open}
-          loading={portHover.loading}
-          error={portHover.error}
-          anchor={portHover.anchor}
-          snapshot={portHover.snapshot}
-          onMouseEnter={portHover.onTooltipMouseEnter}
-          onMouseLeave={portHover.onTooltipMouseLeave}
-          onPinInInspector={(snapshot) => {
-            portHover.dismiss();
-            setSelectedNodeId(snapshot.nodeId);
-            setSelectedEdgeId(null);
-            setInspectorOpen(true);
-            void apiClient
-              .probeTopologyPoint(activeTopologyId, {
-                nodeId: snapshot.nodeId,
-                portIndex: snapshot.portIndex,
-                direction: snapshot.direction,
-                level: snapshot.level,
-              })
-              .then(setProbeResult)
-              .catch(() => {});
-          }}
-        />
-      )}
+      <TopologyOverlays
+        kioskMode={kioskMode}
+        canEdit={canEdit}
+        activeTopologyId={activeTopologyId}
+        effectiveRole={effectiveRole}
+        quickAddMenu={quickAddMenu}
+        unplacedDevices={unplacedDevices}
+        contextMenu={contextMenu}
+        devicesById={devicesById}
+        drcOpen={drcOpen}
+        drcLoading={drcLoading}
+        drcReport={drcReport}
+        drcError={drcError}
+        autoBusOpen={autoBusOpen}
+        allNodePositions={allNodePositions}
+        portsDisplayByDevice={portsDisplayByDevice}
+        blueprintsByDeviceId={blueprintsByDeviceId}
+        portHover={portHover}
+        onCloseQuickAdd={() => setQuickAddMenu(null)}
+        onQuickAddSelect={handleQuickAddSelect}
+        onCloseContextMenu={() => setContextMenu(null)}
+        onSelectNodeForProbe={(nodeId, result) => {
+          setSelectedNodeId(nodeId);
+          setSelectedEdgeId(null);
+          setInspectorOpen(true);
+          setProbeResult(result);
+        }}
+        onTracePort={(nodeId, portIndex, isOutputPort, level) => {
+          setTraceMode(true);
+          setSelectedNodeId(nodeId);
+          setSelectedEdgeId(null);
+          setTraceTarget({ kind: 'node', nodeId, portIndex, isOutputPort, level });
+        }}
+        onQuickSetPortLabel={onQuickSetPortLabel}
+        onQuickConfigurePortLabel={onQuickConfigurePortLabel}
+        onQuickToggleLock={onQuickToggleLock}
+        onQuickSetTakeMode={onQuickSetTakeMode}
+        onOpenVideohubSetup={onOpenVideohubSetup}
+        onInspectDevice={onInspectDevice}
+        onRefreshDrc={() => void handleRunDrc()}
+        onCloseDrc={() => setDrcOpen(false)}
+        onNavigateDrcFinding={(f) => void handleNavigateDrcFinding(f)}
+        onCloseAutoBus={() => setAutoBusOpen(false)}
+        onApplyAutoBusEdges={(newEdges) => {
+          setEdgeMetas((prev) => [...prev, ...newEdges]);
+          setDragSaveSeq((s) => s + 1);
+          setDirty(true);
+          showToast(`${newEdges.length} conexiones creadas en bus compartido.`);
+        }}
+      />
     </section>
   );
 }
