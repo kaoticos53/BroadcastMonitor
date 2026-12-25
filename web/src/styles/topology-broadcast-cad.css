@@ -1,0 +1,1054 @@
+/* =========================================================
+   Broadcast Engineering Signal Flow & Hierarchy (CAD Style)
+   ========================================================= */
+
+.bc-breadcrumbs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.7rem;
+  margin-bottom: 0.45rem;
+  background: #0f1621;
+  border: 1px solid #263447;
+  border-radius: 6px;
+  font-size: 0.78rem;
+}
+
+.bc-breadcrumbs-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.bc-level-pill {
+  padding: 0.1rem 0.42rem;
+  border-radius: 4px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border: 1px solid transparent;
+}
+
+.bc-level-macro {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+.bc-level-detail {
+  background: rgba(232, 121, 249, 0.16);
+  border-color: rgba(232, 121, 249, 0.5);
+  color: #f0abfc;
+}
+
+.bc-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bc-crumb-sep {
+  color: #64748b;
+  font-size: 0.72rem;
+}
+
+.bc-crumb-link {
+  background: none;
+  border: none;
+  padding: 0.05rem 0.25rem;
+  border-radius: 4px;
+  color: #60a5fa;
+  cursor: pointer;
+  font-size: 0.78rem;
+}
+
+.bc-crumb-link:hover {
+  background: rgba(96, 165, 250, 0.14);
+  text-decoration: underline;
+}
+
+.bc-crumb-current {
+  color: #f1f5f9;
+}
+
+.bc-boundary-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 3-Zone Equipment Block */
+.bc-equip-block {
+  min-width: 310px;
+  border-radius: 4px;
+  background: #101722;
+  border: 1.5px solid #334155;
+  padding: 0;
+  overflow: visible;
+}
+
+.bc-equip-header {
+  position: relative;
+  background: #162030;
+  border-bottom: 1.5px solid #334155;
+  padding: 0.42rem 0.55rem;
+  border-radius: 3px 3px 0 0;
+}
+
+.bc-equip-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.bc-equip-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #f8fafc;
+}
+
+.bc-equip-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  flex-shrink: 0;
+}
+
+.bc-loc-badge {
+  padding: 0.06rem 0.3rem;
+  border-radius: 3px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.3;
+  border: 1px solid;
+}
+
+.bc-loc-rack {
+  background: rgba(56, 189, 248, 0.15);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.bc-loc-patch {
+  background: rgba(250, 204, 21, 0.14);
+  border-color: rgba(250, 204, 21, 0.48);
+  color: #fde047;
+}
+
+.bc-subdiagram-btn {
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bc-subdiagram-btn:hover {
+  background: rgba(56, 189, 248, 0.32);
+}
+
+.bc-equip-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.3rem;
+}
+
+.bc-equip-ports {
+  border-top: none;
+  padding-top: 0;
+}
+
+.bc-port-group-title {
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  font-size: 0.62rem;
+  color: #93c5fd;
+  background: #0c131d;
+  border-top: 1px solid #223044;
+  border-bottom: 1px solid #1e293b;
+  padding: 0.14rem 0.45rem;
+}
+
+.bc-port-nc {
+  opacity: 0.68;
+}
+
+.bc-handle-nc {
+  background: #1e293b !important;
+  border: 1.5px solid #64748b !important;
+}
+
+.bc-nc-pill {
+  display: inline-block;
+  padding: 0 0.24rem;
+  border-radius: 2px;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  background: #172030;
+  border: 1px solid #475569;
+  line-height: 1.35;
+}
+
+.bc-nc-legend {
+  margin-left: auto;
+}
+
+.bc-equip-footer {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr;
+  border-top: 1.5px solid #334155;
+  background: #0a1019;
+  font-size: 0.64rem;
+  border-radius: 0 0 3px 3px;
+  overflow: hidden;
+}
+
+.bc-equip-brand {
+  padding: 0.24rem 0.45rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  border-right: 1px solid #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-equip-model {
+  padding: 0.24rem 0.45rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Macro Subsystem Block */
+.bc-subsystem-block {
+  min-width: 270px;
+  background: #101929;
+  border: 2px solid #38bdf8;
+  border-radius: 5px;
+  padding: 0;
+  overflow: visible;
+}
+
+.bc-subsystem-navigable {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.25), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.bc-subsystem-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.48rem 0.6rem;
+  background: #16263d;
+  border-bottom: 1px solid #2b4466;
+}
+
+.bc-subsystem-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.bc-subsystem-tag {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #7dd3fc;
+}
+
+.bc-subsystem-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #f8fafc;
+}
+
+.bc-drill-btn {
+  padding: 0.18rem 0.42rem;
+  border-radius: 4px;
+  border: 1px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bc-drill-btn:hover {
+  background: rgba(56, 189, 248, 0.32);
+}
+
+.bc-subsystem-sub {
+  padding: 0.26rem 0.6rem;
+  font-size: 0.7rem;
+  border-bottom: 1px solid #1e2d42;
+}
+
+.bc-subsystem-pins {
+  padding: 0.18rem 0;
+}
+
+.bc-pin-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.bc-subsystem-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.24rem 0.6rem;
+  background: #0b121e;
+  border-top: 1px solid #22354e;
+  color: #94a3b8;
+  font-size: 0.62rem;
+}
+
+/* Off-Page Connector (Cross-Reference) */
+.bc-offpage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 170px;
+  max-width: 240px;
+  padding: 0.35rem 0.55rem;
+  background: #111827;
+  border: 1.5px solid #e879f9;
+  border-radius: 3px;
+}
+
+.bc-offpage-in {
+  border-left-width: 4px;
+}
+
+.bc-offpage-out {
+  border-right-width: 4px;
+}
+
+.bc-offpage-arrow {
+  font-size: 0.78rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.bc-offpage-body {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.bc-offpage-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-offpage-meta {
+  display: flex;
+  gap: 0.25rem;
+  font-size: 0.58rem;
+  color: #94a3b8;
+}
+
+/* Room / Zone Container */
+.bc-room-container {
+  position: relative;
+  background: rgba(15, 23, 42, 0.28);
+  border: 1.5px dashed #475569;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.bc-room-header {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.25rem 0.65rem;
+  background: #0f172a;
+  border-right: 1px solid #475569;
+  border-bottom: 1px solid #475569;
+  border-radius: 3px 0 4px 0;
+}
+
+.bc-room-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cbd5e1;
+}
+
+.bc-room-sub {
+  font-size: 0.62rem;
+  color: #64748b;
+}
+
+/* Bus Trunking & Wire Tags */
+.bc-wire-tag {
+  position: absolute;
+  pointer-events: all;
+  padding: 0.05rem 0.3rem;
+  border-radius: 2px;
+  background: #090e16;
+  border: 1px solid #64748b;
+  color: #f8fafc;
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.bc-bus-badge {
+  position: absolute;
+  pointer-events: none;
+  padding: 0.06rem 0.34rem;
+  border-radius: 3px;
+  background: #090e16;
+  border: 1.5px solid #94a3b8;
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  z-index: 5;
+}
+
+.bc-macro-edge-label {
+  position: absolute;
+  pointer-events: all;
+  padding: 0.14rem 0.45rem;
+  border-radius: 4px;
+  background: #0b1220;
+  border: 1.5px solid #38bdf8;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  z-index: 5;
+}
+
+/* High-contrast signal badges */
+.sig-badge-sdi { background: rgba(232, 121, 249, 0.2); color: #f5d0fe; border-color: #e879f9; }
+.sig-badge-hdmi { background: rgba(168, 85, 247, 0.2); color: #e9d5ff; border-color: #a855f7; }
+.sig-badge-st2110 { background: rgba(217, 70, 239, 0.2); color: #f5d0fe; border-color: #d946ef; }
+.sig-badge-audio { background: rgba(74, 222, 128, 0.2); color: #bbf7d0; border-color: #4ade80; }
+.sig-badge-audio-analog { background: rgba(34, 197, 94, 0.2); color: #bbf7d0; border-color: #22c55e; }
+.sig-badge-audio-aes { background: rgba(16, 185, 129, 0.2); color: #a7f3d0; border-color: #10b981; }
+.sig-badge-audio-dante { background: rgba(248, 113, 113, 0.22); color: #fecaca; border-color: #f87171; }
+.sig-badge-control { background: rgba(96, 165, 250, 0.2); color: #bfdbfe; border-color: #60a5fa; }
+.sig-badge-ethernet { background: rgba(34, 211, 238, 0.2); color: #cffafe; border-color: #22d3ee; }
+.sig-badge-rf { background: rgba(203, 213, 225, 0.2); color: #f8fafc; border-color: #cbd5e1; }
+.sig-badge-tally { background: rgba(251, 146, 60, 0.2); color: #fed7aa; border-color: #fb923c; }
+.sig-badge-ref { background: rgba(250, 204, 21, 0.2); color: #fef08a; border-color: #facc15; }
+.sig-badge-power { background: rgba(245, 158, 11, 0.2); color: #fde68a; border-color: #f59e0b; }
+
+.inspector-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+/* =========================================================
+   Broadcast CAD Workbench (Option 3 — Phases 1 & 2)
+   ========================================================= */
+
+.topology-workspace-3col {
+  grid-template-columns: 248px minmax(0, 1fr) 290px;
+}
+
+.bc-workbench-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: #0d1420;
+  border: 1px solid #263447;
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.bc-workbench-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid #263447;
+  background: #101929;
+}
+
+.bc-workbench-tab {
+  padding: 0.45rem 0.4rem;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bc-workbench-tab-active {
+  color: #f8fafc;
+  background: #172338;
+  box-shadow: inset 0 -2px 0 #38bdf8;
+}
+
+.bc-workbench-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.bc-palette-section-title {
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #93c5fd;
+}
+
+.bc-palette-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.bc-palette-card {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.45rem;
+  background: #131d2d;
+  border: 1px solid #2a3a52;
+  border-radius: 4px;
+  cursor: grab;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.bc-palette-card:hover {
+  border-color: #38bdf8;
+  background: #17253a;
+}
+
+.bc-palette-icon {
+  font-size: 0.85rem;
+  width: 20px;
+  text-align: center;
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+.bc-palette-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.bc-palette-label {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-palette-desc {
+  font-size: 0.62rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-palette-search {
+  width: 100%;
+  padding: 0.3rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #090e16;
+  color: #e2e8f0;
+  font-size: 0.72rem;
+}
+
+.bc-filter-pills {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.bc-filter-pill {
+  flex: 1;
+  padding: 0.18rem 0.3rem;
+  border-radius: 3px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #94a3b8;
+  font-size: 0.64rem;
+  cursor: pointer;
+}
+
+.bc-filter-pill-active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.bc-device-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.bc-device-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.42rem;
+  border-radius: 4px;
+  border: 1px solid #263447;
+  background: #111a28;
+  cursor: grab;
+}
+
+.bc-device-palette-item:hover:not(.bc-device-placed) {
+  border-color: #e879f9;
+  background: #1a2436;
+}
+
+.bc-device-placed {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.bc-placement-tag {
+  font-size: 0.58rem;
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+.bc-sheet-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.bc-tree-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.3rem 0.42rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #cbd5e1;
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.73rem;
+}
+
+.bc-tree-item:hover {
+  background: #152133;
+}
+
+.bc-tree-item-active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #f8fafc;
+}
+
+.bc-tree-badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.bc-tree-macro {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+.bc-tree-detail {
+  background: rgba(232, 121, 249, 0.2);
+  color: #f0abfc;
+}
+
+.bc-tree-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bc-tree-count {
+  font-size: 0.6rem;
+  color: #64748b;
+}
+
+.bc-new-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  padding: 0.45rem;
+  border-radius: 4px;
+  background: #131d2e;
+  border: 1px solid #334155;
+}
+
+.bc-new-sheet-form input,
+.bc-new-sheet-form select {
+  padding: 0.28rem 0.4rem;
+  border-radius: 3px;
+  border: 1px solid #334155;
+  background: #090e16;
+  color: #e2e8f0;
+  font-size: 0.72rem;
+}
+
+.bc-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.68rem;
+  color: #cbd5e1;
+}
+
+/* Inline rename & dynamic pin buttons */
+.bc-inline-rename {
+  padding: 0.08rem 0.28rem;
+  border-radius: 3px;
+  border: 1px solid #38bdf8;
+  background: #090e16;
+  color: #f8fafc;
+  font-size: 0.74rem;
+  font-weight: 700;
+  min-width: 100px;
+}
+
+.bc-subsystem-pin-actions {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.2rem 0.45rem;
+  border-top: 1px solid #1e2d42;
+  background: #0e1726;
+}
+
+.bc-pin-add-btn {
+  padding: 0.06rem 0.34rem;
+  border-radius: 3px;
+  border: 1px dashed #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+  font-size: 0.6rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bc-pin-add-btn:hover {
+  background: rgba(56, 189, 248, 0.26);
+}
+
+/* Spatial drop-zone highlights */
+.bc-room-drop-target {
+  border: 2px solid #22d3ee !important;
+  background: rgba(34, 211, 238, 0.08) !important;
+}
+
+.bc-room-header {
+  pointer-events: all;
+}
+
+.bc-room-fit-btn {
+  margin-left: 0.35rem;
+  padding: 0.04rem 0.3rem;
+  border-radius: 3px;
+  border: 1px solid #475569;
+  background: #172030;
+  color: #cbd5e1;
+  font-size: 0.58rem;
+  cursor: pointer;
+}
+
+.bc-room-fit-btn:hover {
+  border-color: #38bdf8;
+  color: #e0f2fe;
+}
+
+.bc-subsystem-drop-target {
+  border-color: #22d3ee !important;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+}
+
+.bc-drop-hint {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.1rem 0.45rem;
+  border-radius: 3px;
+  background: #0891b2;
+  color: #f8fafc;
+  font-size: 0.6rem;
+  font-weight: 700;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+/* Canvas Quick-Add Menu */
+.bc-quickadd-menu {
+  position: fixed;
+  width: 256px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  background: #111a28;
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 1200;
+  overflow: hidden;
+}
+
+.bc-quickadd-search {
+  padding: 0.48rem 0.6rem;
+  border: none;
+  border-bottom: 1px solid #263447;
+  background: #0b111b;
+  color: #f8fafc;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.bc-quickadd-list {
+  overflow-y: auto;
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.bc-quickadd-item {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.34rem 0.45rem;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bc-quickadd-item:hover {
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.bc-quickadd-icon {
+  width: 20px;
+  text-align: center;
+  color: #7dd3fc;
+  flex-shrink: 0;
+}
+
+/* Floating Encapsulate Bar & Toast */
+.bc-encapsulate-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid #38bdf8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 20;
+}
+
+.bc-encapsulate-form {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bc-encapsulate-form input {
+  padding: 0.28rem 0.45rem;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #090e16;
+  color: #f8fafc;
+  font-size: 0.76rem;
+  min-width: 210px;
+}
+
+.bc-toast-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid #22d3ee;
+  color: #f1f5f9;
+  font-size: 0.76rem;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  z-index: 25;
+}
+
+.bc-toast-close {
+  background: none;
+  border: none;
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+}
+
+@media (max-width: 1180px) {
+  .topology-workspace-3col {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+}
+
+/* Auto-save indicator & Workspace Presets Modal */
+.bc-autosave-pill {
+  padding: 0.16rem 0.48rem;
+  border-radius: 4px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.bc-autosave-saved {
+  border-color: rgba(46, 160, 67, 0.5);
+  color: #4ade80;
+}
+
+.bc-autosave-pending {
+  border-color: rgba(250, 204, 21, 0.5);
+  color: #fde047;
+}
+
+.bc-autosave-saving {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+
+.bc-autosave-error {
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #f87171;
+}
+
+.bc-workspace-modal {
+  max-width: 720px;
+  width: 94vw;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.bc-workspace-save-form {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr auto;
+  gap: 0.45rem;
+}
+
+.bc-workspace-save-form input {
+  padding: 0.36rem 0.5rem;
+  border-radius: 4px;
+  border: 1px solid #334155;
+  background: #090e16;
+  color: #f1f5f9;
+  font-size: 0.8rem;
+}
+
+.bc-workspace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 0.25rem;
+  border: 1px solid #263447;
+  border-radius: 6px;
+  background: #0b111a;
+}
+
+.bc-workspace-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 4px;
+  background: #121b2a;
+  border: 1px solid #243347;
+}
+
+.bc-workspace-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.bc-workspace-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.bc-workspace-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #263447;
+}
+
+.bc-workspace-footer-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+

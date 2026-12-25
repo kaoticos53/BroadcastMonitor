@@ -1,21 +1,20 @@
 # CURRENT_STATE.md
 
 - **Última actualización**: 2026-12-25
-- **Base en Git**: commit `8248a0d` (`master`) + Paso 1 de refactorización sin commitear.
+- **Base en Git**: commit `7aacda2` (`master`, Paso 1 commiteado) + Paso 2 sin commitear.
 
 ## Completado recientemente
-- **Paso 1 — Split de `MonitoringEndpoints.cs` (`Broadcast.Api`)**:
-  - Eliminado `src/Broadcast.Api/Endpoints/MonitoringEndpoints.cs` (2.295 líneas, 51 rutas).
-  - Creados 7 módulos por dominio en `src/Broadcast.Api/Endpoints/`: `SystemEndpoints.cs`, `DeviceEndpoints.cs`, `RoutingEndpoints.cs`, `SalvoEndpoints.cs`, `TelemetryAndAlarmEndpoints.cs`, `TopologyEndpoints.cs` y `TopologySignalsEndpoints.cs`.
-  - Actualizado `src/Broadcast.Api/Program.cs` para mapear los 7 grupos de endpoints.
-  - Spec cerrada: `.ai/specs/refactor-monitoring-endpoints.md`.
-- **Base previa en `8248a0d`**: Custom Panels Studio, `RouterMini` (via `RouterMatrixPanel`), `DataTable` personalizable, Operaciones colapsable/reordenable, productividad de editor Canvas y pack de 9 widgets MCR/Infraestructura.
+- **Paso 1 (commiteado en `7aacda2`)**: `MonitoringEndpoints.cs` dividido en 7 módulos `*Endpoints.cs` en `src/Broadcast.Api/Endpoints/`.
+- **Paso 2 — Modularización de fundamentos frontend (en working tree)**:
+  - `web/src/styles.css`: convertido a manifiesto con 9 `@import` hacia `web/src/styles/{base,router-matrix,topology-core,virtual-studio,devices-and-mcr,simulators,topology-broadcast-cad,intercom-and-catalog,custom-panels}.css` (6.165/6.165 líneas).
+  - `web/src/types/broadcast.ts`: convertido a barrel (`export *`) sobre 6 módulos acíclicos en `web/src/types/{core,routing,catalog-and-snmp,topology,automation-and-lab,panels}.ts` (169/169 exports).
+  - `web/src/services/apiClient.ts`: convertido a fachada sobre `web/src/services/api/httpClient.ts` y 6 módulos `{devices,routing,topology,catalogAndSnmp,panels,systemAndLab}Api.ts` (114/114 métodos).
+  - Spec cerrada: `.ai/specs/refactor-frontend-foundations.md`.
 
 ## Siguiente paso
-- Paso 2 del plan de reorganización: modularizar `web/src/styles.css`, `web/src/types/broadcast.ts` y `web/src/services/apiClient.ts` (cuando el usuario lo indique).
+- Commit del Paso 2 (si el usuario lo solicita) y **Paso 3**: descomponer `TopologyView.tsx`, `CustomPanelsView.tsx` y `App.tsx`.
 
 ## Verificación reciente
-- `dotnet build BroadcastMonitor.sln`: 0 advertencias, 0 errores (salida 0).
-- `dotnet test BroadcastMonitor.sln --no-build`: 299/299 superados, 0 errores, 0 omitidos (salida 0).
-  - Nota: en la primera corrida falló 1 vez por timing `SimulatedSwitcherDriver_SatisfiesIsp_AndExecutesPreviewProgramCut` (`Task.Delay(100)` bajo carga); pasó en re-ejecución aislada y en la suite completa posterior.
-- Rutas verificadas con `rg`: 51/51 rutas `api.Map(Get|Post|Put|Delete)` presentes en los 7 nuevos archivos.
+- `npm run build --prefix web`: `tsc -b && vite build` salida 0 (`index-DFWb7sN_.css`: `85.07 kB`, idéntico al previo).
+- `npm test --prefix web`: 26/26 archivos, 77/77 tests superados (salida 0).
+- Cobertura de símbolos vs `HEAD`: API `114/114`, tipos `169/169`, CSS `6165/6165` (`missing: []`, `extra: []`, salvo `constructor` de `ApiError` en `httpClient.ts`).

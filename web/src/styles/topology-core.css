@@ -1,0 +1,665 @@
+/* Signal Flow Topology (@xyflow/react) */
+.topology-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0.85rem 1.25rem 1.25rem;
+  min-height: 0;
+}
+
+.topology-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 620px;
+}
+
+.topology-canvas {
+  flex: 1;
+  min-height: 520px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.topology-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-right: 0.35rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.flow-node {
+  min-width: 220px;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  color: var(--text);
+}
+
+.flow-node-connected {
+  border-color: var(--ok);
+  box-shadow: 0 0 0 1px rgba(46, 160, 67, 0.25), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.flow-node-warning {
+  border-color: var(--warning);
+  box-shadow: 0 0 0 1px rgba(210, 153, 34, 0.28), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.flow-node-critical {
+  border-color: var(--critical);
+  box-shadow: 0 0 0 1px rgba(248, 81, 73, 0.32), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.flow-node-selected {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.flow-node-header {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.2rem;
+}
+
+.flow-node-title {
+  font-weight: 600;
+  font-size: 0.86rem;
+}
+
+.flow-node-meta {
+  display: flex;
+  gap: 0.3rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.flow-node-endpoint {
+  margin-top: 0.12rem;
+  font-size: 0.71rem;
+}
+
+.flow-node-footer {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.flow-status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.flow-status-connected {
+  background: var(--ok);
+  box-shadow: 0 0 6px var(--ok);
+}
+
+.flow-status-warning {
+  background: var(--warning);
+  box-shadow: 0 0 6px var(--warning);
+}
+
+.flow-status-critical {
+  background: var(--critical);
+  box-shadow: 0 0 6px var(--critical);
+}
+
+.flow-handle {
+  width: 10px !important;
+  height: 10px !important;
+  background: var(--primary) !important;
+  border: 2px solid var(--surface) !important;
+}
+
+.react-flow__controls {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.react-flow__controls-button {
+  background: var(--surface) !important;
+  border-bottom-color: var(--border) !important;
+  color: var(--text) !important;
+  fill: var(--text) !important;
+}
+
+.react-flow__minimap {
+  background: var(--surface) !important;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* Tally / UMD Displays */
+.tally-form-grid {
+  display: grid;
+  grid-template-columns: 90px 90px minmax(160px, 1.5fr) repeat(3, minmax(105px, 1fr));
+  gap: 0.5rem;
+}
+
+@media (max-width: 960px) {
+  .tally-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tally-pill {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.tally-off {
+  background: rgba(139, 155, 176, 0.14);
+  color: var(--muted);
+  border-color: rgba(139, 155, 176, 0.3);
+}
+
+.tally-red {
+  background: rgba(248, 81, 73, 0.2);
+  color: #ff948e;
+  border-color: rgba(248, 81, 73, 0.5);
+}
+
+.tally-green {
+  background: rgba(46, 160, 67, 0.2);
+  color: #7ce38b;
+  border-color: rgba(46, 160, 67, 0.45);
+}
+
+.tally-amber {
+  background: rgba(210, 153, 34, 0.22);
+  color: #f0c259;
+  border-color: rgba(210, 153, 34, 0.45);
+}
+
+/* Router Lock & Salvos */
+.lock-toggle-btn {
+  padding: 0.14rem 0.45rem;
+  font-size: 0.68rem;
+}
+
+.salvo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.salvo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.salvo-item.selected {
+  border-color: var(--primary);
+}
+
+.salvo-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.salvo-entry-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.5fr) 68px 68px 78px 34px;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.salvo-result-banner {
+  margin-bottom: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.login-modal-card {
+  width: min(420px, 100%);
+}
+
+/* Signal Flow Topology — Advanced Editor, Inspector, Trace & Impact */
+.topology-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.65rem;
+}
+
+.topology-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.topology-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.topology-toolbar select {
+  padding: 0.28rem 0.5rem;
+  font-size: 0.78rem;
+  min-width: 170px;
+}
+
+.topology-signal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.35rem 0 0.55rem;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.legend-line {
+  display: inline-block;
+  width: 18px;
+  border-top-width: 2.5px;
+}
+
+.topology-workspace {
+  flex: 1;
+  display: flex;
+  gap: 0.75rem;
+  min-height: 540px;
+}
+
+.topology-workspace .topology-canvas {
+  flex: 1;
+  min-width: 0;
+}
+
+.topology-inspector {
+  width: 295px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-alt);
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  overflow-y: auto;
+  max-height: 680px;
+}
+
+.inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.inspector-subsection {
+  margin-top: 0.4rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.inspector-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.inspector-title-row h3,
+.inspector-title-row h4,
+.inspector-subsection h4 {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.inspector-meta {
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+.inspector-kv {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+}
+
+.inspector-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.inspector-field input,
+.inspector-field select {
+  font-size: 0.78rem;
+  padding: 0.3rem 0.45rem;
+}
+
+.inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.inspector-ok {
+  margin: 0;
+  font-size: 0.74rem;
+  color: #7ce38b;
+}
+
+.inspector-trace {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.trace-breadcrumb {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.trace-hop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.74rem;
+}
+
+.trace-hop-origin {
+  border-color: var(--primary);
+}
+
+.trace-hop-node {
+  font-weight: 600;
+}
+
+.trace-hop-port {
+  font-size: 0.69rem;
+  color: var(--muted);
+}
+
+.banner-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(88, 166, 255, 0.45);
+  background: rgba(88, 166, 255, 0.12);
+  font-size: 0.78rem;
+}
+
+.sig-badge {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.sig-badge-sdi { background: rgba(88, 166, 255, 0.18); color: #79c0ff; border-color: rgba(88, 166, 255, 0.45); }
+.sig-badge-st2110 { background: rgba(57, 208, 216, 0.18); color: #56d4dd; border-color: rgba(57, 208, 216, 0.45); }
+.sig-badge-audio { background: rgba(63, 185, 80, 0.18); color: #7ee787; border-color: rgba(63, 185, 80, 0.45); }
+.sig-badge-tally { background: rgba(247, 129, 102, 0.18); color: #ffa198; border-color: rgba(247, 129, 102, 0.45); }
+.sig-badge-control { background: rgba(139, 148, 158, 0.18); color: #c9d1d9; border-color: rgba(139, 148, 158, 0.4); }
+.sig-badge-power { background: rgba(210, 153, 34, 0.2); color: #f0c259; border-color: rgba(210, 153, 34, 0.5); }
+.sig-badge-ref { background: rgba(163, 113, 247, 0.18); color: #d2a8ff; border-color: rgba(163, 113, 247, 0.45); }
+.sig-badge-generic { background: rgba(110, 118, 129, 0.18); color: #8b949e; border-color: rgba(110, 118, 129, 0.4); }
+
+.flow-node-overlay {
+  margin-top: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.overlay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.66rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.tally-leds {
+  gap: 0.2rem;
+}
+
+.tally-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.tally-led-red { background: #f85149; box-shadow: 0 0 4px #f85149; }
+.tally-led-green { background: #3fb950; box-shadow: 0 0 4px #3fb950; }
+.tally-led-amber { background: #d29922; box-shadow: 0 0 4px #d29922; }
+
+.flow-node-root-cause {
+  border-color: var(--critical);
+  box-shadow: 0 0 0 2px rgba(248, 81, 73, 0.4), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.flow-node-impacted {
+  border-style: dashed;
+  border-color: var(--warning);
+  box-shadow: 0 0 0 1px rgba(210, 153, 34, 0.45), 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.flow-node-traced {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 16px rgba(88, 166, 255, 0.55);
+}
+
+.flow-node-dimmed {
+  opacity: 0.28;
+  transition: opacity 0.15s ease;
+}
+
+.flow-node-virtual {
+  min-width: 170px;
+  border-style: dashed;
+}
+
+.flow-node-virtual-src {
+  border-color: #58a6ff;
+}
+
+.flow-node-virtual-dst {
+  border-color: #a371f7;
+}
+
+.flow-node-group {
+  min-width: 340px;
+  min-height: 220px;
+  padding: 0.45rem 0.65rem;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(139, 148, 158, 0.5);
+  background: rgba(48, 54, 61, 0.22);
+  color: var(--text);
+}
+
+.flow-group-header {
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 1080px) {
+  .topology-workspace {
+    flex-direction: column;
+  }
+
+  .topology-inspector {
+    width: 100%;
+    max-height: 360px;
+  }
+}
+
+/* Per-port input/output handles on device nodes */
+.flow-node-device {
+  padding: 0;
+  min-width: 270px;
+}
+
+.flow-node-header-wrap {
+  position: relative;
+  padding: 0.65rem 0.85rem;
+}
+
+.flow-handle-device {
+  width: 8px !important;
+  height: 8px !important;
+  background: #8b949e !important;
+  border: 1.5px solid var(--surface) !important;
+  opacity: 0.85;
+}
+
+.flow-ports-section {
+  border-top: 1px solid var(--border);
+  padding: 0.25rem 0 0.35rem;
+}
+
+.flow-ports-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.1rem 0.7rem 0.25rem;
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.flow-port-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 22px;
+  align-items: center;
+}
+
+.flow-port-row:nth-child(even) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.flow-port-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-width: 0;
+  height: 22px;
+  font-size: 0.69rem;
+  cursor: pointer;
+}
+
+.flow-port-cell-in {
+  padding: 0 0.3rem 0 0.65rem;
+  justify-content: flex-start;
+}
+
+.flow-port-cell-out {
+  padding: 0 0.65rem 0 0.3rem;
+  justify-content: flex-end;
+}
+
+.flow-port-empty {
+  cursor: default;
+}
+
+.flow-port-cell:not(.flow-port-empty):hover {
+  background: rgba(88, 166, 255, 0.14);
+}
+
+.flow-port-index {
+  color: var(--muted);
+  font-size: 0.64rem;
+  flex-shrink: 0;
+}
+
+.flow-port-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.flow-port-lock {
+  font-size: 0.62rem;
+  flex-shrink: 0;
+}
+
+.flow-handle-port {
+  width: 9px !important;
+  height: 9px !important;
+  border: 1.5px solid var(--surface) !important;
+  transition: transform 0.12s ease;
+}
+
+.flow-handle-in {
+  background: #58a6ff !important;
+}
+
+.flow-handle-out {
+  background: #3fb950 !important;
+}
+
+.flow-handle-port:hover {
+  transform: scale(1.25);
+}
+
