@@ -1,41 +1,41 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { DeviceConfigModal } from './components/DeviceConfigModal';
-import { LoginModal } from './components/LoginModal';
-import { OperationsWorkspaceView } from './components/OperationsWorkspaceView';
-import { StatusBar } from './components/StatusBar';
+import { DeviceConfigModal } from './components/config/DeviceConfigModal';
+import { LoginModal } from './components/common/LoginModal';
+import { OperationsWorkspaceView } from './components/operations/OperationsWorkspaceView';
+import { StatusBar } from './components/common/StatusBar';
 import { useMonitoringState, type WorkspaceView } from './hooks/useMonitoringState';
 import { getAuthToken, setAuthToken } from './services/apiClient';
 import type { AuthStatus, LoginResponse } from './types/broadcast';
 
 const AuditLogPanel = lazy(() =>
-  import('./components/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })),
+  import('./components/studio/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })),
 );
 const AutomationRulesPanel = lazy(() =>
-  import('./components/AutomationRulesPanel').then((m) => ({ default: m.AutomationRulesPanel })),
+  import('./components/studio/AutomationRulesPanel').then((m) => ({ default: m.AutomationRulesPanel })),
 );
 const CustomPanelsView = lazy(() =>
   import('./components/panels/CustomPanelsView').then((m) => ({ default: m.CustomPanelsView })),
 );
 const McrWallView = lazy(() =>
-  import('./components/McrWallView').then((m) => ({ default: m.McrWallView })),
+  import('./components/studio/McrWallView').then((m) => ({ default: m.McrWallView })),
 );
 const NotificationsPanel = lazy(() =>
-  import('./components/NotificationsPanel').then((m) => ({ default: m.NotificationsPanel })),
+  import('./components/studio/NotificationsPanel').then((m) => ({ default: m.NotificationsPanel })),
 );
 const SimulatorBenchView = lazy(() =>
   import('./components/simulators/SimulatorBenchView').then((m) => ({ default: m.SimulatorBenchView })),
 );
 const StudioLabDrawer = lazy(() =>
-  import('./components/StudioLabDrawer').then((m) => ({ default: m.StudioLabDrawer })),
+  import('./components/studio/StudioLabDrawer').then((m) => ({ default: m.StudioLabDrawer })),
 );
 const TopologyView = lazy(() =>
-  import('./components/TopologyView').then((m) => ({ default: m.TopologyView })),
+  import('./components/topology/TopologyView').then((m) => ({ default: m.TopologyView })),
 );
 const VirtualStudioView = lazy(() =>
-  import('./components/VirtualStudioView').then((m) => ({ default: m.VirtualStudioView })),
+  import('./components/studio/VirtualStudioView').then((m) => ({ default: m.VirtualStudioView })),
 );
 const WorkspaceConfigsModal = lazy(() =>
-  import('./components/WorkspaceConfigsModal').then((m) => ({ default: m.WorkspaceConfigsModal })),
+  import('./components/config/WorkspaceConfigsModal').then((m) => ({ default: m.WorkspaceConfigsModal })),
 );
 
 export function App() {

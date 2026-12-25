@@ -12,12 +12,12 @@ import type {
   TopologyEdge,
   TopologyNodePosition,
 } from '../../types/broadcast';
-import { PortSignalTooltip } from '../PortSignalTooltip';
+import { PortSignalTooltip } from './PortSignalTooltip';
 import {
   TopologyContextMenu,
   type ContextRole,
   type TopologyContextTarget,
-} from '../TopologyContextMenu';
+} from './TopologyContextMenu';
 import { AutoBusPatchModal } from './AutoBusPatchModal';
 import { CanvasQuickAddMenu, type QuickAddSelection } from './CanvasQuickAddMenu';
 import { DrcReportDrawer } from './DrcReportDrawer';

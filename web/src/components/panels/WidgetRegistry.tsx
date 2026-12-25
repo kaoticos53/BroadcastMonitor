@@ -9,7 +9,7 @@ import {
   YAxis,
 } from 'recharts';
 import { apiClient } from '../../services/apiClient';
-import { RouterMatrixPanel } from '../RouterMatrixPanel';
+import { RouterMatrixPanel } from '../routing/RouterMatrixPanel';
 import {
   ClockWidgetView,
   DualAreaChartWidget,
