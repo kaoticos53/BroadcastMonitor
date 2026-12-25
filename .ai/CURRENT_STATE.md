@@ -1,19 +1,21 @@
 # CURRENT_STATE.md
 
-- **Última actualización**: 2026-12-24
-- **Base en Git**: commit `39fcf13` (`master`) + cambios locales sin commitear.
+- **Última actualización**: 2026-12-25
+- **Base en Git**: commit `8248a0d` (`master`) + Paso 1 de refactorización sin commitear.
 
-## Completado en working tree
-- `JsonEditorModal` con resaltado de sintaxis y mejoras multi-señal/multi-protocolo en `CatalogEditorModal`.
-- **Custom Panels Studio** (`Grid` 12-col + `Canvas` 16px, SQLite `CustomPanels`, `/api/panels`).
-- **RouterMini**: embebe `RouterMatrixPanel` completo (`XY Matrix` / `Table`, niveles, filtros, bloqueos).
-- **DataTable Personalizable**: columnas/filas dinámicas, texto fijo, variables de equipo, propiedades de app (`ip`, `endpoint`, `connectionState`, `alarmsCount`), reglas condicionales y simulación de LEDs (`DataTableEditorModal`).
-- **Operaciones**: selector único o multi-panel de Vistas Personalizadas (vacío si no hay casillas marcadas) y paneles colapsables/reordenables (`CollapsibleOpsPanel`, `localStorage`).
-- **Productividad Editor (Punto 2)**: Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), Duplicar (`Ctrl+D`), selección múltiple (`Shift`/`Ctrl+Click`), alineación/distribución Canvas, rejilla `16px`, *snap guides*, copiar/pegar estilo y copiar/pegar celda.
-- **Pack Widgets Puntos 3 y 4**: `GroupFrame`, `SectionHeader`, `ClockWidget`, `NavLinkButton`, `HealthHeartbeat`, `SignalPathMini`, `PowerSummary`, `SwitchPortStrip`, `DualAreaChart`.
+## Completado recientemente
+- **Paso 1 — Split de `MonitoringEndpoints.cs` (`Broadcast.Api`)**:
+  - Eliminado `src/Broadcast.Api/Endpoints/MonitoringEndpoints.cs` (2.295 líneas, 51 rutas).
+  - Creados 7 módulos por dominio en `src/Broadcast.Api/Endpoints/`: `SystemEndpoints.cs`, `DeviceEndpoints.cs`, `RoutingEndpoints.cs`, `SalvoEndpoints.cs`, `TelemetryAndAlarmEndpoints.cs`, `TopologyEndpoints.cs` y `TopologySignalsEndpoints.cs`.
+  - Actualizado `src/Broadcast.Api/Program.cs` para mapear los 7 grupos de endpoints.
+  - Spec cerrada: `.ai/specs/refactor-monitoring-endpoints.md`.
+- **Base previa en `8248a0d`**: Custom Panels Studio, `RouterMini` (via `RouterMatrixPanel`), `DataTable` personalizable, Operaciones colapsable/reordenable, productividad de editor Canvas y pack de 9 widgets MCR/Infraestructura.
+
+## Siguiente paso
+- Paso 2 del plan de reorganización: modularizar `web/src/styles.css`, `web/src/types/broadcast.ts` y `web/src/services/apiClient.ts` (cuando el usuario lo indique).
 
 ## Verificación reciente
-- `dotnet build -c Release BroadcastMonitor.sln`: 0 advertencias, 0 errores.
-- `dotnet test -c Release BroadcastMonitor.sln --no-build --filter CustomPanelTests`: 2/2 superados.
-- `npm run build --prefix web`: `tsc -b && vite build` salida 0.
-- `npm test --prefix web`: 26 archivos / 77 tests superados.
+- `dotnet build BroadcastMonitor.sln`: 0 advertencias, 0 errores (salida 0).
+- `dotnet test BroadcastMonitor.sln --no-build`: 299/299 superados, 0 errores, 0 omitidos (salida 0).
+  - Nota: en la primera corrida falló 1 vez por timing `SimulatedSwitcherDriver_SatisfiesIsp_AndExecutesPreviewProgramCut` (`Task.Delay(100)` bajo carga); pasó en re-ejecución aislada y en la suite completa posterior.
+- Rutas verificadas con `rg`: 51/51 rutas `api.Map(Get|Post|Put|Delete)` presentes en los 7 nuevos archivos.
