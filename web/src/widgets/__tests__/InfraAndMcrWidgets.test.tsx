@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { CustomWidgetDefinition } from '../../../types/broadcast';
-import { CustomWidgetRenderer, type WidgetRuntimeContext } from '../WidgetRegistry';
+import type { CustomWidgetDefinition } from '../../types/broadcast';
+import { CustomWidgetRenderer, type WidgetRuntimeContext } from '../index';
 
 function makeWidget(
   type: CustomWidgetDefinition['type'],

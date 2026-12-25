@@ -16,10 +16,14 @@ import {
   snapToGrid,
   type CanvasAlignAction,
 } from './canvasLayoutUtils';
-import { DataTableEditorModal } from './DataTableEditorModal';
+import {
+  CustomWidgetRenderer,
+  DataTableEditorModal,
+  createWidgetFromPlugin,
+  type WidgetRuntimeContext,
+} from '../../widgets';
 import { PanelEditToolbar } from './PanelEditToolbar';
 import { WidgetInspector } from './WidgetInspector';
-import { CustomWidgetRenderer, type WidgetRuntimeContext } from './WidgetRegistry';
 
 interface CustomPanelsViewProps {
   runtime: WidgetRuntimeContext;
@@ -388,64 +392,15 @@ export function CustomPanelsView({
     [runtime, panels, setSelectedWidgetId],
   );
 
-  const handleAddWidget = (type: CustomWidgetType, title: string) => {
+  const handleAddWidget = (type: CustomWidgetType) => {
     if (!activePanel) return;
     const count = activePanel.widgets.length;
-    const routerFallback =
-      type === 'RouterMini'
-        ? runtime.devices.find((d) => d.capabilities.includes('RouterControl'))?.id
-        : undefined;
-    const defaultDevice =
-      activePanel.deviceId || focusDeviceId || routerFallback || runtime.devices[0]?.id || '';
-    const isWide =
-      type === 'RouterMini' || type === 'GroupFrame' || type === 'SectionHeader';
-    const isMedium =
-      type === 'DataTable' ||
-      type === 'TimeseriesChart' ||
-      type === 'DualAreaChart' ||
-      type === 'PowerSummary' ||
-      type === 'SwitchPortStrip' ||
-      type === 'SignalPathMini';
-    const newWidget: CustomWidgetDefinition = {
+    const newWidget = createWidgetFromPlugin(type, {
       id: `w-${Date.now().toString(36)}-${count}`,
-      type,
-      title,
-      binding: {
-        deviceId: defaultDevice || null,
-        parameterId: runtime.parametersByDevice[defaultDevice]?.[0]?.id ?? null,
-        portCount: type === 'SwitchPortStrip' ? 16 : null,
-        portPrefix: type === 'SwitchPortStrip' ? 'if_oper_status' : null,
-        portDirection: type === 'SignalPathMini' ? 'Output' : null,
-        portIndex: type === 'SignalPathMini' ? 0 : null,
-        navTargetView: type === 'NavLinkButton' ? 'topology' : null,
-      },
-      colSpan: isWide ? 12 : isMedium ? 6 : 4,
-      rowSpan: type === 'RouterMini' || type === 'GroupFrame' ? 2 : 1,
-      x: 16 + (count % 3) * 320,
-      y: 16 + Math.floor(count / 3) * 208,
-      width:
-        type === 'RouterMini' || type === 'GroupFrame'
-          ? 640
-          : type === 'SwitchPortStrip' || type === 'SignalPathMini'
-            ? 480
-            : type === 'DualAreaChart' || type === 'PowerSummary'
-              ? 384
-              : 304,
-      height:
-        type === 'RouterMini'
-          ? 384
-          : type === 'GroupFrame'
-            ? 320
-            : type === 'SectionHeader'
-              ? 96
-              : type === 'DualAreaChart' || type === 'PowerSummary'
-                ? 224
-                : 192,
-      timezoneMode: type === 'ClockWidget' ? 'Local' : null,
-      showSeconds: type === 'ClockWidget' ? true : null,
-      textSize: type === 'SectionHeader' ? 'lg' : null,
-      textAlign: type === 'SectionHeader' ? 'left' : null,
-    };
+      count,
+      preferredDeviceId: activePanel.deviceId || focusDeviceId,
+      runtime,
+    });
     updateActivePanel({ widgets: [...activePanel.widgets, newWidget] });
     setSelectedWidgetId(newWidget.id);
   };

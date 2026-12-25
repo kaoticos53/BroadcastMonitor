@@ -8,8 +8,9 @@ import type {
   TableCellSourceType,
   TableConditionOperator,
   TableLedTone,
-} from '../../types/broadcast';
-import { evaluateTableCell, type WidgetRuntimeContext } from './WidgetRegistry';
+} from '../../../types/broadcast';
+import type { WidgetRuntimeContext } from '../../registry/types';
+import { evaluateTableCell } from './evaluateTableCell';
 
 interface DataTableEditorModalProps {
   title: string;

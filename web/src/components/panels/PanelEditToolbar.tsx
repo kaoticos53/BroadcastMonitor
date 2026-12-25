@@ -5,25 +5,8 @@ import type {
   PanelLayoutMode,
   PanelScope,
 } from '../../types/broadcast';
+import { getWidgetsByCategory } from '../../widgets';
 import type { CanvasAlignAction } from './canvasLayoutUtils';
-
-export const WIDGET_TYPES: { type: CustomWidgetType; label: string; defaultTitle: string }[] = [
-  { type: 'KpiGauge', label: '+ KPI / Gauge', defaultTitle: 'Medidor' },
-  { type: 'TimeseriesChart', label: '+ Gráfica', defaultTitle: 'Histórico' },
-  { type: 'DualAreaChart', label: '+ Gráfica RX/TX', defaultTitle: 'Tráfico RX/TX' },
-  { type: 'DataTable', label: '+ Tabla Datos', defaultTitle: 'Parámetros' },
-  { type: 'AlarmLed', label: '+ Alarmas / LED', defaultTitle: 'Estado Alarmas' },
-  { type: 'ActionButton', label: '+ Botón Acción', defaultTitle: 'Ejecutar Acción' },
-  { type: 'RouterMini', label: '+ Mini-Matriz', defaultTitle: 'Control Matriz' },
-  { type: 'PowerSummary', label: '+ Energía / SAI', defaultTitle: 'Resumen SAI' },
-  { type: 'SwitchPortStrip', label: '+ Puertos Switch', defaultTitle: 'Puertos Switch' },
-  { type: 'HealthHeartbeat', label: '+ Salud / Latido', defaultTitle: 'Estado Equipo' },
-  { type: 'SignalPathMini', label: '+ Ruta Señal', defaultTitle: 'Ruta Signal Flow' },
-  { type: 'ClockWidget', label: '+ Reloj MCR', defaultTitle: 'Reloj' },
-  { type: 'GroupFrame', label: '+ Marco / Grupo', defaultTitle: 'RACK / ZONA' },
-  { type: 'SectionHeader', label: '+ Cabecera Texto', defaultTitle: 'SECCIÓN' },
-  { type: 'NavLinkButton', label: '+ Botón Navegación', defaultTitle: 'Ir a Vista' },
-];
 
 interface PanelEditToolbarProps {
   activePanel: CustomPanelDefinition;
@@ -33,13 +16,15 @@ interface PanelEditToolbarProps {
   selectedCount: number;
   showGrid: boolean;
   onUpdatePanel: (patch: Partial<CustomPanelDefinition>) => void;
-  onAddWidget: (type: CustomWidgetType, title: string) => void;
+  onAddWidget: (type: CustomWidgetType) => void;
   onUndo: () => void;
   onRedo: () => void;
   onDuplicate: () => void;
   onToggleGrid: (show: boolean) => void;
   onAlign: (action: CanvasAlignAction) => void;
 }
+
+const WIDGET_GROUPS = getWidgetsByCategory();
 
 export function PanelEditToolbar({
   activePanel,
@@ -101,15 +86,20 @@ export function PanelEditToolbar({
         </select>
       </div>
       <div className="cp-widget-palette">
-        {WIDGET_TYPES.map((wt) => (
-          <button
-            key={wt.type}
-            type="button"
-            className="btn btn-secondary btn-xs"
-            onClick={() => onAddWidget(wt.type, wt.defaultTitle)}
-          >
-            {wt.label}
-          </button>
+        {WIDGET_GROUPS.map(({ category, widgets }) => (
+          <div key={category.id} className="cp-palette-group" aria-label={category.label}>
+            <span className="cp-palette-group-label">{category.label}</span>
+            {widgets.map((wt) => (
+              <button
+                key={wt.type}
+                type="button"
+                className="btn btn-secondary btn-xs"
+                onClick={() => onAddWidget(wt.type)}
+              >
+                {wt.label}
+              </button>
+            ))}
+          </div>
         ))}
         <span className="cp-toolbar-sep" />
         <button
